@@ -1,0 +1,76 @@
+# Agent Swarm Structure: Quantum Rush, Mountain Pass (current)
+
+> Full history of every attempt: see [`log/`](log/README.md).
+
+**Pattern:** *Contract-first fan-out / fan-in, with a cheap smoke test and an independent verifier.*
+
+```
+                        ┌───────────────────────────────────────────────┐
+  0 · PLAN              │ ORCHESTRATOR (Opus)                           │
+                        │ • stops outdated agents when requirements move│
+                        │ • writes swarm/CONTRACT.md: shared functions, │
+                        │   car-field ownership, coordinates, numbers   │
+                        └──────────────────────┬────────────────────────┘
+                                               │ same contract to all
+             ┌─────────────────────────────────┼──────────────────────────────┐
+  1 · BUILD  ▼            (parallel)           ▼                              ▼
+     ┌──────────────────┐            ┌──────────────────┐            ┌──────────────────┐
+     │ WORLD (Sonnet)   │            │ VEHICLES (Sonnet)│            │ HUD/CAMERA       │
+     │ parts/world.js   │            │ parts/vehicles.js│            │ (Sonnet)         │
+     │ 3D track, crests,│            │ drift + slope    │            │ parts/hud_camera │
+     │ mountains, fog,  │            │ physics, jumps,  │            │ height-aware cam,│
+     │ ice/water/fire,  │            │ nitro, 5 AI      │            │ HUD, minimap,    │
+     │ nitro pads/cans  │            │ racers           │            │ chips, toasts    │
+     └────────┬─────────┘            └────────┬─────────┘            └────────┬─────────┘
+              │      meanwhile the orchestrator writes parts/main.js:         │
+              │      race control, laps, ranking, nitro pickups, off-track    │
+              └───────────────────────────────┬───────────────────────────────┘
+  2 · MERGE                                   ▼
+                        Orchestrator reads every builder report (they flag design gaps),
+                        then runs assemble.sh → index.html → syntax check
+                                              ▼
+  3 · SMOKE TEST        Headless Chrome, ~50 s of racing, progress snapshots of all 6 cars
+                                              ▼  problems small and well understood?
+  4 · FIX LOOP          Orchestrator fixes directly → re-merge → smoke test again
+                                              ▼
+  5 · VERIFY            QA agent (fresh eyes, reviews cold): 20+ full races, forced off-tracks,
+                        resets counted by position on the lap, screenshots; fixes go in parts/ only
+                                              ▼
+  6 · ACCEPT            Orchestrator: final rebuild + checks → ship
+```
+
+## Roles and ownership
+
+| Agent | Writes | Public interface it provides |
+|---|---|---|
+| Orchestrator | `CONTRACT.md`, `parts/main.js`, `assemble.sh` | race state, `window.__game` (test hook) |
+| World | `parts/world.js` | `TRACK`, `trackSample`, `trackQuery`, `groundHeight`, `surfaceAt`, `createWorld` |
+| Vehicles | `parts/vehicles.js` | `createCar`, `placeCar`, `createInput`, `updateCar`, `resolveCarCollisions`, `updateAIInput` |
+| HUD/Camera | `parts/hud_camera.js` | `updateCamera`, `createHUD`, `hudUpdate`, `hudShowMessage`, `hudToast`, `formatTime` |
+| Menu (Trial 05) | `parts/menu.js` | `createMenu`, `menuShow`, `menuHide`, `menuIsOpen`, `menuGetSettings` |
+| Audio (Trial 05) | `parts/audio.js` | `createMusic`, `musicStart`, `musicSetMode`, `musicSetIntensity`, `musicSetVolume`, `musicToggleMute`, `musicCue` |
+| QA | fixes in any `parts/*.js` | test report + evidence |
+
+## Rules
+1. **Contract first.** Every shared name, unit and number lives in one file, so builders never need to talk to each other.
+2. **One owner per file, prefixed private names.** Merging is plain concatenation and can't conflict.
+3. **Shared car object, explicit field ownership.** Each field has exactly one module that writes it.
+4. **`index.html` is generated.** All fixes go into `swarm/parts/`.
+5. **Reports are findings.** Builders must state deviations and doubts, and the orchestrator acts on them before merging.
+6. **Cheap test before expensive test.** Smoke test first, full QA only once the obvious problems are gone.
+7. **The orchestrator fixes small, well-understood problems itself.** New agents are for parallel or independent work.
+8. **Stop stale work immediately** when the user changes direction.
+9. **Right-size every round.** A one-file rule change → orchestrator alone (Trial 04). New isolated features →
+   new builders on new files (Trial 05). Cross-cutting changes → the full pipeline (Trial 03).
+10. **Contracts can change mid-flight.** Message the running builder rather than waiting or working around it.
+
+## Files
+```
+index.html            the game (generated, open this)
+SWARM.md              this document (current structure)
+log/                  one human-readable file per trial + index
+swarm/CONTRACT.md     interface contract v3 + v3.2 additions
+swarm/assemble.sh     merge step
+swarm/parts/          world.js · vehicles.js · hud_camera.js · audio.js · menu.js · main.js
+swarm/v1/             the original Trial 01 contract and parts, kept for reference
+```

@@ -1,0 +1,10 @@
+# Publish ONLY the game and its swarm docs. Everything else in this folder (other projects) stays private.
+/*
+!/index.html
+!/README.md
+!/SWARM.md
+!/.gitignore
+!/.nojekyll
+!/log/
+!/swarm/
+.DS_Store

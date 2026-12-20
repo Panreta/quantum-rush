@@ -1,0 +1,43 @@
+# Swarm Build Log
+
+This folder records **every attempt ("trial") at organizing the agent swarm** that builds the
+game: who did what, in what order, what went wrong, and what we learned. There is one file per trial.
+
+| Trial | Date | Goal | Swarm shape | Agents | Result |
+|---|---|---|---|---|---|
+| [01](trial-01-box-car.md) | 2026-12-20 | Simple box car on a ring track | Contract → 3 parallel builders → integrate → QA | 5 | ✅ Shipped. QA found 2 bugs |
+| [02](trial-02-quantum-rush.md) | 2026-12-20 | Long track, ice/water/fire, AI rivals, sci-fi theme | Contract v2 → 3 parallel builders → integrate → (QA cancelled) | 4 | ⏭️ Superseded |
+| [03](trial-03-mountain-pass.md) | 2026-12-20 | Mountain pass: hills, jumps, hidden track, nitro | Contract v3 → 3 parallel *editors* → merge → smoke test → orchestrator fix loop → QA | 5 | ✅ Shipped. 0 off-track resets in 8 races |
+| [04](trial-04-off-track-grace.md) | 2026-12-20 | 3 s grace before an off-track reset | Orchestrator alone → targeted test | 1 | ✅ Shipped. Both test cases pass |
+| [05](trial-05-settings-and-music.md) | 2026-12-20 | Choose laps in a settings menu + original music | Contract v3.2 → 2 parallel builders (new modules) → integrate → end-to-end test | 3 | ✅ Shipped. All flow checks pass |
+
+## How to read a trial file
+
+Each file has the same sections:
+
+1. **The request**: what the user asked for, in plain words.
+2. **The team**: every agent, its job, and the only files it was allowed to touch.
+3. **Timeline**: what happened, step by step.
+4. **What went wrong and how it was caught.**
+5. **Lessons**: what changed in the next trial because of this one.
+
+Words used throughout:
+- **Orchestrator**: the lead agent. It plans, writes the shared contract, merges the parts and decides when the work is done.
+- **Builder**: a worker agent that writes one part of the game.
+- **QA**: a tester agent that didn't write any code. It reviews the merged game and drives it in a real browser.
+- **Contract**: one document every builder reads first. It fixes names, shapes and numbers, so the builders never have to talk to each other.
+
+## How the structure evolved
+
+```
+Trial 01   contract ─► 3 builders (new files) ─► merge ─► QA ─► ship
+Trial 02   contract v2 (track as a shared service + field ownership) ─► 3 builders ─► merge ─► smoke test
+Trial 03   stop outdated work ─► contract v3 ─► 3 builders EDIT their files ─► read reports, fix gaps ─►
+           merge ─► smoke test ─► orchestrator fix loop (incl. new user rule) ─► QA with measurements ─► ship
+Trial 04   orchestrator alone (small rule change) ─► targeted test ─► ship
+Trial 05   contract additions ─► 2 builders on NEW modules (menu, music) + orchestrator wiring ─► test ─► ship
+```
+
+The core idea stayed the same: **one contract, one owner per file, builders in parallel, an independent tester.**
+What each trial added was about *control*: stopping stale work, treating builder reports as findings, a cheap test
+before the expensive one, and testing with numbers instead of impressions.

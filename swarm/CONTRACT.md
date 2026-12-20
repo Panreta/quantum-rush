@@ -1,0 +1,295 @@
+# Interface Contract v3: "QUANTUM RUSH: Mountain Pass" (three.js r160)
+
+`assemble.sh` concatenates, in this order, inside ONE `<script type="module">` that starts with
+`import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';`:
+
+    parts/world.js → parts/vehicles.js → parts/hud_camera.js → parts/main.js
+
+Fragments have NO import/export/script tags. Top-level names are only the public names below, plus private
+helpers prefixed with your module prefix (`world_`/`WORLD_`, `veh_`/`VEH_`, `hud_`/`HUD_`). A duplicated
+top-level name breaks the game. Each part already exists from v2: EDIT it into v3, don't start over.
+
+Input is driving + nitro only. Fire *zones* on the ground are terrain hazards.
+
+Theme: an alien MOUNTAIN PASS at dusk. Snowy peaks, rock and grass, plus the existing sci-fi touches (neon road edges,
+portal arch at the start, a ringed planet in the sky). Original designs only. The track climbs and dives, and hills and
+mountains hide parts of the track, so the player never sees the whole course at once.
+
+## Coordinates
+Y up. Heading `angle`: forward = (sin a, 0, cos a). `mesh.rotation.y = angle`. The right vector of forward (fx,fz) is
+(-fz, fx). Heading from a direction: `Math.atan2(dx, dz)`.
+
+## world.js (WORLD builder)
+- `TRACK` (top-level, ready at load): `{ halfWidth: 11, curve, length, laps: 3 }`. The curve is a closed centripetal
+  CatmullRom through these (x, y, z) points, in driving order, with t=0 at the first:
+  (-150,0,100) (-150,28,-124) (-118,40,-236) (-6,34,-284) (106,52,-236) (122,30,-124) (42,14,-44) (58,22,52)
+  (154,38,116) (122,30,212) (-6,12,228) (-102,4,196)
+  ADD 3–4 short "jump crests" (bumps, height ~3–4, length ~30 units) on straight-ish sections via an extra
+  height term on top of the curve's y. At racing speed (≥40) the car should briefly leave the ground there.
+- `trackSample(t)` → `{ x, y, z, dx, dz }` (t wraps; (dx,dz) is the horizontal unit tangent; y = road height incl. crests).
+- `trackQuery(x, z)` → `{ t, dist, lateral, onTrack, y }` (nearest centerline sample in XZ; y = road height there).
+- `groundHeight(x, z)`: the drivable surface height, continuous everywhere. On the road it's the road height. Off the road
+  it blends (smoothstep over ~25 units beyond the edge) into natural terrain. The terrain never covers the road.
+- `surfaceAt(x, z)` → `'road' | 'grass' | 'ice' | 'water' | 'fire' | 'nitro'` ('boost' is renamed 'nitro').
+- `createWorld(scene)` → `{ obstacles, zones, nitros, update(dt, time), collectNitro(car) }`
+  - Terrain: a heightfield mesh (~1400×1400, ~200×200 segments, vertex colors grass→rock→snow by height) from a
+    deterministic function: tall peaks (60–140 high) in the infield and around the outside, so views of other track
+    parts get blocked, plus gentle noise. Near the road, use the blend above (cliffs/embankments beside the road look great).
+  - The road ribbon follows the 3D height. Neon edges follow it too. Zones/obstacles sit on the road height.
+  - Fog: dense enough to hide far track (e.g. Fog near 60, far 380), with dusk sky colors, the starfield and the ringed planet kept.
+  - `zones`: keep ice ×2, water ×2, fire ×2. NITRO PADS ×4 (glowing chevron strips on the ground), placed at the BOTTOM of
+    climbs so they help you power over the hill. Keep `{type, x, z, t0, t1, l0, l1}` plus a `y`.
+  - `nitros`: 8–10 floating NITRO CANISTERS (glowing blue/white cylinders, spin + bob) placed ON hill crests and summits
+    (jump crests and high points of the curve), so you have to go over a hill to get them. Each is
+    `{ x, y, z, mesh, active, timer }`. `collectNitro(car)` → true if an active canister is within 3.5 (XZ) and
+    |car.y - canister.y| < 5. It then deactivates it (hidden) with an 8 s respawn handled in update().
+  - `obstacles`: keep 12–16, sitting on the road height. Same rules as before (|lateral| ≥ 4, none at t∈[0.95,0.05]).
+  - Shadows: one directional light, with the shadow camera following nothing (fixed, covering about ±400). Accept softer shadows.
+
+## vehicles.js (VEHICLES builder)
+- Car fields you OWN: `mesh, body, x, y, z, vy, airborne, pitch, angle, speed, vx, vz, name, color, isPlayer, stun, burn,
+  nitro /*charges 0..3*/, nitroT /*active burst timer*/, surface, aiLane, aiSkill`. `stun` remains for hard crashes only (optional).
+- `createCar(scene, {color, name, isPlayer})`, `placeCar(car, x, z, angle)`: sets y = groundHeight and resets vy, airborne,
+  timers, nitro = 0, nitroT = 0.
+- `createInput()` → live `{ up, down, left, right, nitro }`. Arrows/WASD; NITRO = Shift or N. preventDefault arrows and Space
+  (so the page doesn't scroll). Release all on blur.
+- `updateCar(car, input, dt, obstacles)`: v2 drift physics plus:
+  - Slope gravity: along-heading slope s from groundHeight(x ± f*1.5). Accelerate by `-G*s` with G ≈ 28, so climbs slow
+    you and descents speed you up.
+  - Vertical: when grounded, y = groundHeight and vy = Δy/dt (clamp ±40). If the ground falls away below the ballistic path
+    (y + vy*dt − ½G dt²) by > 0.05, become airborne: keep the horizontal velocity, no steering/throttle, vy −= G*dt, and land
+    when y ≤ ground (small landing dip on the body).
+  - Pitch the body to the slope (smoothed). In the air, keep the pitch and nose down slowly.
+  - Nitro: if `input.nitro` and `nitro > 0` and `nitroT <= 0` → `nitro--`, `nitroT = 2.0`. A 'nitro' surface sets `nitroT = max(nitroT, 1.2)`
+    for free. While nitroT>0: max 80, accel 45, blue-white exhaust flames. Max road speed is still 50.
+  - Surfaces as in v2 (ice, water, fire/burn, grass bleed).
+- `resolveCarCollisions(cars)` as before (only when |Δy| < 3).
+- `updateAIInput(car, cars, obstacles, player)` → `{ up, down, left, right, nitro }`. Same following/dodging/rubber-band as v2,
+  with all firing removed. Uses nitro when it has a charge AND the track ahead (~60 units) climbs or is straight, never
+  right before a sharp turn. Must still finish laps on its own.
+
+## hud_camera.js (HUD builder)
+- `updateCamera(camera, car, dt)`: chase cam that follows car.y too. Target = car − forward*10 + up 4.5. Keep it ≥ groundHeight(cam)+1.5
+  so it never clips into the hills. Look at (car.y + 1). FOV widens with speed, max when nitroT>0. The stun shake stays. far ≥ 1600.
+- `createHUD(world)`, `hudUpdate(hud, s)`, where `s = { time, lap, laps, place, total, speed, nitro, nitroT, altitude, status, best, lastLap, cars }`.
+  Shows 3 nitro canister pips (filled = charge) next to the speed. A NITRO chip shows while
+  nitroT>0. AIRBORNE chip (white). Altitude `ALT 34 m` small under the speed. The minimap stays (also shows nitro canisters as
+  small white dots if world.nitros is given; static is fine). Help line: `↑↓←→ drive · SHIFT nitro · R restart`.
+- `hudShowMessage`, `hudHideMessage`, `hudToast`, `formatTime`: unchanged.
+
+## main.js (ORCHESTRATOR)
+Per car per frame: if `car.nitro < 3 && world.collectNitro(car)` → `car.nitro++` (toast "+NITRO" for the player).
+Status chips: ICE, WATER, BURNING, NITRO, AIRBORNE, WRONG WAY. Everything else is as in v2. Exposes `window.__game`.
+
+### Off-track rule (orchestrator, added after user feedback)
+A car beyond `halfWidth + 2` starts a 3 s grace timer (counting in the air too; the player sees a centered countdown).
+Back on the road within 3 s → nothing happens. Otherwise, once it's on the ground, it is put back on the centerline slightly behind
+its last on-road spot, frozen 1.5 s (PENALTY), then 2.5 s GHOST (translucent, no car/obstacle collisions; blinks before
+ending). Lap progress is adjusted by the jump back.
+
+---
+# v3.2 additions: settings menu + music (Trial 05)
+
+New assembly order: `world → vehicles → hud_camera → audio → menu → main`.
+
+## audio.js (AUDIO builder): prefix `aud_` / `AUD_`
+Original, procedurally generated music with the Web Audio API. No audio files, no external URLs, and no copying of
+existing songs (use generic chord progressions/patterns only). Style: driving neon synthwave that fits a sci-fi
+mountain race.
+- `createMusic()` → music. Builds nothing audible until started (a browser autoplay policy).
+- `musicStart(music)`: create/resume the AudioContext. It is called from inside a user gesture. Safe to call repeatedly.
+- `musicSetMode(music, mode)`, with `mode ∈ 'menu' | 'race' | 'finish'`. Crossfade (~1 s) between:
+  - menu: calm pads + a slow arpeggio, ~90–100 BPM feel
+  - race: full groove (~128 BPM: kick, clap/snare, hats, bass, lead arp, pads), 8–16 bar sections so it doesn't feel too repetitive
+  - finish: a short victory phrase, then a calm outro loop
+- `musicSetIntensity(music, x)` (0..1): race-mode energy (e.g. opens a filter or adds a layer). Main sets 1 on the final lap.
+- `musicSetVolume(music, v)` (0..1, master gain, smoothed), `musicToggleMute(music)` → returns muted (boolean).
+- `musicCue(music, name)`, `name ∈ 'count' | 'go' | 'lap' | 'finish' | 'nitro'`: short one-shot sounds (countdown beep,
+  a higher GO beep, a lap chime, a finish fanfare stab, a nitro whoosh). They are allowed even when the music volume is low (they have their own gain).
+- Use a look-ahead scheduler (timer every ~25 ms, schedule ~0.12 s ahead on `ctx.currentTime`). Light on CPU: no
+  per-note allocation storms, and a compressor/limiter on the master so it never clips.
+
+## menu.js (MENU builder): prefix `menu_` / `MENU_`
+A pre-race settings screen. A full-screen overlay in the same style as the HUD (glass panels, neon cyan #38e8ff /
+magenta #ff3df0, monospace numbers), over the live 3D scene (semi-transparent so the mountains show through).
+- `createMenu(initial)` → menu, where `initial = { laps, musicVolume }`. Injects DOM/CSS and starts hidden.
+- Settings rows:
+  - **Laps (rounds):** 1–10, default 3, shown big.
+  - **Music:** volume steps 0 (OFF), 1–10.
+  - A big **START RACE** button.
+  - A short controls panel: `↑↓←→ drive · SHIFT/N nitro · R restart · ESC menu · M mute music`.
+  - Title: "QUANTUM RUSH: MOUNTAIN PASS".
+- Keyboard: ↑/↓ move between rows (focused row highlighted), ←/→ change the value, Enter/Space = START.
+  Mouse: −/+ buttons and the START button. Key handling ONLY while the menu is visible (call preventDefault +
+  stopImmediatePropagation on handled keys, and register your listener with capture so the game doesn't also react).
+- `menuShow(menu)`, `menuHide(menu)`, `menuIsOpen(menu)`.
+- Callbacks set by main: `menu.onChange = (settings) => {}` (every value change), `menu.onStart = (settings) => {}`.
+  `settings = { laps, musicVolume /*0..1*/ }`.
+- Persist settings in localStorage key `quantumRushSettings` (wrapped in try/catch). `createMenu` merges the stored
+  values over `initial`.
+
+## main.js changes (ORCHESTRATOR)
+Starts in state `MENU`. On START: `race.laps = settings.laps` → countdown → race. `race.laps` replaces `TRACK.laps`
+everywhere in main. ESC → back to MENU. The first user gesture → `musicStart`. Countdown/go/lap/finish/nitro → `musicCue`.
+Final lap → intensity 1. Menu camera: a slow orbit around the grid.
+
+---
+# v4 additions: selectable scenes + score (Trial 06)
+
+Assembly order: `world → landmarks → vehicles → hud_camera → audio → menu → main`.
+
+## Scenes (themes)
+Theme ids: `'alien'` (the current Alien Pass, default), `'moscow_winter'`, `'moscow_summer'`, `'greatwall'`.
+The track curve, crests, terrain HEIGHT function, zones, obstacles and nitro canisters are IDENTICAL in every theme
+(same positions), so physics/AI/minimap don't change. Only the LOOK changes. Landmarks are original, stylized low-poly
+designs *inspired by* the real architecture. Do not attempt exact replicas or any logos.
+
+### world.js (WORLD builder): theme plumbing
+- `createWorld(scene, themeId = 'alien')` → same object as before, plus `world.theme`, `world.dispose()`.
+  - ALL objects the world adds go under one `THREE.Group` (`world.root`), plus the lights (also tracked). `dispose()` removes
+    them from the scene and disposes geometries/materials/textures it created. Calling createWorld again afterwards must work
+    (main switches themes by dispose → create). No leaks: renderer.info.memory.geometries must return to roughly the same value.
+  - It sets `scene.background` and `scene.fog` per theme.
+  - `const WORLD_THEMES = { alien: {...}, moscow_winter: {...}, moscow_summer: {...}, greatwall: {...} }`: palettes for sky,
+    fog color/near/far, hemisphere + sun colors/intensity, a terrain vertex-color ramp (low/mid/high/peak), road color/roughness,
+    edge-line colors (neon only for alien; painted white/yellow/red-white curbs for the others), and an optional ringed planet/starfield (alien only).
+  - moscow_winter: terrain almost all snow (white/blue-grey), a pale low sun, light falling SNOW particles (a THREE.Points that
+    follows the camera area; cheap; animated in update), and the road a dark wet grey with snowy shoulders.
+  - moscow_summer: lush green, warm sun, blue sky, light haze.
+  - greatwall: green/ochre mountains, misty layers (fog), soft golden light. The road surface looks like grey stone paving
+    (a procedural CanvasTexture of bricks is fine).
+  - alien: unchanged from now.
+  - Start gate: the world builds the PORTAL ARCH only for alien. For other themes, landmarks.js builds the start gate.
+  - It calls `const lm = buildLandmarks(themeId, world.root)` and calls `lm.update(dt, time)` from world.update.
+  - Optional: per-theme skins for obstacles (e.g. stone blocks on greatwall, wooden crates + snow caps in winter).
+    Same positions and radii.
+
+### landmarks.js (LANDMARKS builder): NEW file, prefix `lm_` / `LM_`
+- `function buildLandmarks(themeId, group)` → `{ update(dt, time) }`. Adds everything to `group` (so world.dispose cleans
+  it). For 'alien' it returns a no-op. It may call `trackSample`, `trackQuery`, `groundHeight`, `TRACK`.
+- Placement rule: nothing solid within `halfWidth + 6` of the centerline except the start gate / over-track arches, which
+  must leave ≥ 7 m of clearance above the road and their pillars ≥ halfWidth + 2 from the centerline. Bases sit on
+  `groundHeight` (sink them a bit so they never float). Big buildings go where they're visible from the track (within
+  ~40–250 of the road) and don't block the chase camera on the road.
+- moscow_winter and moscow_summer share the same buildings (a season flag: snow caps/snowy roofs and snowy pines in winter;
+  green trees, flower beds and fountains in summer):
+  - a cathedral cluster with several colorful striped/patterned ONION DOMES on drum towers (the signature landmark; place it
+    prominently, e.g. visible from the start straight)
+  - a long red-brick FORTRESS WALL with swallowtail (M-shaped) merlons and several tall TOWERS with tent roofs and glowing
+    red stars on top, running along part of the track
+  - 2–3 tall stepped "wedding-cake" HIGH-RISES (setbacks, a central spire with a star)
+  - rows of classic apartment blocks with lit windows (a canvas texture), street lamps along a stretch of track
+  - Start gate: a red-brick tower gate arching over the road with a tent roof + star, and a checkered line
+- greatwall:
+  - the WALL: a continuous crenellated stone wall following the RIDGES of the terrain (sample high points, and run long
+    segments along them via groundHeight), several km of it visible across the mountains
+  - WATCHTOWERS: square two-level towers with arched windows and crenellations every ~150–250 units along the wall
+  - along 2–3 track sections (≥ 150 units each), low crenellated PARAPETS line both road edges (visual only, at
+    lateral ±(halfWidth+1.5)), so it feels like racing ON the wall, with tower-gates arching over the road in those sections
+  - pine trees, distant layered mountain silhouettes
+  - Start gate: a fortress gate tower with a sweeping tiled roof over the road
+- Budget: ≤ ~600 meshes per theme. Merge or instance repeated pieces (InstancedMesh for merlons, windows, trees, lamps).
+  Load time < 1.5 s.
+
+## Score (orchestrator logic, HUD display)
+Main computes `race.score` and sends it to the HUD each frame as `s.score`, `s.combo` (multiplier 1–4, 1 = none),
+and `s.comboT` (seconds left in the combo window, 0..4). Events:
+- Overtake (+100 × combo): you pass a car that was ahead. Each overtake within 4 s of the last raises the combo (max ×4).
+- Overtaken: −50, and the combo resets.
+- Nitro canister: +25. Clean lap (no off-track reset that lap): +200. Off-track reset: −150.
+- Finish bonus by place: 1000 / 700 / 500 / 300 / 150 / 50.
+- The best score per `theme + laps` is saved in localStorage `quantumRushBest`. The results screen shows a breakdown,
+  the final score, NEW BEST and a grade (S/A/B/C/D).
+
+### hud_camera.js (HUD builder) additions
+- A score panel top-right (big number with thousands separators, plus a combo badge `×3` that glows/pulses and a thin bar
+  showing comboT/4). Move the status chips just below it.
+- `hudScorePopup(hud, text, color)`: floating text near the score panel that rises and fades (e.g. "+200 OVERTAKE ×2",
+  "−50", "+25 NITRO", "CLEAN LAP +200"). Up to 4 visible.
+- `hudShowResults(hud, r)`: a dedicated results panel (replaces the plain-text message for results), where
+  `r = { place, total, rows:[{place,name,time|null,isPlayer}], breakdown:[{label,points}], score, best, isNewBest, grade, theme, laps }`.
+  A table with aligned columns, the breakdown list, a huge score, the grade letter, and a NEW BEST badge.
+  `hudHideResults(hud)`. Footer: "R race again · ESC settings".
+
+### menu.js (MENU builder) additions
+- A new top row: **SCENE** with ←/→ to cycle the 4 scenes, showing the name + a one-line description + a small color swatch strip.
+  Names: "Alien Pass", "Moscow · Winter", "Moscow · Summer", "Great Wall".
+- `settings.theme` (persisted). The title becomes "QUANTUM RUSH", with the subtitle showing the scene name.
+- `menuSetHighScores(menu, map)` where `map = { 'moscow_winter-3': 4250, ... }`. The menu shows "BEST: 4,250" for the
+  currently selected theme + laps (or "BEST: none").
+- `menuGetSettings` / `onChange` / `onStart` now include `theme`.
+
+## v4.1 change (user request): the summer scene is the ARABIAN DESERT, not Moscow
+Theme id `'moscow_summer'` is REMOVED and replaced by `'desert'` everywhere (world, landmarks, menu, main).
+Theme ids are now: `'alien'`, `'moscow_winter'`, `'desert'`, `'greatwall'`. Moscow is winter-only (drop the summer season code).
+- world.js `desert` palette: a pale golden sand terrain ramp (low: warm sand, mid: ochre/orange rock, high: red-brown rock,
+  NO snow), a hot bright sun (warm white, high), a hazy pale-blue → cream sky, a light warm haze fog (far ~420), sun-bleached
+  grey asphalt with sandy shoulders, and red-white curbs. Optional: drifting sand particles (cheap Points, like the snow).
+  Obstacle skins: sandstone blocks / wooden crates / barrels.
+- landmarks.js `desert` (original, stylized, respectful: no religious buildings, no real logos):
+  - CACTI everywhere off-road: tall saguaro-style columns with arms (merged cylinders+spheres), plus prickly-pear clusters
+    (flattened ellipsoid pads), some with pink/yellow flowers. InstancedMesh or merged, 150–300 total.
+  - OASES: at the water zones' surroundings (off-road) and 2–3 extra spots: palm tree groves (curved trunks of segments,
+    a crown of drooping fronds), a small pond, green shrubs.
+  - A MUD-BRICK FORT: tapered earthen walls with triangular crenellations, round + square corner towers, a big wooden gate.
+    Place it prominently near the start straight. Several smaller mud-brick houses with flat roofs and wind-catcher towers,
+    plus some white domed houses.
+  - Dunes: sand-dune silhouettes and a few big standalone dunes off-road (smooth stretched hemispheres, sand colored).
+  - A camel caravan (5–7 low-poly camels walking slowly along a path off-road; animate in update).
+  - A distant modern skyline: 4–6 sleek generic futuristic towers (tapered, glass-blue) far away (250–400). No replicas
+    of specific real buildings.
+  - Start gate: a sandstone arch gate with crenellations and two small towers over the road (same clearance rules).
+- menu.js scene list: `{ id:'desert', name:'Arabian Desert', desc:'Dunes, cacti, palm oases and mud-brick forts' }`
+  in place of Moscow · Summer (with a sand/sky/cactus swatch). Rename "Moscow · Winter" → "Moscow" (desc unchanged).
+
+## v4.2 change (user request): EVERY SCENE HAS ITS OWN TRACK; Moscow has snow + ice on the ground
+The "identical track in every theme" rule above is REPLACED. Each theme has its own closed track (centripetal
+CatmullRom, (x,y,z), t=0 at the first point, driving order). The orchestrator validated these (no self-crossing,
+corner radius, grade) with a validation script:
+- alien (unchanged): (-150,0,100) (-150,28,-124) (-118,40,-236) (-6,34,-284) (106,52,-236) (122,30,-124) (42,14,-44) (58,22,52) (154,38,116) (122,30,212) (-6,12,228) (-102,4,196)
+- moscow_winter: city circuit, rolling hills up to 30 m, the start straight is long and flat-ish.
+  (-161,0,150) (-161,2,-46) (-138,8,-150) (-46,22,-195) (69,30,-172) (138,24,-92) (98,12,-12) (138,6,63) (207,14,126) (172,20,230) (46,10,241) (-69,4,218)   (len ≈1388, min radius 29)
+- desert: fast, wide sweeping dune run, many DUNE-JUMP crests.
+  (-200,0,60) (-200,12,-110) (-130,24,-220) (0,10,-250) (130,26,-200) (210,10,-90) (200,22,50) (110,8,160) (-20,20,200) (-140,6,170)   (len ≈1397, min radius 97)
+- greatwall: mountain switchbacks, the highest track (up to 62 m), steepest.
+  (-130,0,150) (-160,14,20) (-130,30,-90) (-50,44,-150) (40,54,-150) (85,60,-100) (70,62,-45) (110,58,-5) (165,48,-25) (210,38,20) (215,30,85) (160,22,150) (60,30,125) (-20,14,205)   (len ≈1258, min radius 21)
+
+### world.js (WORLD builder)
+- The API is unchanged, but TRACK/trackSample/trackQuery/groundHeight/surfaceAt now reflect the CURRENT theme.
+  `createWorld(scene, themeId)` first switches the track (keep the SAME `TRACK` object and mutate its fields: curve, length,
+  points; recompute the sample table, crest bumps and terrain height cache). Pure functions read module state.
+  At load time (before any createWorld), TRACK must already hold the alien track (other modules may read it at create).
+- Per-theme crests: alien = current 4; moscow_winter = 2 gentle (h≈2.5); desert = 6 dune jumps (h≈4, len≈35);
+  greatwall = 2. Never within t∈[0.95,0.05].
+- Per-theme layout of zones/obstacles/nitro pads/canisters, expressed in t-ranges/lateral offsets for each track, with the same
+  rules as before (start window clear, no overlaps, obstacles |lateral| ≥ 4, pads at the foot of climbs, canisters on crests/summits).
+  Avoid the trap pattern from Trial 03 (never ice right after a nitro pad before a tight bend).
+  - moscow_winter: SNOW AND ICE everywhere. A new surface type `'snow'` (packed snow: white, slightly bumpy, with tyre-track
+    streaks) covering long stretches (≥ 35% of the lap, often full-width or one side), 4–5 ice sheets (glossy blue-white),
+    1 water zone (slushy meltwater), 0 fire, and 3 nitro pads. Snowbanks along the road edges (visual) and white road shoulders.
+  - desert: 0 ice, 2 water (oases), 3 fire (sun-scorched vents), 4 pads. No new surface types beyond 'snow'.
+  - greatwall: 2 ice (shaded high passes), 2 water, 1 fire, 4 pads.
+  - alien: unchanged.
+- `surfaceAt` may now return `'snow'`.
+- Validate each track in Node: crest heights, groundHeight continuity, road never buried by terrain (peaks carved),
+  create/dispose per theme, load time < 1 s.
+
+### vehicles.js (VEHICLES builder)
+- The new surface `'snow'`: grip ≈ 3.0 (road 8, ice 0.64), cap ≈ 40, accelMul 0.8, a light random micro-wobble, and AI
+  speed −10% on snow. Slope rules unchanged.
+- After the world builder lands per-theme tracks: run the AI on ALL FOUR tracks (in your harness, or headless via
+  `window.__game.startRace(...)` with theme/laps:1/musicVolume:0) and tune the curve braking so all 5 AIs finish laps with
+  ~0 off-track resets on every track, especially greatwall's tight switchbacks (radius ~21) and Moscow's snow/ice.
+
+### hud_camera.js (HUD builder)
+- `hudSetWorld(hud, world)`: re-render the cached minimap (track path, zones, canisters) for a new world/track. main calls it
+  after every theme switch. Add the 'SNOW' status chip (white, frosty glow) and white snow zones on the minimap.
+
+### landmarks.js (LANDMARKS builder)
+- All placements must be RELATIVE TO THE CURRENT TRACK (use trackSample/trackQuery/groundHeight at build time; avoid
+  hard-coded world coordinates or verify them against the corridor). Re-run the corridor check on the new tracks.
+  The start gate is still at t=0.
+
+### main.js (ORCHESTRATOR)
+- Calls `hudSetWorld` after a theme switch. Adds the SNOW status chip. Best scores use the key `quantumRushBest2` (old
+  bests were for the old tracks).
