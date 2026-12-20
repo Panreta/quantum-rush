@@ -222,7 +222,7 @@ function createHUD(world) {
     '<div id="hud_speedBox" class="hud_glass"><div id="hud_speed">0<small>km/h</small></div>' +
     '<div id="hud_alt">ALT 0 m</div><div id="hud_pips"><div class="hud_pip"></div><div class="hud_pip"></div><div class="hud_pip"></div></div></div>' +
     '<div id="hud_mapBox" class="hud_glass"><canvas id="hud_map" width="' + HUD_MM + '" height="' + HUD_MM + '"></canvas></div>' +
-    '<div id="hud_help">↑↓←→ drive · SHIFT nitro · R restart · ESC menu · M music</div>' +
+    '<div id="hud_help">↑↓←→ drive · SHIFT nitro · R restart · ESC pause · M music</div>' +
     '<div id="hud_toasts"></div><div id="hud_msg"></div><div id="hud_results"></div>';
   document.body.appendChild(root);
   const q = (id) => root.querySelector('#' + id);
@@ -428,7 +428,7 @@ function hudShowResults(hud, r) {
   const g = add(fin, 'div', 'r_grade', r.grade || 'B');
   if ((r.grade || '').length > 1) { g.style.width = 'auto'; g.style.padding = '0 14px'; g.style.minWidth = '84px'; } // S+ / S++
   g.style.color = HUD_GRADE_COL[r.grade] || '#fff';
-  add(el, 'div', 'r_foot', 'R race again · ESC settings');
+  add(el, 'div', 'r_foot', 'R race again · Q main menu');
   el.scrollTop = 0;
   el.style.display = 'block';
 }

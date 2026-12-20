@@ -117,7 +117,7 @@ function createMenu(initial) {
       </div>
       <div id="menu_best"></div>
       <button id="menu_start" data-row="4" type="button" tabindex="-1">START RACE</button>
-      <div id="menu_help"><b>↑↓←→</b> drive · <b>SHIFT/N</b> nitro · <b>R</b> restart · <b>ESC</b> menu · <b>M</b> mute music</div>
+      <div id="menu_help"><b>↑↓←→</b> drive · <b>SHIFT/N</b> nitro · <b>R</b> restart · <b>ESC</b> pause · <b>M</b> mute music</div>
     </div>`;
   document.body.appendChild(root);
 

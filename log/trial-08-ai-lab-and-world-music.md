@@ -126,3 +126,11 @@ existed in the same function. Caught at once by the load test (the game object n
 check of each part does not catch a clash with names further up in the same function body.
 **Check:** after a desert warm-up, PPO was picked as best (≈28 s lap), only its car was marked, and the marker and label render on
 the minimap. No errors.
+
+## Follow-up 3 (same day): ESC pauses instead of leaving the race
+**Request:** "When I press ESC, it should only mean pause, not escape from the game."
+**Shape:** orchestrator alone (a `main.js` change + two help-text edits) → targeted test → deploy, while the QA analyst
+investigating the strong DQN kept running in the background (it only reads files, so nothing collided).
+**Change:** ESC opens a PAUSED panel (Resume · Restart · Main menu, keys ESC / R / Q). Everything freezes while paused. The
+race also auto-pauses if you switch windows.
+**Check:** paused → race clock frozen for 3 s; ESC → resumes; R from pause → new countdown; Main menu button → menu. No errors.

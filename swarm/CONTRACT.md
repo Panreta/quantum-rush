@@ -447,3 +447,8 @@ by one = you were passed (−50, the existing rule). Grades now go B → A → S
 - **Best model marker:** main picks the rival algorithm with the fastest measured lap on this scene (benchmark lap, best race
   lap, or track length ÷ training pace), sets `car.isBest` on every car using it, and passes `bestModel {name, color, lap}`
   to `hudUpdate`. The minimap draws a pulsing gold ring + ★ on those cars and a "★ BEST MODEL: …" label; their 3D tag reads "★ NAME · BEST".
+
+### v5.2 (user request, orchestrator alone): ESC = pause
+ESC toggles a pause panel during the warm-up, countdown, race and results (the race clock, physics, AI and training freeze;
+music is quieter). Panel buttons: Resume (ESC), Restart (R), Main menu (Q). The race also pauses when the window loses focus.
+Q on the results screen returns to the menu. Help texts say "ESC pause".

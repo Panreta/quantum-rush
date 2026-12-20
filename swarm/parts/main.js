@@ -349,6 +349,7 @@ function main_warmupMessage(pr) {
 }
 
 function openMenu() {
+  main_setPaused(false);
   if (race.state === 'WARMUP') rlTrainStop(rl);
   race.state = 'MENU';
   main_placeGrid();
@@ -359,11 +360,50 @@ function openMenu() {
   menuShow(menu);
 }
 
+// ---- v5.2 (user request): ESC pauses (it no longer leaves the race). The pause panel offers resume / restart / main menu ----
+const main_pauseEl = document.createElement('div');
+main_pauseEl.id = 'main_pause';
+main_pauseEl.innerHTML = `<style>
+  #main_pause{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:40;background:rgba(4,6,18,.55);backdrop-filter:blur(3px);font-family:system-ui,sans-serif}
+  #main_pause .p_box{min-width:300px;padding:26px 34px;border:2px solid #38e8ff;border-radius:18px;background:rgba(8,12,30,.88);box-shadow:0 0 30px rgba(56,232,255,.35);text-align:center;color:#dff8ff}
+  #main_pause h1{margin:0 0 18px;font-size:42px;letter-spacing:6px;color:#38e8ff;text-shadow:0 0 14px #38e8ff}
+  #main_pause button{display:block;width:100%;margin:10px 0;padding:11px 0;font:bold 17px system-ui,sans-serif;letter-spacing:1px;color:#dff8ff;background:rgba(56,232,255,.08);border:1px solid rgba(56,232,255,.6);border-radius:10px;cursor:pointer}
+  #main_pause button:hover{background:rgba(56,232,255,.25)}
+  #main_pause small{opacity:.6;font-weight:normal;margin-left:8px}
+</style><div class="p_box"><h1>PAUSED</h1>
+  <button data-p="resume" type="button">RESUME<small>ESC</small></button>
+  <button data-p="restart" type="button">RESTART RACE<small>R</small></button>
+  <button data-p="menu" type="button">MAIN MENU<small>Q</small></button></div>`;
+document.body.appendChild(main_pauseEl);
+function main_canPause() { return race.state === 'COUNTDOWN' || race.state === 'RACING' || race.state === 'FINISHED' || race.state === 'WARMUP'; }
+function main_setPaused(on) {
+  on = !!on && main_canPause();
+  if (on === !!race.paused) return;
+  race.paused = on;
+  main_pauseEl.style.display = on ? 'flex' : 'none';
+  if (on) for (const k in input) input[k] = false; // no stuck keys after resuming
+  musicSetVolume(music, menuGetSettings(menu).musicVolume * (on ? 0.35 : 1)); // quieter while paused
+}
+main_pauseEl.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-p]'); if (!b) return;
+  const a = b.dataset.p;
+  main_setPaused(false);
+  if (a === 'restart') resetRace(); else if (a === 'menu') openMenu();
+});
+window.addEventListener('blur', () => { if (race.state === 'RACING' || race.state === 'COUNTDOWN') main_setPaused(true); }); // auto-pause when you switch windows
+
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
+  if (e.key === 'Escape' && race.state !== 'MENU') { main_setPaused(!race.paused); e.preventDefault(); return; }
+  if (race.paused) {
+    if (e.key === 'r' || e.key === 'R') { main_setPaused(false); resetRace(); }
+    else if (e.key === 'q' || e.key === 'Q') { main_setPaused(false); openMenu(); }
+    else if (e.key === 'm' || e.key === 'M') { const muted = musicToggleMute(music); hudToast(hud, muted ? 'MUSIC OFF' : 'MUSIC ON', '#ff3df0'); }
+    return; // driving keys do nothing while paused
+  }
   if (race.state === 'WARMUP' && (e.key === ' ' || e.key === 'Enter')) { rlTrainStop(rl); resetRace(); e.preventDefault(); return; }
   if ((e.key === 'r' || e.key === 'R') && race.state !== 'MENU') resetRace();
-  else if (e.key === 'Escape' && race.state !== 'MENU') openMenu();
+  else if ((e.key === 'q' || e.key === 'Q') && race.state === 'FINISHED') openMenu();
   else if (e.key === 'm' || e.key === 'M') {
     const muted = musicToggleMute(music);
     hudToast(hud, muted ? 'MUSIC OFF' : 'MUSIC ON', '#ff3df0');
@@ -434,6 +474,7 @@ function playerStatus() {
 }
 
 function step(dt) {
+  if (race.paused) return;           // v5.2: frozen while paused
   if (race.state === 'MENU') return; // cars wait on the grid while you pick settings
   if (race.state === 'WARMUP') {
     const st = rlTrainTick(rl, 40);
