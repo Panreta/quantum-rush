@@ -10,6 +10,8 @@ game: who did what, in what order, what went wrong, and what we learned. There i
 | [03](trial-03-mountain-pass.md) | 2026-12-20 | Mountain pass: hills, jumps, hidden track, nitro | Contract v3 → 3 parallel *editors* → merge → smoke test → orchestrator fix loop → QA | 5 | ✅ Shipped. 0 off-track resets in 8 races |
 | [04](trial-04-off-track-grace.md) | 2026-12-20 | 3 s grace before an off-track reset | Orchestrator alone → targeted test | 1 | ✅ Shipped. Both test cases pass |
 | [05](trial-05-settings-and-music.md) | 2026-12-20 | Choose laps in a settings menu + original music | Contract v3.2 → 2 parallel builders (new modules) → integrate → end-to-end test | 3 | ✅ Shipped. All flow checks pass |
+| [06](trial-06-scenes-and-score.md) | 2026-12-20 | 4 scenes, a track per scene, score system | Contract v4 → 4 builders → 2 mid-flight changes (resume builders, fence off QA) → published | 7 | ✅ Shipped and online |
+| [07](trial-07-solid-walls-and-music.md) | 2026-12-20 | Solid walls + Chinese-style music on the Great Wall | Contract v4.3 → 4 resumed builders in parallel → test → deploy | 5 | ✅ Shipped and deployed. Walls hold at 216 km/h |
 
 ## How to read a trial file
 
@@ -36,6 +38,9 @@ Trial 03   stop outdated work ─► contract v3 ─► 3 builders EDIT their fi
            merge ─► smoke test ─► orchestrator fix loop (incl. new user rule) ─► QA with measurements ─► ship
 Trial 04   orchestrator alone (small rule change) ─► targeted test ─► ship
 Trial 05   contract additions ─► 2 builders on NEW modules (menu, music) + orchestrator wiring ─► test ─► ship
+Trial 06   contract v4 ─► 4 builders ─► requirements changed twice mid-flight: contract v4.1/v4.2, RESUME the same builders,
+           fence off the running QA, orchestrator pre-validates shared track geometry ─► test ─► publish online
+Trial 07   contract v4.3 ─► 4 resumed builders (colliders · grid · collision physics · Chinese music) ─► test ─► push
 ```
 
 The core idea stayed the same: **one contract, one owner per file, builders in parallel, an independent tester.**

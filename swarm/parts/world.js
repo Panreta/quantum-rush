@@ -257,6 +257,48 @@ function world_setTrack(id) {
 
 world_setTrack('alien'); // at load TRACK holds the alien track
 
+// ---------- collider grid (solid structures) ----------
+const WORLD_GC = 16, WORLD_GN = 100, WORLD_GO = 800; // cell size, cells per side, origin offset (covers +-800)
+let world_grid = null, world_moving = [], world_cq = [], world_qid = 0;
+function world_cell(v) { const i = Math.floor((v + WORLD_GO) / WORLD_GC); return i < 0 ? 0 : i >= WORLD_GN ? WORLD_GN - 1 : i; }
+function world_gridAdd(ci, cj, c) {
+  const k = cj * WORLD_GN + ci; let a = world_grid[k];
+  if (!a) a = world_grid[k] = [];
+  if (a[a.length - 1] !== c) a.push(c);
+}
+function world_buildGrid(list) {
+  const grid = new Array(WORLD_GN * WORLD_GN).fill(null); world_grid = grid; world_moving = [];
+  for (const c of list) {
+    if (!c) continue;
+    if (c.moving) { world_moving.push(c); continue; }
+    c._wq = 0;
+    if (c.kind === 'seg') {
+      const len = Math.hypot(c.bx - c.ax, c.bz - c.az), n = Math.max(1, Math.ceil(len / 6));
+      for (let i = 0; i <= n; i++) {
+        const x = c.ax + (c.bx - c.ax) * i / n, z = c.az + (c.bz - c.az) * i / n, r = c.r || 0;
+        for (let cj = world_cell(z - r); cj <= world_cell(z + r); cj++) for (let ci = world_cell(x - r); ci <= world_cell(x + r); ci++) world_gridAdd(ci, cj, c);
+      }
+    } else {
+      const r = c.r || 0;
+      for (let cj = world_cell(c.z - r); cj <= world_cell(c.z + r); cj++) for (let ci = world_cell(c.x - r); ci <= world_cell(c.x + r); ci++) world_gridAdd(ci, cj, c);
+    }
+  }
+}
+// candidates in the 3x3 cells around (x,z) + all moving colliders. Returns a REUSED array (do not keep it).
+function collidersNear(x, z) {
+  const out = world_cq; out.length = 0;
+  if (!world_grid) return out;
+  const id = ++world_qid, ci = world_cell(x), cj = world_cell(z);
+  const j0 = cj > 0 ? cj - 1 : 0, j1 = cj < WORLD_GN - 1 ? cj + 1 : cj, i0 = ci > 0 ? ci - 1 : 0, i1 = ci < WORLD_GN - 1 ? ci + 1 : ci;
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const a = world_grid[j * WORLD_GN + i];
+    if (!a) continue;
+    for (let k = 0; k < a.length; k++) { const c = a[k]; if (c._wq !== id) { c._wq = id; out.push(c); } }
+  }
+  for (let k = 0; k < world_moving.length; k++) out.push(world_moving[k]);
+  return out;
+}
+
 // ---------- helpers ----------
 function world_canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 function world_tex(c, rx, ry) {
@@ -515,6 +557,7 @@ function createWorld(scene, themeId) {
   const root = new THREE.Group(); root.name = 'worldRoot';
   scene.add(root);
   const lights = [];
+  const own = []; // the world's own solid colliders
   const addLight = l => { scene.add(l); lights.push(l); return l; };
 
   // ---- atmosphere / lights ----
@@ -664,6 +707,7 @@ function createWorld(scene, themeId) {
       new THREE.MeshBasicMaterial({ color: 0x7040ff, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
     field.position.y = 8.2; arch.add(field);
     root.add(arch);
+    for (const sx of [-R, R]) own.push({ kind: 'circle', x: s0.x + sx * Math.cos(yaw0), z: s0.z - sx * Math.sin(yaw0), r: 1.3, top: s0.y + 8 });
     upd.push((dt, time) => {
       field.material.opacity = 0.16 + 0.08 * Math.sin(time * 3);
       inner.material.color.setHSL(0.82 + 0.06 * Math.sin(time * 2), 1, 0.6);
@@ -849,6 +893,10 @@ function createWorld(scene, themeId) {
 
   // ---- landmarks (defined in landmarks.js) ----
   const lm = (typeof buildLandmarks === 'function') ? buildLandmarks(themeId, root) : null;
+  const all = own.slice();
+  if (lm && Array.isArray(lm.colliders)) for (const c of lm.colliders) all.push(c);
+  world_buildGrid(all);
+  const myGrid = world_grid;
   if (dome) upd.push((dt, time, f) => { if (f) dome.position.set(f.x, 0, f.z); });
 
   let disposed = false;
@@ -867,6 +915,7 @@ function createWorld(scene, themeId) {
     for (const l of lights) { scene.remove(l); if (l.shadow && l.shadow.map) l.shadow.map.dispose(); if (l.dispose) l.dispose(); }
     lights.length = 0;
     scene.fog = null;
+    if (world_grid === myGrid) { world_grid = null; world_moving = []; world_cq.length = 0; }
   }
 
   return {

@@ -47,6 +47,7 @@
 | World | `parts/world.js` | `TRACK`, `trackSample`, `trackQuery`, `groundHeight`, `surfaceAt`, `createWorld` |
 | Vehicles | `parts/vehicles.js` | `createCar`, `placeCar`, `createInput`, `updateCar`, `resolveCarCollisions`, `updateAIInput` |
 | HUD/Camera | `parts/hud_camera.js` | `updateCamera`, `createHUD`, `hudUpdate`, `hudShowMessage`, `hudToast`, `formatTime` |
+| Landmarks (Trial 06) | `parts/landmarks.js` | `buildLandmarks` (scenery + colliders per scene) |
 | Menu (Trial 05) | `parts/menu.js` | `createMenu`, `menuShow`, `menuHide`, `menuIsOpen`, `menuGetSettings` |
 | Audio (Trial 05) | `parts/audio.js` | `createMusic`, `musicStart`, `musicSetMode`, `musicSetIntensity`, `musicSetVolume`, `musicToggleMute`, `musicCue` |
 | QA | fixes in any `parts/*.js` | test report + evidence |
@@ -63,6 +64,9 @@
 9. **Right-size every round.** A one-file rule change → orchestrator alone (Trial 04). New isolated features →
    new builders on new files (Trial 05). Cross-cutting changes → the full pipeline (Trial 03).
 10. **Contracts can change mid-flight.** Message the running builder rather than waiting or working around it.
+11. **Resume builders instead of spawning new ones.** They keep the context of their own file and harness (Trials 06–07).
+12. **Fence off, don't kill.** When requirements change under a running tester, restrict its scope instead of discarding its work.
+13. **Deploy after every round** (the user's standing rule). Live at https://panreta.github.io/quantum-rush/
 
 ## Files
 ```
@@ -71,6 +75,6 @@ SWARM.md              this document (current structure)
 log/                  one human-readable file per trial + index
 swarm/CONTRACT.md     interface contract v3 + v3.2 additions
 swarm/assemble.sh     merge step
-swarm/parts/          world.js · vehicles.js · hud_camera.js · audio.js · menu.js · main.js
+swarm/parts/          world.js · landmarks.js · vehicles.js · hud_camera.js · audio.js · menu.js · main.js
 swarm/v1/             the original Trial 01 contract and parts, kept for reference
 ```

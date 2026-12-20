@@ -293,3 +293,51 @@ corner radius, grade) with a validation script:
 ### main.js (ORCHESTRATOR)
 - Calls `hudSetWorld` after a theme switch. Adds the SNOW status chip. Best scores use the key `quantumRushBest2` (old
   bests were for the old tracks).
+
+## v4.3 change (user request): SOLID WALLS + Chinese-style music on the Great Wall (Trial 07)
+
+### Solid structures: cars must never pass through walls/buildings (all themes)
+Collider shapes (XZ plane, plus a height):
+- `{ kind: 'circle', x, z, r, top }`: towers, round buildings, pillars, tree/cactus/palm trunks (r ≈ trunk radius + 0.3)
+- `{ kind: 'seg', ax, az, bx, bz, r, top }`: a wall segment with half-thickness `r`. Rotated boxes are 4 segs
+  (or 1 seg along the long axis with r = half the short side if the box is thin).
+- `top` = the world-space y of the top of the solid. A car is blocked only if `car.y < top - 0.3` (a car flying higher passes over).
+
+**landmarks.js (LANDMARKS builder):** `buildLandmarks` also returns `colliders: [...]` for every solid it builds in every theme:
+Great Wall parapets along the road (continuous segs at lateral ±(halfWidth+1.5); merlons don't need their own), ridge walls,
+watchtowers, gate pillars, start-gate pillars, Moscow fortress wall + towers, cathedral, high-rises, apartment blocks,
+lamp posts (small circles), desert fort walls + towers, houses, palm/cactus trunks, and a camel caravan (moving: update
+their circle x/z each frame in update()). Skip pure decoration (flowers, distant silhouettes, banners overhead).
+Gate ARCHES: only the pillars collide, never the span over the road.
+
+**world.js (WORLD builder):**
+- The world's own solids (the alien portal arch pillars, snowbanks only if they are tall, any other walls) go in the list too.
+- A uniform grid over all colliders (cell ≈ 16): `function collidersNear(x, z)` (top-level, reads the CURRENT world like the
+  other track functions) returns the candidates in the 3×3 cells around (x,z) without allocating per call (a reused
+  array). Static colliders are inserted at createWorld. MOVING ones (camels) are kept in a small separate list that is
+  always returned. Cleared on dispose. Before any createWorld it returns [].
+
+**vehicles.js (VEHICLES builder):**
+- In updateCar, after moving and after obstacle collisions, resolve against `collidersNear(car.x, car.z)`:
+  for circle: push out to r + 1.5; for seg: the closest point on the segment, push out to r + 1.5. Then remove the velocity
+  component INTO the wall (restitution 0.25, so it bounces a bit), keep 85% of the tangential velocity (a scrape), and
+  sync car.speed. Ghost cars are blocked too (walls are physics, not cars). Two passes for corners. No tunnelling at 80 u/s
+  (sub-step the collision if the move > 1.2 per frame, or sweep).
+- Hard hits (normal speed > 22): set `car.wallHit = normal speed` for one frame (main may shake the camera / play a sound).
+- AI: if blocked by a wall (low speed while pressing up near a collider), use the existing stuck recovery. It should never
+  drive along a parapet forever.
+
+### Music (audio.js, AUDIO builder)
+- `musicSetTheme(music, themeId)`: the musical STYLE follows the scene. 'greatwall' uses an original CHINESE-STYLE score;
+  all other themes keep the current synthwave. Store it before start; switch with the same ~1 s crossfade; applies to the
+  menu, race and finish modes.
+- Chinese style (original; no existing melodies): the pentatonic scale (宫商角徵羽, e.g. D–E–F#–A–B), a GUZHENG-like plucked
+  string (a short bright pluck with a fast decay, plus tremolo/glissando runs on the 5-note scale), an ERHU-like bowed lead
+  (saw/triangle through a bandpass with slow vibrato ~5.5 Hz and portamento slides between notes), a DIZI-like flute (sine
+  + breathy filtered noise, ornaments), percussion: a deep tanggu drum, a wood block, small cymbals, and a big GONG
+  (inharmonic partials, long decay) at section starts. Race: ~112 BPM, energetic, with sections A/B/C/D like the synthwave.
+  Menu: calm guzheng + dizi. Finish: a triumphant phrase, then a calm outro. Intensity/cues still work (cues may use the
+  wood block/gong timbre in greatwall).
+
+### main.js (ORCHESTRATOR)
+- Calls `musicSetTheme(music, theme)` at startup and on every theme switch. A small camera shake + the cue on a hard wall hit is optional.

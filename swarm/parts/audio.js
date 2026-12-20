@@ -1,8 +1,8 @@
-// audio.js: procedural synthwave music + cues (Web Audio). Public: createMusic, musicStart, musicSetMode,
+// audio.js: procedural synthwave music + cues (Web Audio). Public: createMusic, musicSetTheme, musicStart, musicSetMode,
 // musicSetIntensity, musicSetVolume, musicToggleMute, musicCue. Everything else is aud_/AUD_ prefixed.
 const AUD_LOOK = 0.12;
 const AUD_TICK = 25;
-const AUD_MODES = ['menu', 'race', 'finish'];
+const AUD_MODES = ['menu', 'race', 'finish', 'cn_menu', 'cn_race', 'cn_finish'];
 const AUD_RACE_STEP = 60 / 128 / 4;
 const AUD_MENU_STEP = 60 / 96 / 4;
 const AUD_FIN_STEP = 60 / 120 / 4;
@@ -24,8 +24,8 @@ function aud_clamp01(x) { x = +x; return x > 1 ? 1 : (x > 0 ? x : 0); }
 function createMusic() {
   return {
     ctx: null, master: null, comp: null, cueBus: null, buses: null, sends: null, noise: null, timer: 0,
-    mode: 'menu', vol: 0.6, muted: false, intensity: 0, started: false, failed: false,
-    fadeEnd: { menu: 0, race: 0, finish: 0 }, sched: {}, voices: 0,
+    mode: 'menu', theme: 'default', cnPrev: 0, vol: 0.6, muted: false, intensity: 0, started: false, failed: false,
+    fadeEnd: { menu: 0, race: 0, finish: 0, cn_menu: 0, cn_race: 0, cn_finish: 0 }, sched: {}, voices: 0,
   };
 }
 
@@ -51,6 +51,9 @@ function aud_build(m) {
   m.sends.race = aud_makeSend(ctx, m.buses.race, 0.75 * 60 / 128, 0.38, 3200);
   m.sends.menu = aud_makeSend(ctx, m.buses.menu, 0.75 * 60 / 96, 0.4, 2500);
   m.sends.finish = aud_makeSend(ctx, m.buses.finish, 0.75 * 60 / 96, 0.4, 3500);
+  m.sends.cn_race = aud_makeSend(ctx, m.buses.cn_race, 0.75 * 60 / 112, 0.3, 4000);
+  m.sends.cn_menu = aud_makeSend(ctx, m.buses.cn_menu, 0.75 * 60 / 80, 0.35, 3500);
+  m.sends.cn_finish = aud_makeSend(ctx, m.buses.cn_finish, 0.75 * 60 / 112, 0.35, 4000);
   // shared noise buffer (2 s)
   const len = ctx.sampleRate * 2;
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -87,7 +90,7 @@ function aud_tone(m, dest, o) {
   const osc = ctx.createOscillator();
   osc.type = o.type || 'sine';
   osc.frequency.setValueAtTime(o.f, t);
-  if (o.f2) osc.frequency.exponentialRampToValueAtTime(o.f2, t + o.dur);
+  if (o.f2) osc.frequency.exponentialRampToValueAtTime(o.f2, t + (o.fd || o.dur));
   if (o.det) osc.detune.value = o.det;
   const g = ctx.createGain();
   g.gain.setValueAtTime(0.0001, t);
@@ -99,7 +102,7 @@ function aud_tone(m, dest, o) {
   osc.connect(g);
   if (o.cut) {
     const f = ctx.createBiquadFilter();
-    f.type = 'lowpass'; f.Q.value = o.q || 0.7;
+    f.type = o.ft || 'lowpass'; f.Q.value = o.q || 0.7;
     f.frequency.setValueAtTime(o.cut, t);
     if (o.cut2) f.frequency.exponentialRampToValueAtTime(o.cut2, t + o.dur);
     g.connect(f); out = f; nodes.push(f);
@@ -107,6 +110,14 @@ function aud_tone(m, dest, o) {
   out.connect(dest);
   osc.start(t);
   osc.stop(t + o.dur + r + 0.05);
+  if (o.vib) {
+    const lfo = ctx.createOscillator(), lg = ctx.createGain();
+    lfo.frequency.value = o.vf || 5.5; lg.gain.setValueAtTime(0, t);
+    lg.gain.linearRampToValueAtTime(o.vib, t + Math.min(0.25, o.dur * 0.6));
+    lfo.connect(lg); lg.connect(osc.detune);
+    lfo.start(t); lfo.stop(t + o.dur + r + 0.05);
+    nodes.push(lfo, lg);
+  }
   aud_release(m, nodes);
 }
 
@@ -259,24 +270,28 @@ function aud_finishStep(m, t, s) {
 }
 
 // ---------- scheduler ----------
-function aud_alive(m, mode, now) { return m.mode === mode || m.fadeEnd[mode] > now; }
+function aud_activeKey(m) { return (m.theme === 'greatwall' ? 'cn_' : '') + m.mode; }
+function aud_alive(m, key, now) { return aud_activeKey(m) === key || m.fadeEnd[key] > now; }
 
 function aud_tick(m) {
   const ctx = m.ctx;
   if (!ctx || ctx.state !== 'running') return;
   const now = ctx.currentTime;
-  for (const mode of AUD_MODES) {
-    let sc = m.sched[mode];
-    if (!aud_alive(m, mode, now)) { m.sched[mode] = null; continue; }
-    if (!sc) sc = m.sched[mode] = { next: now + 0.06, step: 0 };
+  for (const key of AUD_MODES) {
+    let sc = m.sched[key];
+    if (!aud_alive(m, key, now)) { m.sched[key] = null; continue; }
+    if (!sc) sc = m.sched[key] = { next: now + 0.06, step: 0 };
     if (sc.next < now - 0.2) sc.next = now + 0.03;
     let guard = 0;
     while (sc.next < now + AUD_LOOK && guard++ < 16) {
       let d;
       try {
-        if (mode === 'race') d = aud_raceStep(m, sc.next, sc.step);
-        else if (mode === 'menu') d = aud_calmStep(m, sc.next, sc.step, false, m.buses.menu, m.sends.menu);
-        else d = aud_finishStep(m, sc.next, sc.step);
+        if (key === 'race') d = aud_raceStep(m, sc.next, sc.step);
+        else if (key === 'menu') d = aud_calmStep(m, sc.next, sc.step, false, m.buses.menu, m.sends.menu);
+        else if (key === 'finish') d = aud_finishStep(m, sc.next, sc.step);
+        else if (key === 'cn_race') d = aud_cnRaceStep(m, sc.next, sc.step);
+        else if (key === 'cn_menu') d = aud_cnCalmStep(m, sc.next, sc.step, false, m.buses.cn_menu, m.sends.cn_menu);
+        else d = aud_cnFinishStep(m, sc.next, sc.step);
       } catch (e) { d = 0.1; }
       sc.step++;
       sc.next += d;
@@ -285,16 +300,13 @@ function aud_tick(m) {
 }
 
 function aud_applyMode(m, instant) {
-  const ctx = m.ctx, now = ctx.currentTime;
+  const ctx = m.ctx, now = ctx.currentTime, act = aud_activeKey(m);
   for (const k of AUD_MODES) {
-    const on = k === m.mode;
+    const on = k === act;
     const g = m.buses[k].gain;
     g.cancelScheduledValues(now);
-    if (instant) {
-      g.setValueAtTime(on ? 0.85 : 0, now);
-    } else {
-      g.setTargetAtTime(on ? 0.85 : 0, now, 0.25);
-    }
+    if (instant) g.setValueAtTime(on ? 0.85 : 0, now);
+    else g.setTargetAtTime(on ? 0.85 : 0, now, 0.25);
     if (!on) m.fadeEnd[k] = Math.max(m.fadeEnd[k], now + (instant ? 0 : 1.6));
   }
 }
@@ -323,7 +335,16 @@ function musicSetMode(m, mode) {
   if (!m || AUD_MODES.indexOf(mode) < 0) return;
   if (m.mode === mode) return;
   m.mode = mode;
-  m.sched[mode] = null; // restart the section/phrase from its beginning
+  m.sched[aud_activeKey(m)] = null; // restart the section/phrase from its beginning
+  if (m.started) { try { aud_applyMode(m, false); } catch (e) { /* ignore */ } }
+}
+
+function musicSetTheme(m, themeId) {
+  if (!m) return;
+  const th = themeId === 'greatwall' ? 'greatwall' : 'default';
+  if (m.theme === th) return;
+  m.theme = th;
+  m.sched[aud_activeKey(m)] = null;
   if (m.started) { try { aud_applyMode(m, false); } catch (e) { /* ignore */ } }
 }
 
@@ -354,6 +375,7 @@ function musicCue(m, name) {
   if (!m || !m.started || m.failed || m.ctx.state !== 'running') return;
   const t = m.ctx.currentTime + 0.01, bus = m.cueBus;
   try {
+    if (m.theme === 'greatwall' && aud_cnCue(m, name, t, bus)) return;
     if (name === 'count') {
       aud_tone(m, bus, { type: 'sine', f: 660, t, dur: 0.14, vol: 0.4, a: 0.005, r: 0.06 });
       aud_tone(m, bus, { type: 'square', f: 660, t, dur: 0.1, vol: 0.05, a: 0.005, r: 0.05, cut: 2500 });
@@ -374,4 +396,201 @@ function musicCue(m, name) {
       aud_tone(m, bus, { type: 'sine', f: 120, f2: 420, t, dur: 0.5, vol: 0.2, a: 0.05, r: 0.1 });
     }
   } catch (e) { /* ignore */ }
+}
+
+// ================= GREAT WALL: Chinese-style score (D pentatonic) =================
+const AUD_CN_STEP = 60 / 112 / 4;
+const AUD_CN_MSTEP = 60 / 80 / 4;
+const AUD_PENT = [0, 2, 4, 7, 9];
+// scale index -> midi (idx 0 = D4)
+function aud_pn(i) { return 62 + 12 * Math.floor(i / 5) + AUD_PENT[((i % 5) + 5) % 5]; }
+const AUD_CN_ROOTS = [38, 38, 45, 40, 38, 47, 45, 40];
+// motifs: [step, scaleIdx, lenSteps]
+const AUD_CN_M = [
+  [[0, 5, 4], [4, 4, 2], [6, 3, 2], [8, 2, 6], [14, 3, 2]],
+  [[0, 3, 3], [3, 4, 1], [4, 5, 4], [8, 6, 4], [12, 5, 2], [14, 4, 2]],
+  [[0, 6, 6], [6, 5, 2], [8, 4, 4], [12, 3, 2], [14, 2, 2]],
+  [[0, 2, 4], [4, 3, 2], [6, 4, 2], [8, 5, 8]],
+];
+const AUD_CN_PHRASE = [0, 1, 0, 2, 1, 2, 0, 3];
+
+// guzheng-like pluck: bright, fast decay; optional upward bend into the note
+function aud_zheng(m, dest, t, midi, vol, bend) {
+  const I = m.intensity, f = aud_mtof(midi);
+  aud_tone(m, dest, { type: 'sawtooth', f: bend ? f * 0.94 : f, f2: bend ? f : 0, fd: 0.07, t, dur: 0.015, vol, a: 0.002, r: 0.55, cut: 5200 + I * 2500, cut2: 500, q: 1.2 });
+  aud_tone(m, dest, { type: 'sine', f: f * 2, t, dur: 0.01, vol: vol * 0.35, a: 0.002, r: 0.25 });
+}
+// ascending/descending gliss run of plucks (scale indices)
+function aud_zhengRun(m, dest, t, from, n, dir, stepT, vol) {
+  for (let k = 0; k < n; k++) aud_zheng(m, dest, t + k * stepT, aud_pn(from + dir * k), vol * (0.7 + 0.3 * k / n), false);
+}
+// erhu-like bowed lead with vibrato and portamento from the previous note
+function aud_erhu(m, dest, t, midi, dur, vol) {
+  const f = aud_mtof(midi), prev = m.cnPrev ? aud_mtof(m.cnPrev) : f;
+  const I = m.intensity;
+  aud_tone(m, dest, { type: 'sawtooth', f: prev, f2: f, fd: 0.08, t, dur, vol, a: 0.05, r: 0.15, cut: 1700 + I * 900, cut2: 1500, ft: 'bandpass', q: 1.1, vib: 22, vf: 5.5 });
+  aud_tone(m, dest, { type: 'triangle', f: prev, f2: f, fd: 0.08, t, dur, vol: vol * 0.5, a: 0.05, r: 0.15, vib: 20, vf: 5.5 });
+  m.cnPrev = midi;
+}
+// dizi-like flute: sine + breath noise, optional grace note
+function aud_dizi(m, dest, t, midi, dur, vol, grace) {
+  if (grace) aud_dizi(m, dest, t - 0.07, midi + (grace > 0 ? 2 : -2), 0.06, vol * 0.8, 0);
+  const f = aud_mtof(midi);
+  aud_tone(m, dest, { type: 'sine', f, t, dur, vol, a: 0.03, r: 0.15, vib: 12, vf: 5 });
+  aud_tone(m, dest, { type: 'sine', f: f * 2, t, dur, vol: vol * 0.15, a: 0.03, r: 0.1 });
+  aud_noise(m, dest, { t, dur: Math.min(dur, 0.5), f: f * 2, q: 7, vol: vol * 0.35, a: 0.03 });
+}
+function aud_tanggu(m, dest, t, vol) {
+  aud_tone(m, dest, { type: 'sine', f: 130, f2: 55, t, dur: 0.2, vol, a: 0.002, r: 0.2 });
+  aud_noise(m, dest, { t, dur: 0.06, type: 'lowpass', f: 700, q: 0.6, vol: vol * 0.35 });
+}
+function aud_wood(m, dest, t, vol, f) {
+  aud_tone(m, dest, { type: 'triangle', f: f || 1100, f2: (f || 1100) * 0.7, t, dur: 0.015, vol, a: 0.001, r: 0.05 });
+  aud_noise(m, dest, { t, dur: 0.01, f: 2500, q: 2, vol: vol * 0.25 });
+}
+function aud_cymbal(m, dest, t, vol, dur) {
+  aud_noise(m, dest, { t, dur: dur || 0.22, type: 'highpass', f: 6500, q: 0.6, vol });
+  aud_noise(m, dest, { t, dur: (dur || 0.22) * 0.6, f: 9500, q: 3, vol: vol * 0.6 });
+}
+function aud_gong(m, dest, t, vol) {
+  const ratios = [1, 1.47, 2.09, 2.56, 3.83];
+  for (let k = 0; k < ratios.length; k++) {
+    aud_tone(m, dest, { type: 'sine', f: 98 * ratios[k], f2: 98 * ratios[k] * 0.985, fd: 3, t, dur: 0.02, vol: vol * (0.6 / (k + 1) + 0.08), a: 0.004, r: 3.2 - k * 0.4 });
+  }
+  aud_noise(m, dest, { t, dur: 1.4, type: 'lowpass', f: 3000, f2: 400, q: 0.5, vol: vol * 0.2, a: 0.15 });
+}
+
+function aud_cnRaceStep(m, t, s) {
+  const bus = m.buses.cn_race, send = m.sends.cn_race;
+  const bar = Math.floor(s / 16), p = s % 16;
+  const sec = Math.floor(bar / 8) % 4, bi = bar % 8;
+  const I = m.intensity, S = AUD_CN_STEP;
+  const root = AUD_CN_ROOTS[bi];
+  const full = sec === 0 || sec === 3;
+
+  if (bi === 0 && p === 0) aud_gong(m, bus, t, sec === 2 ? 0.2 : 0.3);
+
+  // percussion
+  if (sec !== 2) {
+    if (p === 0 || p === 8 || (p === 6 && bi % 2) || (p === 14 && bi % 4 === 3)) aud_tanggu(m, bus, t, p === 0 ? 0.9 : 0.7);
+    if (p % 4 === 2) aud_wood(m, bus, t, 0.12, p === 2 ? 1100 : 900);
+    if (p === 4 || p === 12) aud_cymbal(m, bus, t, 0.07, 0.18);
+    if (I > 0.5 && p % 2 === 1) aud_wood(m, bus, t, 0.05 * I, 1600);
+    if (bi === 7 && p >= 12) aud_tanggu(m, bus, t, 0.5);
+  } else {
+    if (p === 0 || p === 8) aud_tanggu(m, bus, t, 0.45);
+    if (bi === 7 && p % 2 === 0) aud_tanggu(m, bus, t, 0.25 + p * 0.03);
+    if (bi === 7 && p === 0) aud_noise(m, bus, { t, dur: 16 * S, f: 800, f2: 8000, q: 1.5, vol: 0.2, a: 16 * S * 0.9, rise: true });
+  }
+
+  // plucked bass (pipa-ish, low)
+  if (sec !== 2 && p % 2 === 0) {
+    const alt = (p === 6 || p === 14) ? 7 : 0;
+    aud_tone(m, bus, { type: 'triangle', f: aud_mtof(root + alt), t, dur: 0.12, vol: 0.28, a: 0.004, r: 0.12, cut: 700 + I * 700 });
+  } else if (sec === 2 && p === 0) {
+    aud_tone(m, bus, { type: 'sine', f: aud_mtof(root), t, dur: 16 * S - 0.1, vol: 0.3, a: 0.1, r: 0.4 });
+    aud_tone(m, bus, { type: 'sine', f: aud_mtof(root + 7), t, dur: 16 * S - 0.1, vol: 0.12, a: 0.3, r: 0.4 });
+  }
+
+  // guzheng arpeggio (8ths) or tremolo in breakdown
+  const off = [0, 0, 3, 1, 0, 4, 3, 1][bi];
+  const apat = [0, 2, 3, 2, 5, 3, 2, 3];
+  if (sec !== 2) {
+    if (p % 2 === 0 && !(sec === 0 && p >= 12 && bi % 4 === 3)) {
+      aud_zheng(m, send, t, aud_pn(off + apat[p / 2]), sec === 1 ? 0.13 : 0.09, p === 0 && bi % 2 === 0);
+    }
+    if (sec !== 2 && p === 12 && bi % 4 === 3) aud_zhengRun(m, send, t, off, 4, 1, S, 0.12);
+    if (sec === 1 && p % 2 === 1) aud_zheng(m, send, t, aud_pn(off + apat[(p - 1) / 2] + 2), 0.05, false);
+  } else if (p % 2 === 0 && bi >= 4) {
+    for (let k = 0; k < 2; k++) aud_zheng(m, send, t + k * S * 0.5, aud_pn(off + (bi % 2 ? 5 : 3)), 0.06, false); // tremolo
+  } else if (p === 0 && bi < 4) {
+    aud_zheng(m, send, t, aud_pn(off + 2), 0.12, true);
+    aud_zhengRun(m, send, t + 4 * S, off + 5, 6, -1, S * 1.5, 0.08);
+  }
+
+  // melody
+  const mo = AUD_CN_M[AUD_CN_PHRASE[bi]];
+  for (let k = 0; k < mo.length; k++) {
+    if (mo[k][0] !== p) continue;
+    const idx = mo[k][1], len = mo[k][2] * S;
+    if (full) aud_erhu(m, send, t, aud_pn(idx), len * 0.95, 0.2);
+    if (sec === 1) aud_dizi(m, send, t, aud_pn(idx + 5), len * 0.9, 0.13, (k % 2) ? 1 : 0);
+    if (sec === 3) aud_dizi(m, send, t + 0.02, aud_pn(idx + 5), len * 0.6, 0.07, 0);
+    if (I > 0.6 && sec === 0) aud_zheng(m, send, t, aud_pn(idx + 5), 0.05 * I, false);
+  }
+  // drone pad on 2-bar boundaries (D + A)
+  if (p === 0 && bi % 2 === 0) {
+    const pv = (sec === 1 || sec === 2) ? 0.05 : 0.03;
+    for (const n of [root + 12, root + 19]) aud_tone(m, bus, { type: 'triangle', f: aud_mtof(n), t, dur: 32 * S - 0.2, vol: pv, a: 0.6, r: 0.8, vib: 6, vf: 4 });
+  }
+  return S;
+}
+
+function aud_cnCalmStep(m, t, s, bright, bus, send) {
+  const bar = Math.floor(s / 16), p = s % 16, S = AUD_CN_MSTEP;
+  const roots = [38, 45, 40, 38], root = roots[Math.floor(bar / 2) % 4];
+  const off = [0, 3, 1, 0][Math.floor(bar / 2) % 4] + (bright ? 5 : 0);
+  if (bar % 8 === 0 && p === 0) aud_gong(m, bus, t, bright ? 0.2 : 0.15);
+  if (p === 0 && bar % 2 === 0) {
+    aud_tone(m, bus, { type: 'sine', f: aud_mtof(root), t, dur: 32 * S - 0.2, vol: 0.2, a: 0.6, r: 1 });
+    aud_tone(m, bus, { type: 'triangle', f: aud_mtof(root + 19), t, dur: 32 * S - 0.2, vol: 0.035, a: 1, r: 1, vib: 8, vf: 4 });
+  }
+  if (p % 2 === 0) {
+    const pat = [0, 2, 3, 2, 4, 3, 2, 1];
+    if (!(bar % 4 === 3 && p >= 8)) aud_zheng(m, send, t, aud_pn(off + pat[(p / 2) % 8] + (bright ? 0 : 0)), bright ? 0.1 : 0.09, p === 0);
+  }
+  if (bar % 4 === 3 && p === 8) aud_zhengRun(m, send, t, off, 8, 1, S * 0.5, 0.1);
+  // dizi / erhu melody: long notes
+  if (bar % 2 === 1 && p === 0) {
+    const mo = AUD_CN_M[AUD_CN_PHRASE[(bar >> 1) % 8]];
+    for (let k = 0; k < mo.length; k += 1) {
+      if (k % 2 && !bright) continue;
+      const tt = t + mo[k][0] * S, len = mo[k][2] * S;
+      if (bright) aud_erhu(m, send, tt, aud_pn(mo[k][1]), len * 0.95, 0.16);
+      else aud_dizi(m, send, tt, aud_pn(mo[k][1] + 5), len * 1.2, 0.12, k === 2 ? 1 : 0);
+    }
+  }
+  if (bright && p % 8 === 4) aud_wood(m, bus, t, 0.05, 900);
+  return S;
+}
+
+function aud_cnFinishStep(m, t, s) {
+  const bus = m.buses.cn_finish, send = m.sends.cn_finish, S = AUD_CN_STEP;
+  if (s >= 32) return aud_cnCalmStep(m, t, s - 32, true, bus, send);
+  if (s < 16) {
+    if (s === 0) { aud_gong(m, bus, t, 0.3); aud_erhu(m, send, t, aud_pn(0), 16 * S * 0.9, 0.2); m.cnPrev = aud_pn(2); }
+    if (s === 8) aud_erhu(m, send, t, aud_pn(5), 8 * S * 0.95, 0.2);
+    if (s % 2 === 0) aud_zheng(m, send, t, aud_pn(s / 2), 0.1 + s * 0.004, false);
+    if (s % 2 === 1) aud_zheng(m, send, t, aud_pn((s - 1) / 2 + 4), 0.04, false);
+    if (s % 4 === 0) aud_tanggu(m, bus, t, 0.8);
+    if (s >= 8 && s % 2 === 0) aud_tanggu(m, bus, t, 0.35);
+    if (s % 4 === 2) aud_wood(m, bus, t, 0.12);
+    if (s === 12) aud_cymbal(m, bus, t, 0.1, 0.4);
+  } else if (s === 16) {
+    aud_gong(m, bus, t, 0.4);
+    aud_tanggu(m, bus, t, 1);
+    aud_cymbal(m, bus, t, 0.14, 1.0);
+    for (const i of [0, 3, 5, 8]) aud_zheng(m, send, t + i * 0.012, aud_pn(i), 0.14, false);
+    aud_zhengRun(m, send, t + 0.15, 0, 10, 1, 0.05, 0.1);
+    aud_tone(m, bus, { type: 'sine', f: aud_mtof(38), t, dur: 1.8, vol: 0.32, a: 0.02, r: 0.8 });
+    aud_tone(m, bus, { type: 'triangle', f: aud_mtof(57), t, dur: 1.6, vol: 0.08, a: 0.05, r: 1, vib: 8 });
+    m.cnPrev = aud_pn(8);
+    aud_erhu(m, send, t, aud_pn(5), 1.7, 0.2);
+    aud_dizi(m, send, t + 0.1, aud_pn(10), 1.4, 0.12, 1);
+  }
+  return S;
+}
+
+// cue timbres for the Great Wall theme; returns true when handled
+function aud_cnCue(m, name, t, bus) {
+  if (name === 'count') { aud_wood(m, bus, t, 0.5, 1000); return true; }
+  if (name === 'go') { aud_gong(m, bus, t, 0.35); aud_wood(m, bus, t, 0.35, 1500); aud_zheng(m, bus, t, 81, 0.2, true); return true; }
+  if (name === 'lap') { aud_zheng(m, bus, t, aud_pn(5), 0.3, false); aud_zheng(m, bus, t + 0.13, aud_pn(8), 0.3, false); return true; }
+  if (name === 'finish') {
+    aud_gong(m, bus, t, 0.45);
+    for (const i of [0, 3, 5, 7]) aud_zheng(m, bus, t + i * 0.015, aud_pn(i + 5), 0.2, false);
+    aud_tanggu(m, bus, t, 0.8);
+    return true;
+  }
+  return false; // 'nitro' keeps the whoosh
 }

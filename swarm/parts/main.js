@@ -43,10 +43,12 @@ let main_themeTimer = 0;
 const MAIN_THEMES = ['alien', 'moscow_winter', 'desert', 'greatwall'];
 let world = createWorld(scene, MAIN_THEMES.includes(main_initial.theme) ? main_initial.theme : 'alien');
 const hud = createHUD(world);
+musicSetTheme(music, world.theme);
 function main_setTheme(theme) {
   if (!MAIN_THEMES.includes(theme) || theme === world.theme) return;
   world.dispose();
   world = createWorld(scene, theme);   // also switches the track (each scene has its own)
+  musicSetTheme(music, theme);         // music style follows the scene (Chinese-style score on the Great Wall)
   hudSetWorld(hud, world);             // redraw the minimap for the new track
   if (race.state === 'MENU') main_placeGrid(); // cars onto the new track's grid
 }
@@ -91,7 +93,8 @@ function main_resetScore() {
   for (const k in race.pts) race.pts[k] = 0;
   race.nOvertakes = race.nOvertaken = race.nNitro = race.nClean = race.nResets = 0;
 }
-function main_initPassState() { for (const c of cars) if (!c.isPlayer) c._ahead = c.prog > player.prog; }
+const MAIN_REGAIN_WINDOW = 5;     // s: [QA] retaking a place you just lost to the same car only refunds the −50 (no farming)
+function main_initPassState() { for (const c of cars) if (!c.isPlayer) { c._ahead = c.prog > player.prog; c._lostAt = null; } }
 function main_checkOvertakes(dt) {
   if (race.comboT > 0) { race.comboT = Math.max(0, race.comboT - dt); if (race.comboT === 0) race.combo = 1; }
   if (player.finished) return;
@@ -103,7 +106,13 @@ function main_checkOvertakes(dt) {
     const fair = playerClean && !(c.penaltyT > 0) && !(c.ghostT > 0) && race.time >= MAIN_START_GRACE;
     if (c._ahead && diff < -MAIN_PASS_HYST) {
       c._ahead = false;
-      if (fair) {
+      if (fair && c._lostAt != null && race.time - c._lostAt < MAIN_REGAIN_WINDOW) {
+        // [QA] position regained from the car that just passed you: refund the −50, no overtake points/combo,
+        // so side-by-side swapping or brake-and-repass can't farm +100/−50 cycles
+        c._lostAt = null; race.nOvertaken--;
+        main_addScore(50, 'overtaken', `PLACE BACK ${c.name}`, '#9fe8ff');
+      } else if (fair) {
+        c._lostAt = null;
         const mult = race.comboT > 0 ? Math.min(4, race.combo + 1) : 1;
         race.combo = mult; race.comboT = MAIN_COMBO_WINDOW; race.nOvertakes++;
         main_addScore(100 * mult, 'overtakes', `OVERTAKE ${c.name}${mult > 1 ? ' ×' + mult : ''}`, '#38e8ff');
@@ -111,7 +120,7 @@ function main_checkOvertakes(dt) {
       }
     } else if (!c._ahead && diff > MAIN_PASS_HYST) {
       c._ahead = true;
-      if (fair) { race.combo = 1; race.comboT = 0; race.nOvertaken++; main_addScore(-50, 'overtaken', `PASSED BY ${c.name}`); }
+      if (fair) { race.combo = 1; race.comboT = 0; race.nOvertaken++; c._lostAt = race.time; main_addScore(-50, 'overtaken', `PASSED BY ${c.name}`); }
     }
   }
 }
@@ -352,6 +361,7 @@ function step(dt) {
     return;
   }
   race.time += dt;
+  if (race.wallToastT > 0) race.wallToastT -= dt;
   if (race.goShownT > 0) { race.goShownT -= dt; if (race.goShownT <= 0) hudHideMessage(hud); }
 
   for (const car of cars) {
@@ -367,6 +377,7 @@ function step(dt) {
     else inp = updateAIInput(car, cars, world.obstacles, player); // AI, and autopilot after the player finishes
     updateCar(car, inp, dt, car.ghostT > 0 ? [] : world.obstacles);
     main_checkOffTrack(car, dt);
+    if (car.isPlayer && car.wallHit > 22 && !(race.wallToastT > 0)) { hudToast(hud, 'WALL!', '#ffb24d'); race.wallToastT = 1.0; }
   }
   resolveCarCollisions(cars.filter((c) => !(c.ghostT > 0)));
   collectNitros();

@@ -130,7 +130,7 @@ function lm_cathSite(S) {
 function lm_ctx(group, themeId) {
   const root = new THREE.Group(); root.name = 'landmarks'; group.add(root);
   return {
-    root, theme: themeId, winter: themeId === 'moscow_winter', rnd: lm_rng(20240611), mats: {}, tex: {},
+    col: [], root, theme: themeId, winter: themeId === 'moscow_winter', rnd: lm_rng(20240611), mats: {}, tex: {},
     reserve: [], swal: [], cren: [], caps: [], domes: {}, spikes: [], starPts: [], stars: [], anim: [], count: 0,
     lampHeads: null, fountain: null, sil: null, glowPts: []
   };
@@ -143,6 +143,16 @@ function lm_reserved(S, x, z, pad) {
   }
   return false;
 }
+function lm_cc(S, x, z, r, top) { const c = { kind: 'circle', x, z, r, top }; S.col.push(c); return c; }
+function lm_cs(S, ax, az, bx, bz, r, top, extra) { const c = { kind: 'seg', ax, az, bx, bz, r, top }; if (extra) Object.assign(c, extra); S.col.push(c); return c; }
+function lm_cbox(S, cx, cz, w, d, ang, top) {
+  const ca = Math.cos(ang), sa = Math.sin(ang); let len = w, r = d / 2, ux = ca, uz = -sa;
+  if (d > w) { len = d; r = w / 2; ux = sa; uz = ca; }
+  const h = len / 2 - r;
+  if (h < 0.6) return lm_cc(S, cx, cz, Math.max(w, d) * 0.55, top);
+  return lm_cs(S, cx - ux * h, cz - uz * h, cx + ux * h, cz + uz * h, r, top);
+}
+function lm_cchain(S, fr, step, r, topFn, extra) { for (let i = 0; i + step < fr.length; i += step) lm_cs(S, fr[i].x, fr[i].z, fr[i + step].x, fr[i + step].z, r, topFn(fr[i]), extra); }
 function lm_mesh(S, geo, mat, x, y, z, ry, allow) {
   const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry || 0;
   if (allow) m.userData.lmAllow = true;
@@ -444,18 +454,17 @@ function lm_finishInstanced(S) {
 
 // gate arching over the road at track parameter t. st = 'moscow' | 'gw'
 function lm_gate(S, t, st, full) {
-  const M = S.mats, f = lm_frame(t, 0), mos = st === 'moscow', des = st === 'desert', TOP = mos ? 22 : des ? 17 : 19, HH = 12, DEP = 8;
+  const M = S.mats, f = lm_frame(t, 0), mos = st === 'moscow', des = st === 'desert', TOP = mos ? 22 : des ? 17 : 19, HH = 13.2, DEP = 8, BW = 18.5;
   const sh = new THREE.Shape();
-  sh.moveTo(-16.5, -8); sh.lineTo(16.5, -8); sh.lineTo(16.5, TOP); sh.lineTo(-16.5, TOP); sh.closePath();
-  const hole = new THREE.Path();
-  hole.moveTo(-HH, -0.6); hole.lineTo(HH, -0.6); hole.lineTo(HH, 8); hole.absellipse(0, 8, HH, 5.5, 0, Math.PI, false); hole.lineTo(-HH, -0.6);
-  sh.holes.push(hole);
+  sh.moveTo(-BW, -8); sh.lineTo(-HH, -8); sh.lineTo(-HH, 8); sh.absellipse(0, 8, HH, 5.5, Math.PI, 0, true); sh.lineTo(HH, -8); sh.lineTo(BW, -8); sh.lineTo(BW, TOP); sh.lineTo(-BW, TOP); sh.closePath();
   const geo = new THREE.ExtrudeGeometry(sh, { depth: DEP, bevelEnabled: false, curveSegments: 16 });
   geo.translate(0, 0, -DEP / 2); lm_scaleUV(geo, 1 / 6);
   lm_mesh(S, geo, mos ? M.brick : M.stone, f.x, f.y, f.z, f.ang, true);
   if (des) S.triG = S.triG || [];
+  for (const sd of [-1, 1]) { const pc = (HH + BW) / 2, hr = (BW - HH) / 2, cx = f.x + f.rx * sd * pc, cz = f.z + f.rz * sd * pc, hl = DEP / 2 - hr;
+    lm_cs(S, cx - f.dx * hl, cz - f.dz * hl, cx + f.dx * hl, cz + f.dz * hl, hr, f.y + TOP); }
   // crown
-  for (let l = -15.4; l <= 15.5; l += 3.2) for (const dz of [-3.3, 3.3]) {
+  for (let l = -17.4; l <= 17.5; l += 3.2) for (const dz of [-3.3, 3.3]) {
     const x = f.x + f.rx * l + f.dx * dz, z = f.z + f.rz * l + f.dz * dz, th = Math.atan2(-f.rz, f.rx);
     if (mos) lm_pushSwal(S, x, f.y + TOP, z, th, 1); else if (des) S.triG.push(lm_m4(x, f.y + TOP, z, th, 1)); else S.cren.push(lm_m4(x, f.y + TOP, z, th, 1));
   }
@@ -474,7 +483,7 @@ function lm_gate(S, t, st, full) {
     lm_star(S, f.x, y + 37.4, f.z, 2.8, true);
     if (S.winter) lm_boxAt(S, M.snow, 11.9, 0.3, 11.9, f.x, y + 12.45, f.z, f.ang, 6, 6, true);
     for (const sd of [-1, 1]) {
-      const x = f.x + f.rx * sd * 14.3, z = f.z + f.rz * sd * 14.3;
+      const x = f.x + f.rx * sd * 15.9, z = f.z + f.rz * sd * 15.9;
       lm_boxAt(S, M.brick, 4.4, 8, 4.4, x, y - 0.5, z, f.ang, 6, 6, true);
       lm_cone(S, M.tent, 3.3, 8, 4, x, y + 7.5, z, f.ang, true, Math.PI / 4);
     }
@@ -495,7 +504,7 @@ function lm_gate(S, t, st, full) {
     lm_mesh(S, lm_hipRoof(9.0, 6.2, 3.2, 4.2, 1.8, 3), M.roofTile, f.x, y + 15.2, f.z, f.ang, true);
     lm_cyl(S, M.gold, 0.1, 0.5, 2.6, 6, f.x, y + 19.2, f.z, true);
     for (const sd of [-1, 1]) {
-      const x = f.x + f.rx * sd * 14.3, z = f.z + f.rz * sd * 14.3;
+      const x = f.x + f.rx * sd * 15.9, z = f.z + f.rz * sd * 15.9;
       lm_boxAt(S, M.stone, 4.6, 5.5, 4.6, x, y - 0.5, z, f.ang, 6, 6, true);
     }
     if (S.winter) lm_boxAt(S, M.snow, 15.4, 0.3, 8.8, f.x, y + 6.55, f.z, f.ang, 6, 6, true);
@@ -524,6 +533,7 @@ function lm_fortTower(S, x, z, ang) {
   lm_star(S, x, y0 + 49.4, z, 2.5);
   if (S.winter) lm_boxAt(S, M.snow, 10.5, 0.3, 10.5, x, y0 + 28.1, z, ang, 6);
   lm_reserve(S, x, z, 9);
+  lm_cc(S, x, z, 5.6, y0 + 27);
 }
 
 function lm_fortWall(S, avoidSide) {
@@ -552,6 +562,7 @@ function lm_fortWall(S, avoidSide) {
     for (const sd of [-1.5, 1.5]) lm_pushSwal(S, f.x + f.nx * sd, f.top, f.z + f.nz * sd, th, 1);
     lm_reserve(S, f.x, f.z, 5);
   }
+  lm_cchain(S, fr, 2, 2.4, f => f.top);
   for (let i = 20; i < fr.length - 8; i += 37) lm_fortTower(S, fr[i].x, fr[i].z, Math.atan2(fr[i].tx, fr[i].tz));
 }
 
@@ -568,6 +579,7 @@ function lm_cathedral(S, cx, cz) {
   const topM = new THREE.MeshLambertMaterial({ color: S.winter ? 0xf2f5ff : 0x4f8a3a });
   lm_mesh(S, mg, [M.stone, topM, M.stone], cx, bot, cz, 0);
   lm_reserve(S, cx, cz, 66);
+  lm_cc(S, cx, cz, 57, P); lm_cc(S, cx, cz, 31.5, P + 9); lm_cc(S, cx, cz, 17, P + 70);
   // base gallery
   const bg = new THREE.CylinderGeometry(31, 31, 9, 24); bg.translate(0, 4.5, 0); lm_scaleUV(bg, 0.12);
   lm_mesh(S, bg, [M.brick, S.winter ? M.snow : M.found, M.brick], cx, P, cz, 0);
@@ -630,6 +642,7 @@ function lm_highrise(S, cx, cz, ang, sc) {
     lm_boxAt(S, M.snow, 26.6 * sc, 0.5, 64.6 * sc, cx, y0 + 39.3 * sc, cz, ang, 6);
   }
   lm_reserve(S, cx, cz, 50 * sc);
+  lm_cbox(S, cx, cz, 64 * sc, 26 * sc, ang, y0 + 40 * sc); lm_cbox(S, cx, cz, 26 * sc, 64 * sc, ang, y0 + 40 * sc); lm_cc(S, cx, cz, 19 * sc, y0 + 120 * sc);
 }
 
 function lm_slabs(S, count) {
@@ -654,6 +667,7 @@ function lm_slabs(S, count) {
     if (!ok) continue;
     const y0 = g.avg + 1;
     placed.push({ x, z, L }); lm_reserve(S, x, z, L / 2 + 2);
+    lm_cbox(S, x, z, L, D, ang, g.avg + 1 + H);
     lists[vi].push(lm_m4(x, y0, z, ang));
     found.push(lm_m4(x, g.mn - 3, z, ang, L + 0.8, y0 + 0.3 - (g.mn - 3), D + 0.8));
     caps.push(lm_m4(x, y0 + H, z, ang, L + 1, 0.7, D + 1));
@@ -675,7 +689,7 @@ function lm_lamps(S, t0, t1) {
       const f = lm_frame(t, lat * sd), th = Math.atan2(f.rz * sd, -f.rx * sd), gy = groundHeight(f.x, f.z);
       body.push(lm_m4(f.x, gy - 0.3, f.z, th)); heads.push(lm_m4(f.x, gy - 0.3, f.z, th));
       gl.push(f.x - f.rx * sd * 2.2, gy + 8.0, f.z - f.rz * sd * 2.2);
-      S.reserve.push({ x: f.x, z: f.z, r: 2 });
+      S.reserve.push({ x: f.x, z: f.z, r: 2 }); lm_cc(S, f.x, f.z, 0.55, gy + 9);
     }
   }
   lm_inst(S, bodyG, new THREE.MeshLambertMaterial({ vertexColors: true }), body, null, true); // poles stand at hw+7; only the arm reaches over the verge, 8 m up
@@ -714,6 +728,7 @@ function lm_forest(S, geo, count, o) {
     const gy = groundHeight(x, z);
     if (gy > (o.maxY || 85)) continue;
     mats.push(lm_m4(x, gy - 0.4, z, R() * 6.28, s, s * (0.9 + R() * 0.35), s));
+    if (o.colR) lm_cc(S, x, z, o.colR * s + 0.3, gy + o.colH * s);
     if (o.tint) { const c = new THREE.Color(1, 1, 1); c.offsetHSL((R() - 0.5) * 0.05, 0, (R() - 0.5) * 0.25); cols.push(c); }
   }
   S.grove = null;
@@ -802,6 +817,7 @@ function lm_watchtower(S, x, z, ang) {
   lm_boxAt(S, M.redArch2 || M.stoneArch2, 4.2, 3, 4.2, x, ty, z, ang, 6);
   lm_mesh(S, lm_hipRoof(3.6, 3.6, 0.6, 2.2, 0.9, 3), M.roofTile, x, ty + 3, z, ang);
   lm_reserve(S, x, z, 9);
+  lm_cc(S, x, z, 5.6, y0 + 22);
 }
 
 function lm_greatWall(S) {
@@ -817,6 +833,7 @@ function lm_greatWall(S) {
     const rb = lm_ribbon(pts, { w: 3, h: 7, sink: 3, tile: 6 });
     lm_mesh(S, rb.geo, [stone, topM], 0, 0, 0, 0, false).userData.ribbon = true;
     const fr = rb.frames; S.ridge.length += pts.length * 3.2;
+    lm_cchain(S, fr, 2, 3.2, f => f.top);
     for (let i = 0; i < fr.length; i++) {
       const f = fr[i], th = Math.atan2(-f.tz, f.tx);
       for (const sd of [-2.65, 2.65]) S.cren.push(lm_m4(f.x + f.nx * sd, f.top, f.z + f.nz * sd, th, 1));
@@ -853,6 +870,7 @@ function lm_greatWall(S) {
       if (run.length > 3) {
         const rb = lm_ribbon(run, { w: 0.5, h: 1.2, sink: 2, tile: 3 });
         lm_mesh(S, rb.geo, [par, topM], 0, 0, 0, 0, true).userData.ribbon = true;
+        lm_cchain(S, rb.frames, 2, 0.6, f => f.top, { parapet: true });
         for (const f of rb.frames) pm.push(lm_m4(f.x, f.top, f.z, Math.atan2(-f.tz, f.tx), 0.8));
       }
       run = [];
@@ -865,7 +883,7 @@ function lm_greatWall(S) {
   lm_gate(S, 0, 'gw', true);
   S.parapets = pm.length;
   // ---- trees ----
-  lm_forest(S, lm_pineGeo(false, 0x2f6b3a), 380, { s0: 0.9, s1: 0.9, maxD: 200, maxY: 95 });
+  lm_forest(S, lm_pineGeo(false, 0x2f6b3a), 380, { colR: 0.5, colH: 9, s0: 0.9, s1: 0.9, maxD: 200, maxY: 95 });
   lm_silhouettes(S);
 }
 
@@ -904,7 +922,7 @@ function lm_desertGateTop(S, f, y) {
   if (!M.sandDark) M.sandDark = new THREE.MeshLambertMaterial({ color: 0xa8784a });
   if (!M.archSand) M.archSand = new THREE.MeshLambertMaterial({ map: lm_archTex('#dcbb82', '#4a3220', 2) });
   for (const sd of [-1, 1]) {
-    const x = f.x + f.rx * sd * 14.3, z = f.z + f.rz * sd * 14.3, g = lm_taperBox(5.6, 15, 5.6, 0.82, 6);
+    const x = f.x + f.rx * sd * 15.9, z = f.z + f.rz * sd * 15.9, g = lm_taperBox(5.6, 15, 5.6, 0.82, 6);
     lm_mesh(S, g, M.stone, x, y - 17.5, z, f.ang, true);
     lm_mesh(S, lm_taperBox(6.6, 1.2, 6.6, 1, 6), M.sandDark, x, y - 3 + 0.2, z, f.ang, true);
     lm_mesh(S, lm_boxGeo(4.6, 4.6, 4.6, 6), M.archSand, x, y - 2.2 + 0.2, z, f.ang, true);
@@ -1013,11 +1031,13 @@ function lm_fort(S) {
   const wall = (cx, cz, len, alongX, gate) => {
     const rot = alongX ? 0 : Math.PI / 2;
     const add = (o, l) => { piece(lm_taperBox(l, H, 4.2, 0.66, 6), M.mud, alongX ? cx + o : cx, alongX ? cz : cz + o, bot, rot);
+      { const A = alongX ? L(cx + o - l / 2, cz) : L(cx, cz + o - l / 2), B = alongX ? L(cx + o + l / 2, cz) : L(cx, cz + o + l / 2); lm_cs(S, A[0], A[1], B[0], B[1], 2.4, y0 + 9); }
       for (let u = -l / 2 + 1.2; u <= l / 2 - 0.8; u += 2.4) { const ax = alongX ? cx + o + u : cx, az = alongX ? cz : cz + o + u, p = L(ax, az); tri.push(lm_m4(p[0], y0 + 9, p[1], ang + rot, 1)); } };
     if (!gate) add(0, len);
     else { const gw = 8, l = (len - gw) / 2; add(-(gw / 2 + l / 2), l); add(gw / 2 + l / 2, l);
       piece(lm_boxGeo(gw + 1.6, 2.6, 4.4, 6), M.stone, alongX ? cx : cx, alongX ? cz : cz, y0 + 6.6, rot);
       const d = piece(lm_boxGeo(gw - 0.8, 6.4, 0.7, 4), M.wood, cx, cz, y0 - 0.1, rot); d.userData.door = true;
+      { const A = alongX ? L(cx - gw / 2, cz) : L(cx, cz - gw / 2), B = alongX ? L(cx + gw / 2, cz) : L(cx, cz + gw / 2); lm_cs(S, A[0], A[1], B[0], B[1], 0.8, y0 + 6.3); }
       const off = 2.35, sgn = (alongX ? (cz > 0 ? 1 : -1) : (cx > 0 ? 1 : -1));
       for (const u of [-1, 1]) piece(lm_boxGeo(1.0, 7, 1.0, 6), M.stone, alongX ? cx + u * gw / 2 : cx + sgn * 0, alongX ? cz : cz + u * gw / 2, y0 - 0.1, rot);
       for (let u = -gw / 2 - 0.5; u <= gw / 2 + 0.6; u += 2.4) { const ax = alongX ? cx + u : cx, az = alongX ? cz : cz + u, p = L(ax, az); tri.push(lm_m4(p[0], y0 + 7.9, p[1], ang + rot, 1)); }
@@ -1027,7 +1047,7 @@ function lm_fort(S) {
   wall(HF, 0, 2 * HF - 6, false, front === 'px'); wall(-HF, 0, 2 * HF - 6, false, front === 'nx');
   // towers: two round, two square
   const tower = (cx, cz, round) => {
-    const p = L(cx, cz), hh = y0 + 14.5 - bot;
+    const p = L(cx, cz), hh = y0 + 14.5 - bot; lm_cc(S, p[0], p[1], round ? 5.4 : 5.6, y0 + 14.5);
     if (round) { const g2 = new THREE.CylinderGeometry(3.9, 5.3, hh, 14); g2.translate(0, hh / 2, 0); lm_scaleUV(g2, 0.15); lm_mesh(S, g2, M.mud, p[0], bot, p[1], ang);
       for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; tri.push(lm_m4(p[0] + Math.cos(a) * 3.5, y0 + 14.5, p[1] + Math.sin(a) * 3.5, -a + Math.PI / 2, 1)); } }
     else { lm_mesh(S, lm_taperBox(9.4, hh, 9.4, 0.78, 6), M.mud, p[0], bot, p[1], ang);
@@ -1041,7 +1061,7 @@ function lm_fort(S) {
   piece(lm_boxGeo(2.2, 4.5, 2.2, 6), M.mud, 5, 5, y0 + 13, 0);
   for (let k = -2; k <= 2; k++) for (const [ox, oz, th] of [[k * 1.6, 6.5, 0], [k * 1.6, -6.5, 0], [6.5, k * 1.6, Math.PI / 2], [-6.5, k * 1.6, Math.PI / 2]]) {
     const w = L(ox, oz); tri.push(lm_m4(w[0], y0 + 13, w[1], ang + th, 1)); }
-  const pole = L(0, 0);
+  const pole = L(0, 0); lm_cc(S, pole[0], pole[1], 9.6, y0 + 19);
   lm_cyl(S, M.dark, 0.12, 0.12, 6, 5, pole[0], y0 + 19, pole[1]);
   const fl = new THREE.Mesh(new THREE.PlaneGeometry(3, 1.6), new THREE.MeshLambertMaterial({ color: 0xb8321f, side: THREE.DoubleSide }));
   fl.position.set(pole[0] + 1.5, y0 + 23.2, pole[1]); fl.rotation.y = ang; S.root.add(fl); S.count++; S.flag = fl;
@@ -1061,7 +1081,7 @@ function lm_oasis(S, x, z, r, palms, shrubs, pm, sm) {
   for (let k = 0; k < palms * 6 && n < palms; k++) {
     const a = R() * 6.283, rr = 8 + R() * (r - 6), px = x + Math.cos(a) * rr, pz = z + Math.sin(a) * rr, s = 0.8 + R() * 0.7;
     if (trackQuery(px, pz).dist < hw + 6 + 5.5 * s) continue;
-    pm.push(lm_m4(px, groundHeight(px, pz) - 0.3, pz, R() * 6.28, s)); n++;
+    { const gp = groundHeight(px, pz); pm.push(lm_m4(px, gp - 0.3, pz, R() * 6.28, s)); lm_cc(S, px, pz, 0.45 * s + 0.3, gp + 7 * s); } n++;
   }
   n = 0;
   for (let k = 0; k < shrubs * 6 && n < shrubs; k++) {
@@ -1101,7 +1121,8 @@ function lm_caravan(S) {
     const g = new THREE.Group(); g.scale.setScalar(1.2);
     const b = new THREE.Mesh(body, mat); g.add(b);
     const legs = [[0.35, 1.0], [-0.35, 1.0], [0.35, -0.95], [-0.35, -0.95]].map(([x, z]) => { const m = new THREE.Mesh(leg, legMat); m.position.set(x, 1.7, z); g.add(m); return m; });
-    S.root.add(g); S.count += 5; cs.push({ g, b, legs, d: -i * 8 });
+    S.root.add(g); S.count += 5; cs.push({ g, b, legs, d: -i * 8, col: lm_cc(S, 0, 0, 1.5, 3.6) });
+    cs[cs.length - 1].col.moving = true; (S.movCol = S.movCol || []).push(cs[cs.length - 1].col);
   }
   S.camels = { pts, cum, total: cum[cum.length - 1], cs, v: 1.7 };
   lm_camelStep(S, 0, 0);
@@ -1110,12 +1131,12 @@ function lm_camelStep(S, dt, time) {
   const C = S.camels; if (!C) return;
   for (let i = 0; i < C.cs.length; i++) {
     const c = C.cs[i]; c.d += C.v * dt;
-    let d = ((c.d % (C.total + 16)) + (C.total + 16)) % (C.total + 16); if (d > C.total) { c.g.visible = false; continue; } c.g.visible = true;
+    let d = ((c.d % (C.total + 16)) + (C.total + 16)) % (C.total + 16); if (d > C.total) { c.g.visible = false; c.col.x = 1e7; continue; } c.g.visible = true;
     let k = 1; while (k < C.cum.length - 1 && C.cum[k] < d) k++;
     const a = C.pts[k - 1], b = C.pts[k], u = (d - C.cum[k - 1]) / Math.max(0.001, C.cum[k] - C.cum[k - 1]);
     const x = lm_lerp(a.x, b.x, u), z = lm_lerp(a.z, b.z, u);
     c.g.position.set(x, groundHeight(x, z) + 0.05 + 0.04 * Math.abs(Math.sin(time * 3 + i)), z);
-    c.g.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+    c.g.rotation.y = Math.atan2(b.x - a.x, b.z - a.z); c.col.x = x; c.col.z = z; c.col.top = c.g.position.y + 3.6;
     for (let j = 0; j < 4; j++) c.legs[j].rotation.x = Math.sin(time * 3 + i * 0.7 + (j === 0 || j === 3 ? 0 : Math.PI)) * 0.5;
     c.b.rotation.z = Math.sin(time * 1.5 + i) * 0.02;
   }
@@ -1135,6 +1156,7 @@ function lm_skyline(S) {
     else if (kind === 1) { B(lm_taperBox(20, h * 0.6, 20, 0.8, 48, 27), -1); B(lm_taperBox(15, h * 0.4, 15, 0.5, 48, 27), h * 0.6 - 1); }
     else if (kind === 2) { B(lm_taperBox(22, h, 22, 0.35, 48, 27), -1); const t = new THREE.Mesh(new THREE.TorusGeometry(15, 0.9, 6, 28), new THREE.MeshBasicMaterial({ color: 0x8fe6ff })); t.position.set(x, y0 + h * 0.62, z); t.rotation.x = Math.PI / 2; S.root.add(t); S.count++; }
     else { B(lm_taperBox(16, h * 0.75, 16, 0.7, 48, 27), -1); B(lm_taperBox(10, h * 0.25, 10, 0.3, 48, 27), h * 0.75 - 1); }
+    lm_cc(S, x, z, [13, 11, 12, 9][kind], y0 + h);
     lm_reserve(S, x, z, 30);
   });
 }
@@ -1180,6 +1202,7 @@ function lm_desert(S) {
       if (mud) { const c = new THREE.Color(1, 1, 1); c.offsetHSL((R() - 0.5) * 0.04, 0, (R() - 0.5) * 0.18); mc.push(c); }
       found.push(lm_m4(x, g.mn - 3, z, ang, 8.4 * sc, y0 + 0.2 - (g.mn - 3), 8.4 * sc));
       lm_reserve(S, x, z, 7);
+      lm_cc(S, x, z, (mud ? 5.3 : 3.8) * sc, y0 + (mud ? 9 : 7.5) * sc);
     }
   }
   S.houses = mh.length + dh.length;
@@ -1187,16 +1210,18 @@ function lm_desert(S) {
   lm_inst(S, lm_houseGeo(false), new THREE.MeshLambertMaterial({ vertexColors: true }), dh);
   lm_inst(S, fu, M.found, found);
   // cacti
-  lm_forest(S, lm_saguaroGeo(2), 70, { s0: 0.8, s1: 0.9, maxD: 230, maxY: 120 });
-  lm_forest(S, lm_saguaroGeo(1), 60, { s0: 0.7, s1: 0.8, maxD: 230, maxY: 120 });
-  lm_forest(S, lm_pearGeo(), 110, { s0: 0.8, s1: 0.8, maxD: 230, maxY: 120 });
+  lm_forest(S, lm_saguaroGeo(2), 70, { colR: 0.6, colH: 7, s0: 0.8, s1: 0.9, maxD: 230, maxY: 120 });
+  lm_forest(S, lm_saguaroGeo(1), 60, { colR: 0.6, colH: 7, s0: 0.7, s1: 0.8, maxD: 230, maxY: 120 });
+  lm_forest(S, lm_pearGeo(), 110, { colR: 1.2, colH: 2.5, s0: 0.8, s1: 0.8, maxD: 230, maxY: 120 });
   // dunes
   const dm = [], dc = [], hs = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
   for (let k = 0; k < 400 && dm.length < 26; k++) {
     const x = (R() - 0.5) * 1100, z = (R() - 0.5) * 1100, sx = 28 + R() * 40, sz = sx * (0.5 + R() * 0.4), sy = 7 + R() * 12;
     const q = trackQuery(x, z); if (q.dist < hw + 6 + sx * 1.45 + 4 || q.dist > 260 || lm_reserved(S, x, z, sx * 0.8)) continue;
     const gg = lm_ground(x, z, sx, sz, 0); if (gg.mx > 75 || gg.mx - gg.mn > 7) continue;
-    dm.push(lm_m4(x, gg.mn - 0.8, z, R() * 3.1, sx, sy, sz));
+    { const rot = R() * 3.1; dm.push(lm_m4(x, gg.mn - 0.8, z, rot, sx, sy, sz));
+      const hl = Math.max(0, sx - sz) * 0.85, ux = Math.cos(rot), uz = -Math.sin(rot);
+      lm_cs(S, x - ux * hl, z - uz * hl, x + ux * hl, z + uz * hl, sz * 0.8, gg.mn + sy * 0.55); }
     const c = new THREE.Color(0xe6c48a); c.offsetHSL((R() - 0.5) * 0.03, 0, (R() - 0.5) * 0.1); dc.push(c);
   }
   lm_inst(S, hs, new THREE.MeshLambertMaterial({ color: 0xffffff }), dm, dc);
@@ -1218,7 +1243,7 @@ function lm_moscow(S) {
   lm_fortWall(S, cs.sd);
   S.slabCount = lm_slabs(S, 16);
   lm_lamps(S, 0.935, 1.23);
-  lm_forest(S, lm_pineGeo(true, 0x215239), 340, { s0: 0.9, s1: 0.9, maxD: 190, maxY: 95 });
+  lm_forest(S, lm_pineGeo(true, 0x215239), 340, { colR: 0.5, colH: 9, s0: 0.9, s1: 0.9, maxD: 190, maxY: 95 });
   lm_snowbanks(S, 46);
   lm_gate(S, 0, 'moscow', true);
 }
@@ -1237,7 +1262,7 @@ function buildLandmarks(themeId, group) {
   let silInit = false;
   const fogC = new THREE.Color(), base = new THREE.Color(), far = new THREE.Color(0x56707c);
   return {
-    stats: S, root: S.root,
+    stats: S, root: S.root, colliders: S.col, movingColliders: S.movCol || [],
     update(dt, time) {
       if (S.starGlow) {
         const p = 0.5 + 0.5 * Math.sin(time * 2.3 + 0.6);

@@ -143,7 +143,7 @@ function createCar(scene, opts) {
     stun: 0, burn: 0, nitro: 0, nitroT: 0, surface: 'road',
     aiLane: (Math.random() * 2 - 1) * 5,
     aiSkill: 0.85 + Math.random() * 0.15,
-    _t: Math.random() * 10, _spin: 0, _lean: 0, _pitch: 0, _dip: 0,
+    _t: Math.random() * 10, _spin: 0, _lean: 0, _pitch: 0, _dip: 0, wallHit: 0, _wallT: 0,
     _flames: flames, _flameList: flameList, _boostGlow: nitroGlow, _exMat: exMat,
     _underMat: glowPlane.material, _wheels: wheels, _ai: null
   };
@@ -187,6 +187,47 @@ function createInput() {
   // avoid stuck keys when focus is lost while a key is held
   window.addEventListener('blur', () => { for (const k in input) input[k] = false; });
   return input;
+}
+
+// solid structures: push the car out of circle/seg colliders; returns the max normal impact speed (0 = no contact)
+function veh_walls(car) {
+  if (typeof collidersNear !== 'function') return 0;
+  let hit = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    const list = collidersNear(car.x, car.z);
+    if (!list) return hit;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (car.y >= c.top - 0.3) continue;
+      let px, pz;
+      if (c.kind === 'seg') {
+        const ex = c.bx - c.ax, ez = c.bz - c.az;
+        const l2 = ex * ex + ez * ez;
+        let u = l2 > 1e-9 ? ((car.x - c.ax) * ex + (car.z - c.az) * ez) / l2 : 0;
+        u = u < 0 ? 0 : u > 1 ? 1 : u;
+        px = c.ax + ex * u; pz = c.az + ez * u;
+      } else { px = c.x; pz = c.z; }
+      const R = c.r + VEH_CAR_R;
+      const dx = car.x - px, dz = car.z - pz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= R * R) continue;
+      const d = Math.sqrt(d2);
+      let nx, nz;
+      if (d > 1e-5) { nx = dx / d; nz = dz / d; }
+      else if (c.kind === 'seg') { const el = Math.hypot(c.bx - c.ax, c.bz - c.az) || 1; nx = -(c.bz - c.az) / el; nz = (c.bx - c.ax) / el; }
+      else { nx = 1; nz = 0; }
+      car.x = px + nx * R; car.z = pz + nz * R;
+      const vn = car.vx * nx + car.vz * nz;
+      if (vn < 0) {
+        const tx = car.vx - vn * nx, tz = car.vz - vn * nz;
+        car.vx = tx * 0.85 - vn * 0.25 * nx;
+        car.vz = tz * 0.85 - vn * 0.25 * nz;
+        if (-vn > hit) hit = -vn;
+      }
+      car._wallT = 0.2;
+    }
+  }
+  return hit;
 }
 
 function updateCar(car, input, dt, obstacles) {
@@ -288,8 +329,18 @@ function updateCar(car, input, dt, obstacles) {
   const vm = Math.hypot(car.vx, car.vz);
   if (vm > 90) { car.vx *= 90 / vm; car.vz *= 90 / vm; }
 
-  car.x += car.vx * dt;
-  car.z += car.vz * dt;
+  // move in sub-steps of <= 1.2 units so walls can't be tunnelled, resolving walls each step
+  let wallImpact = 0;
+  {
+    const mv = Math.hypot(car.vx, car.vz) * dt;
+    const n = Math.max(1, Math.min(8, Math.ceil(mv / 1.2)));
+    for (let i = 0; i < n; i++) {
+      car.x += car.vx * dt / n;
+      car.z += car.vz * dt / n;
+      const h = veh_walls(car);
+      if (h > wallImpact) wallImpact = h;
+    }
+  }
 
   // obstacle collisions (push out, bounce)
   if (obstacles) {
@@ -313,6 +364,10 @@ function updateCar(car, input, dt, obstacles) {
       }
     }
   }
+
+  { const h = veh_walls(car); if (h > wallImpact) wallImpact = h; }
+  car.wallHit = wallImpact > 22 ? wallImpact : 0;
+  if (car._wallT > 0) car._wallT = Math.max(0, car._wallT - dt);
 
   // vertical motion
   const gy = groundHeight(car.x, car.z);
@@ -528,7 +583,8 @@ function updateAIInput(car, cars, obstacles, player) {
   } else {
     if (f > 6) ai.moved = true;
     const racing = ai.moved || ai.age > 8;
-    if (racing && f < 2 && up) ai.stuck += dt; else if (f >= 2) ai.stuck = 0;
+    const wallDrag = car._wallT > 0 && f < target * 0.5;
+    if (racing && ((f < 2 && up) || wallDrag)) ai.stuck += dt; else if (f >= 2 && !(car._wallT > 0)) ai.stuck = 0;
     if (ai.stuck > 1.5) {
       ai.rev = 0.9 + Math.random() * 0.4;
       ai.revSteer = Math.random() < 0.5 ? 1 : -1;
