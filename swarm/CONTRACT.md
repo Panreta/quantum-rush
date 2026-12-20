@@ -439,3 +439,11 @@ An overtake is worth `(b + k·x) × combo`, with b = 100 (the old overtake score
 were already ahead of that car when you passed it (x = 0 the first time you pass it, x = 1 when you lap it, x = 2 when you
 lap it twice…). Detected by `floor(player.prog − car.prog)` going up by one (with the same small hysteresis); going down
 by one = you were passed (−50, the existing rule). Grades now go B → A → S → S+ → S++ (B is the floor).
+
+### v5.1 (user requests, orchestrator alone)
+- **Fire penalty for learning rivals only:** the RL reward subtracts `RL_FIRE_PEN = 0.4` per decision while the car touches
+  fire (on the ground). The player's score is unchanged; the physics of fire (burn slow-down) is unchanged for everyone.
+  Existing brains keep training under the new reward (the fire sensor is the "hazard ahead" reading, index 9).
+- **Best model marker:** main picks the rival algorithm with the fastest measured lap on this scene (benchmark lap, best race
+  lap, or track length ÷ training pace), sets `car.isBest` on every car using it, and passes `bestModel {name, color, lap}`
+  to `hudUpdate`. The minimap draws a pulsing gold ring + ★ on those cars and a "★ BEST MODEL: …" label; their 3D tag reads "★ NAME · BEST".

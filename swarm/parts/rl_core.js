@@ -211,6 +211,7 @@ function rl_makeBandit() {
 }
 
 // ---------------- tabular Q-learning / SARSA ----------------
+const RL_FIRE_PEN = 0.4; // reward penalty per decision while touching fire (learning rivals only; the player's score is unaffected)
 const RL_TAB = { alpha: 0.5, aMin: 0.03, aDecay: 0.05, gamma: 0.95, eps0: 0.3, epsMin: 0.02, epsTau: 25000 };
 function rl_makeTabular(onPolicy) {
   const NS = 1000, NA = 12, TP = RL_TAB;
@@ -483,10 +484,11 @@ function rl_envReset(env, agent) {
 function rl_envStep(env, action) {
   const car = env.car, L = TRACK.length, hw = TRACK.halfWidth;
   const input = typeof action === 'number' ? RL_ACTIONS[action] : action;
-  let wall = false;
+  let wall = false, fire = false;
   for (let k = 0; k < 2; k++) {
     updateCar(car, input, RL_PHYS, null);
     if (car._wallT > 0.19) wall = true;
+    if (car.surface === 'fire' && !car.airborne) fire = true; // [orchestrator] user: RL drivers are penalised for fire
   }
   env.simTime += RL_DT; env.step++;
   const info2 = { obstacles: env.info.obstacles, cars: env.info.cars, player: car, simTime: env.simTime };
@@ -497,6 +499,7 @@ function rl_envStep(env, action) {
   const off = info2.dist > hw;
   if (off) r -= 0.05;
   if (wall) r -= 0.3;
+  if (fire) r -= RL_FIRE_PEN;
   if (info2.dist > hw + 2) env.offT += RL_DT; else env.offT = 0;
   if (env.step * RL_DT > 2 && car.speed < 2) env.stuckT += RL_DT; else env.stuckT = 0;
   if (Math.abs(obs2[1]) * 1.5708 > 1.745) env.wrongT += RL_DT; else env.wrongT = 0;

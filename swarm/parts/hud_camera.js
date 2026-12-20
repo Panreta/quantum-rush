@@ -333,6 +333,24 @@ function hudUpdate(hud, s) {
     ctx.fillStyle = hud_css(c.color);
     ctx.beginPath(); ctx.arc(hud.mx(c.x), hud.my(c.z), 3.5, 0, Math.PI * 2); ctx.fill();
   }
+  // [orchestrator v5.1] the best model's car(s): pulsing gold ring + star, drawn on top
+  const bm = s.bestModel, bmPulse = 0.5 + 0.5 * Math.sin(performance.now() / 180);
+  for (let i = 0; i < cars.length; i++) {
+    const c = cars[i];
+    if (!c.isBest || c.isPlayer) continue;
+    const x = hud.mx(c.x), y = hud.my(c.z);
+    ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2; ctx.shadowColor = '#ffd24a'; ctx.shadowBlur = 8;
+    ctx.beginPath(); ctx.arc(x, y, 6 + 3 * bmPulse, 0, Math.PI * 2); ctx.stroke(); ctx.shadowBlur = 0;
+    ctx.fillStyle = hud_css(c.color); ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffd24a'; ctx.font = 'bold 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.fillText('★', x, y - 8);
+  }
+  if (bm) {
+    ctx.font = 'bold 11px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    const txt = '★ BEST MODEL: ' + bm.name, w = ctx.measureText(txt).width;
+    ctx.fillStyle = 'rgba(8,12,28,0.75)'; ctx.fillRect(4, HUD_MM - 20, w + 10, 16);
+    ctx.fillStyle = '#ffd24a'; ctx.fillText(txt, 9, HUD_MM - 6);
+  }
   if (player) {
     const px = hud.mx(player.x), py = hud.my(player.z);
     ctx.fillStyle = hud_css(player.color);

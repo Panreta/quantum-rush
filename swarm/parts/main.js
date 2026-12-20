@@ -93,7 +93,7 @@ function main_drawTag(car) {
   g.fillStyle = 'rgba(8,12,28,0.72)'; g.beginPath(); g.roundRect(4, 8, 248, 48, 14); g.fill();
   g.strokeStyle = def.color || '#9fe8ff'; g.lineWidth = 3; g.stroke();
   g.font = 'bold 28px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = def.color || '#ffffff'; g.fillText(def.name || def.id, 128, 33);
+  g.fillStyle = def.color || '#ffffff'; g.fillText((car.isBest ? '★ ' : '') + (def.name || def.id) + (car.isBest ? ' · BEST' : ''), 128, 33);
   tex.needsUpdate = true;
 }
 function main_applySlots(ids) {
@@ -101,9 +101,28 @@ function main_applySlots(ids) {
   menuSetRivals(menu, rivals.map((c, i) => ({ name: c.name, color: MAIN_HEX(RACERS.filter((r) => !r.isPlayer)[i].color), algo: c.rlAlgo, short: main_algoDef(c.rlAlgo).short || c.rlAlgo })));
 }
 main_applySlots(rlGetSlots(rl));
+let main_bestT = 0;
 lab.onSlotsChange = (ids) => main_applySlots(ids);
 lab.onClose = () => { labHide(lab); menu.root.style.visibility = ''; main_applySlots(rlGetSlots(rl)); };
 menu.onLab = () => { menu.root.style.visibility = 'hidden'; labShow(lab); }; // the Lab replaces the menu while open
+// ---- v5.1 (user request): always mark the BEST model so you can see where it is (minimap + 3D tag) ----
+// Best = the rival algorithm with the fastest measured lap on this scene: its benchmark lap, its best race lap, or
+// (if it has only trained) the lap time implied by its training pace. Every car using that algorithm is marked.
+function main_algoLap(st) {
+  if (!st) return Infinity;
+  let lap = Infinity;
+  if (st.bench && st.bench.lapTime) lap = Math.min(lap, st.bench.lapTime);
+  if (st.race && st.race.bestLap) lap = Math.min(lap, st.race.bestLap);
+  if (st.recentPace > 1 && st.episodes >= 5) lap = Math.min(lap, TRACK.length / st.recentPace);
+  return lap;
+}
+function main_updateBest() {
+  const stats = rlGetStats(rl).algos;
+  let bestId = null, bestLap = Infinity;
+  for (const c of rivals) { const lap = main_algoLap(stats[c.rlAlgo]); if (lap < bestLap) { bestLap = lap; bestId = c.rlAlgo; } }
+  race.bestModel = bestId ? { name: main_algoDef(bestId).name, color: main_algoDef(bestId).color || '#ffd24a', lap: bestLap } : null;
+  for (const c of rivals) { const on = c.rlAlgo === bestId; if (on !== !!c.isBest) { c.isBest = on; if (c._tag) main_drawTag(c); } }
+}
 function main_learnersInSlots() { return [...new Set(rivals.map((c) => c.rlAlgo))].filter((id) => id !== 'classic'); }
 
 const race = { state: 'MENU', laps: main_initial.laps, prevNitroT: 0, time: 0, countdown: 3.5, lapStart: 0, best: null, lastLap: null,
@@ -521,6 +540,7 @@ function frame() {
   const labOpen = labIsOpen(lab);
   if (race.state === 'MENU' && rlIsBusy(rl)) rlTrainTick(rl, labOpen ? 22 : 12); // Lab training / benchmark runs between frames
   if (labOpen) labUpdate(lab);
+  main_bestT -= dt; if (main_bestT <= 0) { main_bestT = 1; main_updateBest(); }
   world.update(dt, elapsed, player);
   if (race.state === 'MENU') main_menuCamera(elapsed);
   else updateCamera(camera, player, dt);
@@ -532,7 +552,7 @@ function frame() {
     status: playerStatus(),
     best: race.best, lastLap: race.lastLap,
     score: race.score, combo: race.combo, comboT: race.comboT,
-    cars,
+    cars, bestModel: race.bestModel,
   });
   main_frameN = (main_frameN + 1) % 4;
   // the Lab covers the scene and the warm-up is a still frame: render less, train more

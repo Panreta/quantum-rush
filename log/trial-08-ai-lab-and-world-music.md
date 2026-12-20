@@ -109,3 +109,20 @@ fair test. Learning happens in the Lab or in a short warm-up before a car's firs
 **Shape:** orchestrator alone (a one-line change in one file, like Trial 04) → targeted test → deploy. No builder was needed.
 **Change:** the Lab's pre-race warm-up options are now Off / 2.5 s / 5 s (default 5 s). A saved 10 s or 20 s falls back to 5 s.
 **Check:** the Lab shows exactly those three buttons, 2.5 s can be selected and is used by the next race's warm-up, no errors.
+
+## Follow-up 2 (same day): best-model marker + fire penalty for learning rivals
+**Requests:** "Always mark the best one on the map so I can see where this model is." · "For the RL models, give them a penalty
+when passing the fire, but not for me."
+**Shape:** orchestrator alone again: three small edits in three files (`main.js` picks the best model, `hud_camera.js` draws it,
+`rl_core.js` gets one reward line), recorded in the contract as v5.1 → test → deploy.
+- **Best model** = the rival method with the fastest measured lap on this scene (benchmark lap, best race lap, or the lap time
+  its training pace implies). Its car gets a pulsing gold ring and ★ on the minimap, a "★ BEST MODEL: …" label, and a
+  "★ NAME · BEST" tag above the car. It is re-checked every second, so it follows new training and benchmark results.
+- **Fire penalty:** the learning reward loses 0.4 per decision while a learning car touches fire. Your score and the fire's
+  physics are unchanged. Already-trained brains adapt the next time they train.
+**What went wrong:** the first build failed to start: the new minimap code reused a variable name (`pulse`) that already
+existed in the same function. Caught at once by the load test (the game object never appeared), renamed, rebuilt.
+**Lesson:** when the orchestrator edits a builder's file, run the page-load check before anything else. A whole-file syntax
+check of each part does not catch a clash with names further up in the same function body.
+**Check:** after a desert warm-up, PPO was picked as best (≈28 s lap), only its car was marked, and the marker and label render on
+the minimap. No errors.
