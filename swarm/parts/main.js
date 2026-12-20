@@ -48,6 +48,7 @@ function main_setTheme(theme) {
   if (!MAIN_THEMES.includes(theme) || theme === world.theme) return;
   world.dispose();
   world = createWorld(scene, theme);   // also switches the track (each scene has its own)
+  rlSetWorld(rl, world);               // v5: brains + stats are per scene
   musicSetTheme(music, theme);         // music style follows the scene (Chinese-style score on the Great Wall)
   hudSetWorld(hud, world);             // redraw the minimap for the new track
   if (race.state === 'MENU') main_placeGrid(); // cars onto the new track's grid
@@ -71,12 +72,46 @@ const RACERS = [
 const cars = RACERS.map((r) => createCar(scene, { color: r.color, name: r.name, isPlayer: !!r.isPlayer }));
 const player = cars.find((c) => c.isPlayer);
 
+// ---- v5 AI LAB: each rival drives with a chosen algorithm (rl_core.js / rl_nets.js); the Lab UI trains + compares them ----
+const MAIN_HEX = (n) => '#' + n.toString(16).padStart(6, '0');
+const rivals = cars.filter((c) => !c.isPlayer);
+const rl = createRL();
+rlSetWorld(rl, world);
+const lab = createLab(rl, rivals.map((c, i) => ({ name: c.name, color: MAIN_HEX(RACERS.filter((r) => !r.isPlayer)[i].color) })));
+function main_algoDef(id) { return (RL_ALGOS && RL_ALGOS[id]) || { id, name: id, short: id }; }
+function main_makeTag(car) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  spr.scale.set(6.4, 1.6, 1); spr.position.y = 3.6; spr.renderOrder = 5;
+  car.mesh.add(spr);
+  car._tag = { cv, tex, spr };
+}
+function main_drawTag(car) {
+  const { cv, tex } = car._tag, g = cv.getContext('2d'), def = main_algoDef(car.rlAlgo);
+  g.clearRect(0, 0, 256, 64);
+  g.fillStyle = 'rgba(8,12,28,0.72)'; g.beginPath(); g.roundRect(4, 8, 248, 48, 14); g.fill();
+  g.strokeStyle = def.color || '#9fe8ff'; g.lineWidth = 3; g.stroke();
+  g.font = 'bold 28px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = def.color || '#ffffff'; g.fillText(def.name || def.id, 128, 33);
+  tex.needsUpdate = true;
+}
+function main_applySlots(ids) {
+  rivals.forEach((c, i) => { c.rlAlgo = ids[i] || 'classic'; c._rl = null; if (!c._tag) main_makeTag(c); main_drawTag(c); });
+  menuSetRivals(menu, rivals.map((c, i) => ({ name: c.name, color: MAIN_HEX(RACERS.filter((r) => !r.isPlayer)[i].color), algo: c.rlAlgo, short: main_algoDef(c.rlAlgo).short || c.rlAlgo })));
+}
+main_applySlots(rlGetSlots(rl));
+lab.onSlotsChange = (ids) => main_applySlots(ids);
+lab.onClose = () => { labHide(lab); menu.root.style.visibility = ''; main_applySlots(rlGetSlots(rl)); };
+menu.onLab = () => { menu.root.style.visibility = 'hidden'; labShow(lab); }; // the Lab replaces the menu while open
+function main_learnersInSlots() { return [...new Set(rivals.map((c) => c.rlAlgo))].filter((id) => id !== 'classic'); }
+
 const race = { state: 'MENU', laps: main_initial.laps, prevNitroT: 0, time: 0, countdown: 3.5, lapStart: 0, best: null, lastLap: null,
-               wrongWayT: 0, resultsTimer: 0, goShownT: 0, offMsg: null,
+               wrongWayT: 0, resultsTimer: 0, goShownT: 0, offMsg: null, warmMsgT: 0, recorded: false,
                // score
                score: 0, combo: 1, comboT: 0, lapResets: 0, result: null,
-               pts: { overtakes: 0, overtaken: 0, nitro: 0, clean: 0, resets: 0, finish: 0 },
-               nOvertakes: 0, nOvertaken: 0, nNitro: 0, nClean: 0, nResets: 0 };
+               pts: { overtakes: 0, lapping: 0, overtaken: 0, nitro: 0, clean: 0, resets: 0, finish: 0 },
+               nOvertakes: 0, nLapped: 0, nOvertaken: 0, nNitro: 0, nClean: 0, nResets: 0 };
 
 // ---- Score ----
 const MAIN_FINISH_BONUS = [1000, 700, 500, 300, 150, 50];
@@ -91,10 +126,13 @@ function main_addScore(points, bucket, label, color) {
 function main_resetScore() {
   race.score = 0; race.combo = 1; race.comboT = 0; race.lapResets = 0; race.result = null;
   for (const k in race.pts) race.pts[k] = 0;
-  race.nOvertakes = race.nOvertaken = race.nNitro = race.nClean = race.nResets = 0;
+  race.nOvertakes = race.nLapped = race.nOvertaken = race.nNitro = race.nClean = race.nResets = 0;
 }
 const MAIN_REGAIN_WINDOW = 5;     // s: [QA] retaking a place you just lost to the same car only refunds the −50 (no farming)
-function main_initPassState() { for (const c of cars) if (!c.isPlayer) { c._ahead = c.prog > player.prog; c._lostAt = null; } }
+// v5 (user request): passing a car you are already x FULL laps ahead of is worth b + k·x (×combo).
+// Lead level = floor(player.prog − car.prog): −1 = car ahead of you on the same lap, 0 = you're ahead, 1 = lapped once…
+const MAIN_PASS_B = 100, MAIN_PASS_K = 150;
+function main_initPassState() { for (const c of cars) if (!c.isPlayer) { c._lead = Math.floor(player.prog - c.prog); c._lostAt = null; } }
 function main_checkOvertakes(dt) {
   if (race.comboT > 0) { race.comboT = Math.max(0, race.comboT - dt); if (race.comboT === 0) race.combo = 1; }
   if (player.finished) return;
@@ -102,10 +140,11 @@ function main_checkOvertakes(dt) {
   const playerClean = !(player.penaltyT > 0) && !(player.ghostT > 0);
   for (const c of cars) {
     if (c.isPlayer || c.finished) continue;
-    const diff = c.prog - player.prog;
+    const d = player.prog - c.prog; // laps you are ahead of this car
     const fair = playerClean && !(c.penaltyT > 0) && !(c.ghostT > 0) && race.time >= MAIN_START_GRACE;
-    if (c._ahead && diff < -MAIN_PASS_HYST) {
-      c._ahead = false;
+    if (d > c._lead + 1 + MAIN_PASS_HYST) {
+      c._lead++;
+      const x = Math.max(0, c._lead); // full laps you were already ahead of it when you passed it
       if (fair && c._lostAt != null && race.time - c._lostAt < MAIN_REGAIN_WINDOW) {
         // [QA] position regained from the car that just passed you: refund the −50, no overtake points/combo,
         // so side-by-side swapping or brake-and-repass can't farm +100/−50 cycles
@@ -115,23 +154,28 @@ function main_checkOvertakes(dt) {
         c._lostAt = null;
         const mult = race.comboT > 0 ? Math.min(4, race.combo + 1) : 1;
         race.combo = mult; race.comboT = MAIN_COMBO_WINDOW; race.nOvertakes++;
-        main_addScore(100 * mult, 'overtakes', `OVERTAKE ${c.name}${mult > 1 ? ' ×' + mult : ''}`, '#38e8ff');
+        race.pts.overtakes += MAIN_PASS_B * mult; race.score += MAIN_PASS_B * mult;
+        if (x > 0) { race.nLapped++; race.pts.lapping += MAIN_PASS_K * x * mult; race.score += MAIN_PASS_K * x * mult; }
+        const pts = (MAIN_PASS_B + MAIN_PASS_K * x) * mult;
+        const what = x > 0 ? `LAPPED ${c.name}${x > 1 ? ' ×' + x : ''}` : `OVERTAKE ${c.name}`;
+        hudScorePopup(hud, `+${pts} ${what}${mult > 1 ? ' ×' + mult + ' COMBO' : ''}`, x > 0 ? '#ff9a3d' : '#38e8ff');
         musicCue(music, 'lap');
       }
-    } else if (!c._ahead && diff > MAIN_PASS_HYST) {
-      c._ahead = true;
+    } else if (d < c._lead - MAIN_PASS_HYST) {
+      c._lead--;
       if (fair) { race.combo = 1; race.comboT = 0; race.nOvertaken++; c._lostAt = race.time; main_addScore(-50, 'overtaken', `PASSED BY ${c.name}`); }
     }
   }
 }
+// v5 grades: B → A → S → S+ → S++ (r = 1.0 ≈ 1st place with every lap clean)
 function main_grade(score, laps) {
-  const r = score / (laps * 200 + 1000); // 1st place + all clean laps = 1.0
-  return r >= 1.3 ? 'S' : r >= 1.0 ? 'A' : r >= 0.7 ? 'B' : r >= 0.4 ? 'C' : 'D';
+  const r = score / (laps * 200 + 1000);
+  return r >= 2.2 ? 'S++' : r >= 1.7 ? 'S+' : r >= 1.3 ? 'S' : r >= 1.0 ? 'A' : 'B';
 }
 function main_buildResult(order) {
   return {
     place: player.place, total: cars.length,
-    rows: order.map((c) => ({ place: c.place, name: c.name, time: c.finished ? c.finishTime : null /* [QA] raw seconds; hudShowResults formats it */, isPlayer: c.isPlayer })),
+    rows: order.map((c) => ({ place: c.place, name: c.isPlayer ? c.name : `${c.name} · ${main_algoDef(c.rlAlgo).name}`, time: c.finished ? c.finishTime : null /* [QA] raw seconds; hudShowResults formats it */, isPlayer: c.isPlayer })),
     breakdown: race.result.breakdown, score: race.score, best: race.result.best, isNewBest: race.result.isNewBest,
     grade: race.result.grade, theme: world.theme, laps: race.laps,
   };
@@ -147,6 +191,7 @@ function main_finishScore() {
     grade: main_grade(race.score, race.laps), isNewBest, best: isNewBest ? race.score : prev,
     breakdown: [
       { label: `Overtakes ×${race.nOvertakes}`, points: race.pts.overtakes },
+      { label: `Lapping bonus ×${race.nLapped} (150 × laps ahead)`, points: race.pts.lapping },
       { label: `Overtaken ×${race.nOvertaken}`, points: race.pts.overtaken },
       { label: `Nitro canisters ×${race.nNitro}`, points: race.pts.nitro },
       { label: `Clean laps ×${race.nClean}`, points: race.pts.clean },
@@ -196,6 +241,7 @@ function main_respawn(car) {
   car.offT = 0;
   car.nitro = car._keepNitro;          // placeCar clears charges; keep what was earned
   car.penaltyT = MAIN_PENALTY;
+  car.resets = (car.resets || 0) + 1;
   car.ghostT = MAIN_PENALTY + MAIN_GHOST;
   main_setGhost(car, true);
   if (car.isPlayer) {
@@ -241,10 +287,13 @@ function main_placeGrid() {
     car.prog = t > 0.5 ? t - 1 : t;
     car.lap = 1; car.finished = false; car.finishTime = null; car.place = i + 1;
     car.lastGoodT = t; car.penaltyT = 0; car.ghostT = 0; car.offT = 0; main_setGhost(car, false);
+    car.lapStartT = 0; car.bestLap = null; car.resets = 0; car.stuckT = 0; car._rl = null;
   });
 }
 
 function resetRace() {
+  if (race.state === 'WARMUP') rlTrainStop(rl);
+  race.recorded = false;
   main_placeGrid();
   main_resetScore();
   main_initPassState();
@@ -264,10 +313,24 @@ function startRace(settings) {
   musicSetVolume(music, settings.musicVolume);
   musicStart(music);
   menuHide(menu);
+  if (labIsOpen(lab)) labHide(lab);
+  menu.root.style.visibility = '';
   resetRace();
+  // v5 warm-up: learning rivals that have never practised this scene train for a few seconds first (skippable)
+  const need = rlNeedsWarmup(rl, main_learnersInSlots());
+  const secs = lab.warmupSeconds == null ? 5 : lab.warmupSeconds;
+  if (need.length && secs > 0) {
+    rlTrainStart(rl, need, secs);
+    race.state = 'WARMUP'; race.warmNames = need.map((id) => main_algoDef(id).name).join(' · ');
+    race.warmMsgT = 0;
+  }
+}
+function main_warmupMessage(pr) {
+  hudShowMessage(hud, `RIVALS ARE LEARNING THIS TRACK\n${race.warmNames}  ${Math.round((pr || 0) * 100)}%\n(first race on this scene only) · SPACE to skip`);
 }
 
 function openMenu() {
+  if (race.state === 'WARMUP') rlTrainStop(rl);
   race.state = 'MENU';
   main_placeGrid();
   hudHideMessage(hud);
@@ -279,6 +342,7 @@ function openMenu() {
 
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
+  if (race.state === 'WARMUP' && (e.key === ' ' || e.key === 'Enter')) { rlTrainStop(rl); resetRace(); e.preventDefault(); return; }
   if ((e.key === 'r' || e.key === 'R') && race.state !== 'MENU') resetRace();
   else if (e.key === 'Escape' && race.state !== 'MENU') openMenu();
   else if (e.key === 'm' || e.key === 'M') {
@@ -296,6 +360,10 @@ function updateProgress(car) {
   const prevLap = Math.floor(car.prog);
   car.prog += d;
   const newLap = Math.floor(car.prog);
+  if (newLap > prevLap && newLap >= 1) { // v5: lap times for every car (Lab race records)
+    const lt = race.time - (car.lapStartT || 0); car.lapStartT = race.time;
+    if (car.bestLap == null || lt < car.bestLap) car.bestLap = lt;
+  }
   if (car.isPlayer && newLap > prevLap && newLap >= 1) {
     if (race.lapResets === 0) { race.nClean++; main_addScore(200, 'clean', 'CLEAN LAP', '#ffd24d'); }
     race.lapResets = 0;
@@ -348,6 +416,13 @@ function playerStatus() {
 
 function step(dt) {
   if (race.state === 'MENU') return; // cars wait on the grid while you pick settings
+  if (race.state === 'WARMUP') {
+    const st = rlTrainTick(rl, 40);
+    race.warmMsgT -= dt;
+    if (race.warmMsgT <= 0) { race.warmMsgT = 0.2; main_warmupMessage(st && st.progress); }
+    if (!st || !st.active) resetRace(); // trained: start the countdown
+    return;
+  }
   if (race.state === 'COUNTDOWN') {
     const before = Math.ceil(race.countdown);
     race.countdown -= dt;
@@ -374,9 +449,15 @@ function step(dt) {
     if (car.penaltyT > 0) { car.penaltyT -= dt; continue; } // frozen on the road
     let inp;
     if (car.isPlayer && !car.finished) inp = input;
-    else inp = updateAIInput(car, cars, world.obstacles, player); // AI, and autopilot after the player finishes
+    else if (car.isPlayer) inp = updateAIInput(car, cars, world.obstacles, player); // autopilot after the player finishes
+    else inp = rlDrive(rl, car, dt, { cars, player, obstacles: world.obstacles }); // v5: the rival's chosen algorithm
     updateCar(car, inp, dt, car.ghostT > 0 ? [] : world.obstacles);
     main_checkOffTrack(car, dt);
+    // v5: a rival stuck on the road (e.g. nosed into a wall by an untrained policy) is reset like an off-track car
+    if (!car.isPlayer && race.state !== 'COUNTDOWN') {
+      car.stuckT = Math.abs(car.speed) < 2 && !car.finished ? (car.stuckT || 0) + dt : 0;
+      if (car.stuckT > 5 && car.penaltyT <= 0) { car.stuckT = 0; car._keepNitro = car.nitro; main_respawn(car); }
+    }
     if (car.isPlayer && car.wallHit > 22 && !(race.wallToastT > 0)) { hudToast(hud, 'WALL!', '#ffb24d'); race.wallToastT = 1.0; }
   }
   resolveCarCollisions(cars.filter((c) => !(c.ghostT > 0)));
@@ -403,6 +484,11 @@ function step(dt) {
     musicCue(music, 'finish');
     musicSetMode(music, 'finish');
     main_finishScore();
+    if (!race.recorded) {
+      race.recorded = true;
+      rlRecordRace(rl, order.filter((c) => !c.isPlayer).map((c) => ({ algo: c.rlAlgo, place: c.place, finished: !!c.finished,
+        time: c.finished ? c.finishTime : null, bestLap: c.bestLap, resets: c.resets || 0 })));
+    }
     hudHideMessage(hud);
     hudShowResults(hud, main_buildResult(order));
   }
@@ -415,7 +501,7 @@ function step(dt) {
 openMenu();
 updateCamera(camera, player, 1 / 60);
 
-window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme };
+window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, _test: { main_checkOvertakes, main_grade } };
 
 // Menu camera: slow orbit around the starting grid, kept above the terrain
 function main_menuCamera(time) {
@@ -427,10 +513,14 @@ function main_menuCamera(time) {
 
 const clock = new THREE.Clock();
 let elapsed = 0;
+let main_frameN = 0;
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
   elapsed += dt;
   step(dt);
+  const labOpen = labIsOpen(lab);
+  if (race.state === 'MENU' && rlIsBusy(rl)) rlTrainTick(rl, labOpen ? 22 : 12); // Lab training / benchmark runs between frames
+  if (labOpen) labUpdate(lab);
   world.update(dt, elapsed, player);
   if (race.state === 'MENU') main_menuCamera(elapsed);
   else updateCamera(camera, player, dt);
@@ -444,7 +534,9 @@ function frame() {
     score: race.score, combo: race.combo, comboT: race.comboT,
     cars,
   });
-  renderer.render(scene, camera);
+  main_frameN = (main_frameN + 1) % 4;
+  // the Lab covers the scene and the warm-up is a still frame: render less, train more
+  if ((!labOpen && race.state !== 'WARMUP') || main_frameN === 0) renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

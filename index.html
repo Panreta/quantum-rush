@@ -3208,7 +3208,7 @@ function hudScorePopup(hud, text, color) {
   while (hud.pops.children.length > 4) hud.pops.removeChild(hud.pops.firstChild);
 }
 
-const HUD_GRADE_COL = { S: '#ffd24a', A: '#38e8ff', B: '#5dff8a', C: '#ffffff', D: '#8a93a6' };
+const HUD_GRADE_COL = { 'S++': '#ff5cf0', 'S+': '#ffb02e', S: '#ffd24a', A: '#38e8ff', B: '#5dff8a', C: '#ffffff', D: '#8a93a6' }; // [orchestrator v5] B → S++
 
 function hudShowResults(hud, r) {
   const el = hud.results;
@@ -3246,7 +3246,8 @@ function hudShowResults(hud, r) {
   add(mid, 'div', 'r_big', Math.round(r.score || 0).toLocaleString('en-US'));
   if (r.isNewBest) add(add(mid, 'div', 'r_best'), 'span', 'r_new', 'NEW BEST');
   else add(mid, 'div', 'r_best', 'BEST ' + Math.round(r.best || 0).toLocaleString('en-US'));
-  const g = add(fin, 'div', 'r_grade', r.grade || 'D');
+  const g = add(fin, 'div', 'r_grade', r.grade || 'B');
+  if ((r.grade || '').length > 1) { g.style.width = 'auto'; g.style.padding = '0 14px'; g.style.minWidth = '84px'; } // S+ / S++
   g.style.color = HUD_GRADE_COL[r.grade] || '#fff';
   add(el, 'div', 'r_foot', 'R race again · ESC settings');
   el.scrollTop = 0;
@@ -4447,10 +4448,1200 @@ function aud_ruCue(m, name, t, bus) {
   return false;
 }
 
+// ======================= parts/rl_core.js =======================
+// ---- rl_core.js (v5: AI LAB core: shared RL definitions, registry, classic/bandit/qlearn/sarsa/cem, lab + trainer) ----
+// Sign conventions (verified against trackQuery / updateCar): lateral + = right of the driving direction;
+// heading error + = car points LEFT of the track direction (the side input.left steers towards);
+// curvature + = the track turns left; sideways velocity + = drifting to the left.
+
+const RL_DT = 1 / 15;                 // one decision every 1/15 s
+const RL_PHYS = 1 / 30;               // training / benchmark physics step
+const RL_OBS_N = 14;
+const RL_WARM_STEPS = 40000;
+const RL_SECTORS = 16;
+const RL_EP_STEPS = 300;              // 20 s of sim per training episode
+const RL_ACTIONS = [];
+(function () {
+  const thr = [
+    { up: true, down: false, nitro: false },   // 0 gas
+    { up: false, down: false, nitro: false },  // 1 coast
+    { up: false, down: true, nitro: false },   // 2 brake
+    { up: true, down: false, nitro: true }     // 3 gas + nitro
+  ];
+  for (let s = 0; s < 3; s++) for (let t = 0; t < 4; t++) {
+    RL_ACTIONS.push({ up: thr[t].up, down: thr[t].down, left: s === 0, right: s === 2, nitro: thr[t].nitro });
+  }
+})();
+
+const RL_ALGOS = {};
+function rlRegisterAlgo(def) { if (def && def.id) RL_ALGOS[def.id] = def; return def; }
+
+const rl_now = (typeof performance !== 'undefined') ? performance.now.bind(performance) : () => Date.now();
+function rl_wrap(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
+function rl_clip(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+function rl_wrapT(d) { return d > 0.5 ? d - 1 : d < -0.5 ? d + 1 : d; }
+function rl_rng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function rl_r4(v) { return Math.round(v * 10000) / 10000; }
+
+// ---------------- observation ----------------
+// Fills `info` (optional) as a side effect: { t, sector, dist, lateral }. Returns a fresh Float32Array(14).
+function rl_obs(car, info) {
+  const L = TRACK.length, hw = TRACK.halfWidth;
+  const q = trackQuery(car.x, car.z);
+  const s0 = trackSample(q.t);
+  const tang = Math.atan2(s0.dx, s0.dz);
+  const o = new Float32Array(RL_OBS_N);
+  const ca = Math.cos(car.angle), sa = Math.sin(car.angle);
+  o[0] = rl_clip(q.lateral / hw, -2, 2);
+  o[1] = rl_clip(rl_wrap(car.angle - tang) / (Math.PI / 2), -2, 2);
+  o[2] = car.speed / 50;
+  o[3] = (car.vx * ca - car.vz * sa) / 20;                        // left-positive sideways velocity
+  const d15 = trackSample(q.t + 15 / L), d35 = trackSample(q.t + 35 / L), d70 = trackSample(q.t + 70 / L);
+  o[4] = rl_clip(rl_wrap(Math.atan2(d15.dx, d15.dz) - tang), -1.5, 1.5);
+  o[5] = rl_clip(rl_wrap(Math.atan2(d35.dx, d35.dz) - tang), -1.5, 1.5);
+  o[6] = rl_clip(rl_wrap(Math.atan2(d70.dx, d70.dz) - tang), -1.5, 1.5);
+  const s30 = trackSample(q.t + 30 / L);
+  o[7] = rl_clip((s30.y - q.y) / 30 * 4, -1, 1);
+  const sf = car.surface;
+  o[8] = sf === 'ice' ? 1 : (sf === 'snow' || sf === 'water') ? 0.5 : 0;
+  const s20 = trackSample(q.t + 20 / L);
+  const surf = surfaceAt(s20.x - s20.dz * q.lateral, s20.z + s20.dx * q.lateral);
+  o[9] = (surf === 'nitro') ? -1 : (surf === 'ice' || surf === 'water' || surf === 'fire' || surf === 'grass' || surf === 'snow') ? 1 : 0;
+  o[10] = car.nitro / 3;
+  o[11] = car.nitroT > 0 ? 1 : 0;
+  o[12] = car.airborne ? 1 : 0;
+  o[13] = rl_clip(Math.max(0, q.dist - hw) / 5, 0, 1);
+  if (info) { info.t = q.t; info.sector = Math.min(RL_SECTORS - 1, Math.floor(q.t * RL_SECTORS)); info.dist = q.dist; info.lateral = q.lateral; info.car = car; }
+  return o;
+}
+function rlObserve(car) { return rl_obs(car, null); }
+
+// lateral 5 x heading 5 x speed 4 x curve@35 5 x grip 2 = 1000
+function rlStateIndex(obs) {
+  if (obs._s !== undefined) return obs._s;
+  const lat = obs[0] < -0.55 ? 0 : obs[0] < -0.15 ? 1 : obs[0] <= 0.15 ? 2 : obs[0] <= 0.55 ? 3 : 4;
+  const he = obs[1] * 1.5708;
+  const hd = he < -0.25 ? 0 : he < -0.05 ? 1 : he <= 0.05 ? 2 : he <= 0.25 ? 3 : 4;
+  const sp = obs[2] * 50;
+  const spd = sp < 12 ? 0 : sp < 28 ? 1 : sp < 42 ? 2 : 3;
+  const c = obs[5];
+  const cv = c < -0.5 ? 0 : c < -0.12 ? 1 : c <= 0.12 ? 2 : c <= 0.5 ? 3 : 4;
+  const gp = obs[8] > 0.25 ? 1 : 0;
+  const idx = (((lat * 5 + hd) * 4 + spd) * 5 + cv) * 2 + gp;
+  obs._s = idx;
+  return idx;
+}
+
+// ---------------- the classic baseline (updateAIInput), also usable with a virtual clock ----------------
+// updateAIInput reads performance.now() for its timers. In fast training/benchmark sims we feed it sim time instead.
+function rl_classicInput(car, info) {
+  const cars = info.cars || [car], obs = info.obstacles || [], pl = info.player || car;
+  if (info.simTime === undefined) return updateAIInput(car, cars, obs, pl);
+  let shimmed = false;
+  try { performance.now = () => info.simTime * 1000; shimmed = true; } catch (e) { /* fall back to wall time */ }
+  try { return updateAIInput(car, cars, obs, pl); }
+  finally { if (shimmed) { try { delete performance.now; } catch (e) { /* ignore */ } } }
+}
+
+// ---------------- bandit: a parametric pure-pursuit controller with 5 driving styles ----------------
+const RL_ARMS = [
+  { name: 'Careful',     look0: 10, lookK: 0.50, speedF: 0.80, cornerK: 1.6, line: 0.0, nitroAt: 0.08 },
+  { name: 'Steady',      look0: 12, lookK: 0.60, speedF: 0.95, cornerK: 1.1, line: 0.3, nitroAt: 0.14 },
+  { name: 'Flat-out',    look0: 14, lookK: 0.65, speedF: 1.10, cornerK: 0.30, line: 0.0, nitroAt: 0.35 },
+  { name: 'Racing line', look0: 13, lookK: 0.60, speedF: 1.05, cornerK: 0.60, line: 1.0, nitroAt: 0.2 },
+  { name: 'Late braker', look0: 12, lookK: 0.55, speedF: 1.10, cornerK: 0.95, line: 0.6, nitroAt: 0.25 }
+];
+const rl_obsLat = new WeakMap();
+function rl_styleInput(car, obs, info, arm) {
+  const L = TRACK.length, hw = TRACK.halfWidth;
+  const sp = Math.max(car.speed, 0);
+  const c35 = obs[5], c70 = obs[6];
+  const sev = Math.max(Math.abs(c35), 0.7 * Math.abs(obs[6]), 1.4 * Math.abs(obs[4]) * (arm.name === 'Late braker' ? 1 : 0.6));
+  // target line: cut towards the inside of the coming corner (turns left = inside is the left = negative lateral)
+  let lat = -arm.line * rl_clip(c35 * 1.6, -1, 1) * 5.5;
+  // dodge obstacles (only present in races)
+  const obsts = info.obstacles;
+  if (obsts && obsts.length) {
+    const fx = Math.sin(car.angle), fz = Math.cos(car.angle);
+    let best = 20 + sp * 0.9;
+    for (let i = 0; i < obsts.length; i++) {
+      const o = obsts[i];
+      const ox = o.x - car.x, oz = o.z - car.z;
+      const ahead = ox * fx + oz * fz;
+      if (ahead < 0 || ahead >= best) continue;
+      let ol = rl_obsLat.get(o);
+      if (ol === undefined) { ol = trackQuery(o.x, o.z).lateral; rl_obsLat.set(o, ol); }
+      const d = ol - lat;
+      if (Math.abs(d) < o.radius + 3.0) {
+        let t = ol - (d >= 0 ? 1 : -1) * (o.radius + 3.4);
+        if (Math.abs(t) > hw - 2.5) t = ol + (d >= 0 ? 1 : -1) * (o.radius + 3.4);
+        lat = rl_clip(t, -(hw - 2.5), hw - 2.5); best = ahead;
+      }
+    }
+  }
+  const look = (arm.look0 + arm.lookK * sp) / L;
+  const s = trackSample(info.t + look);
+  const tx = s.x - s.dz * lat, tz = s.z + s.dx * lat;
+  const bearing = rl_wrap(Math.atan2(tx - car.x, tz - car.z) - car.angle); // + = target on the left
+  const inp = { up: false, down: false, left: false, right: false, nitro: false };
+  if (bearing > 0.05) inp.left = true; else if (bearing < -0.05) inp.right = true;
+  let target = arm.speedF * 50 - arm.cornerK * Math.max(0, sev - 0.1) * 65;
+  target *= 1 - 0.3 * Math.min(Math.abs(bearing), 1);
+  if (obs[8] > 0.75) target *= 0.7; else if (obs[8] > 0.25) target *= 0.9;
+  if (car.nitroT > 0 && sev < 0.1) target = 80;
+  target = Math.max(16, target);
+  if (car.speed < target) inp.up = true;
+  else if (car.speed > target + 7) inp.down = true;
+  if (car.nitro > 0 && car.nitroT <= 0 && sev < arm.nitroAt && car.speed > 15 && !car.airborne) inp.nitro = true;
+  return inp;
+}
+
+function rl_makeBandit() {
+  const NA = RL_ARMS.length, NSEC = RL_SECTORS;
+  let cnt = new Float32Array(NSEC * NA), mean = new Float32Array(NSEC * NA);
+  let cur = null, total = 0;
+  const C = 0.04;
+  function finalize(fail) {
+    if (!cur) return;
+    if (cur.n >= 4 || (fail && cur.n >= 1)) {
+      const x = cur.sum / Math.max(cur.n, fail ? 10 : 1), k = cur.sec * NA + cur.arm;
+      cnt[k] += 1; total += 1;
+      const a = Math.max(1 / cnt[k], 0.06);
+      mean[k] += (x - mean[k]) * a;
+    }
+    cur = null;
+  }
+  function pickUCB(sec) {
+    let N = 0;
+    for (let a = 0; a < NA; a++) N += cnt[sec * NA + a];
+    let best = -1, bv = -Infinity;
+    for (let a = 0; a < NA; a++) {
+      const k = sec * NA + a;
+      const v = cnt[k] < 1 ? 1e9 + Math.random() : mean[k] + C * Math.sqrt(2 * Math.log(N + 1) / cnt[k]);
+      if (v > bv) { bv = v; best = a; }
+    }
+    return best;
+  }
+  function pickGreedy(sec) {
+    let best = 1, bv = -Infinity;
+    for (let a = 0; a < NA; a++) {
+      const k = sec * NA + a;
+      const v = cnt[k] < 1 ? -1e3 + (a === 1 ? 1 : 0) : mean[k];
+      if (v > bv) { bv = v; best = a; }
+    }
+    return best;
+  }
+  return {
+    act(obs, info, explore) {
+      let arm;
+      if (explore) {
+        if (!cur || cur.sec !== info.sector) { finalize(false); cur = { sec: info.sector, arm: pickUCB(info.sector), sum: 0, n: 0 }; }
+        arm = cur.arm;
+      } else arm = pickGreedy(info.sector);
+      return rl_styleInput(info.car, obs, info, RL_ARMS[arm]);
+    },
+    learn(tr) { if (cur) { cur.sum += tr.r; cur.n++; if (tr.done) finalize(!!tr.fail); } },
+    endEpisode() { cur = null; },
+    save() {
+      const m = [], c = [];
+      for (let i = 0; i < cnt.length; i++) { m.push(rl_r4(mean[i])); c.push(Math.round(cnt[i])); }
+      return { mean: m, cnt: c, total };
+    },
+    load(j) {
+      if (!j || !j.mean || j.mean.length !== mean.length) return;
+      for (let i = 0; i < mean.length; i++) { mean[i] = j.mean[i] || 0; cnt[i] = j.cnt[i] || 0; }
+      total = j.total || 0; cur = null;
+    },
+    params() { return NSEC * NA * 2; },
+    // for the UI / debugging: best arm per sector
+    bestArms() { const r = []; for (let s = 0; s < NSEC; s++) r.push(pickGreedy(s)); return r; }
+  };
+}
+
+// ---------------- tabular Q-learning / SARSA ----------------
+const RL_TAB = { alpha: 0.5, aMin: 0.03, aDecay: 0.05, gamma: 0.95, eps0: 0.3, epsMin: 0.02, epsTau: 25000 };
+function rl_makeTabular(onPolicy) {
+  const NS = 1000, NA = 12, TP = RL_TAB;
+  const Q = new Float32Array(NS * NA);
+  const vis = new Uint32Array(NS), nsa = new Uint32Array(NS * NA);
+  let steps = 0, pend = null;
+  const eps = () => Math.max(TP.epsMin, TP.eps0 * Math.exp(-steps / TP.epsTau));
+  function greedy(s, rnd) {
+    const b = s * NA;
+    let best = 4, bv = Q[b + 4], nt = 1;
+    for (let a = 0; a < NA; a++) {
+      if (a === 4) continue;
+      const v = Q[b + a];
+      if (v > bv + 1e-7) { bv = v; best = a; nt = 1; }
+      else if (rnd && v > bv - 1e-7) { nt++; if (Math.random() * nt < 1) best = a; }
+    }
+    return best;
+  }
+  function epsGreedy(s) { return Math.random() < eps() ? (Math.random() * NA) | 0 : greedy(s, true); }
+  return {
+    act(obs, info, explore) {
+      const s = rlStateIndex(obs);
+      if (!explore) return greedy(s, false);
+      if (pend && pend.s === s) { const a = pend.a; pend = null; return a; }
+      pend = null;
+      return epsGreedy(s);
+    },
+    learn(tr) {
+      const s = rlStateIndex(tr.obs), s2 = rlStateIndex(tr.obs2);
+      steps++; vis[s]++;
+      let target = tr.r;
+      if (!tr.fail) {
+        if (onPolicy) {
+          if (tr.done) pend = null;
+          else { const a2 = epsGreedy(s2); pend = { s: s2, a: a2 }; target += TP.gamma * Q[s2 * NA + a2]; }
+        } else {
+          const b = s2 * NA; let m = Q[b];
+          for (let a = 1; a < NA; a++) if (Q[b + a] > m) m = Q[b + a];
+          target += TP.gamma * m;
+        }
+      } else pend = null;
+      const k = s * NA + tr.a;
+      const al = Math.max(TP.aMin, TP.alpha / (1 + nsa[k]++ * TP.aDecay));
+      Q[k] += al * (target - Q[k]);
+    },
+    endEpisode() { pend = null; },
+    save() {
+      const rows = [];
+      for (let s = 0; s < NS; s++) {
+        if (!vis[s]) continue;
+        const r = [s, vis[s]];
+        for (let a = 0; a < NA; a++) r.push(rl_r4(Q[s * NA + a]));
+        rows.push(r);
+      }
+      return { steps, rows };
+    },
+    load(j) {
+      if (!j || !j.rows) return;
+      Q.fill(0); vis.fill(0);
+      steps = j.steps || 0;
+      for (const r of j.rows) { vis[r[0]] = r[1]; for (let a = 0; a < NA; a++) Q[r[0] * NA + a] = r[2 + a]; }
+      pend = null;
+    },
+    params() { return NS * NA; }
+  };
+}
+
+// ---------------- cross-entropy method on a linear policy ----------------
+function rl_gauss() { let u = 0, v = 0; while (u === 0) u = Math.random(); v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+const RL_CEMP = { mix: 0.6, floor: 0.2, meanCand: 0 };
+function rl_makeCEM() {
+  const CP = RL_CEMP;
+  const IN = RL_OBS_N + 1, OUT = 7, P = IN * OUT;     // 3 steer scores + 4 throttle scores
+  const POP = 16, ELITE = 4;
+  let mu = new Float64Array(P), sig = new Float64Array(P).fill(0.9);
+  let pop = [], idx = 0, fits = [], gen = 0, cand = null, bestFit = -Infinity;
+  function sample() { const w = new Float64Array(P); for (let i = 0; i < P; i++) w[i] = mu[i] + sig[i] * rl_gauss(); return w; }
+  function startGen() { pop = []; fits = []; for (let i = 0; i < POP; i++) pop.push(sample()); if (CP.meanCand) pop[0] = Float64Array.from(mu); idx = 0; cand = pop[0]; }
+  function policy(w, obs) {
+    let bs = -Infinity, sa = 1, bt = -Infinity, ta = 0;
+    for (let o = 0; o < OUT; o++) {
+      let v = w[o * IN + RL_OBS_N];
+      for (let i = 0; i < RL_OBS_N; i++) v += w[o * IN + i] * obs[i];
+      if (o < 3) { if (v > bs) { bs = v; sa = o; } } else if (v > bt) { bt = v; ta = o - 3; }
+    }
+    return sa * 4 + ta;
+  }
+  startGen();
+  return {
+    act(obs, info, explore) { return policy(explore ? cand : mu, obs); },
+    learn() {},
+    episodeSeed() { return gen * 7919 + 13; },       // all candidates of a generation start from the same situation
+    endEpisode(ret) {
+      fits.push(ret); idx++;
+      if (idx < POP) { cand = pop[idx]; return; }
+      const order = fits.map((f, i) => i).sort((a, b) => fits[b] - fits[a]);
+      if (fits[order[0]] > bestFit) bestFit = fits[order[0]];
+      const nm = new Float64Array(P), ns = new Float64Array(P);
+      for (let j = 0; j < ELITE; j++) for (let i = 0; i < P; i++) nm[i] += pop[order[j]][i] / ELITE;
+      for (let j = 0; j < ELITE; j++) for (let i = 0; i < P; i++) { const d = pop[order[j]][i] - nm[i]; ns[i] += d * d / ELITE; }
+      for (let i = 0; i < P; i++) { mu[i] = CP.mix * mu[i] + (1 - CP.mix) * nm[i]; sig[i] = Math.max(CP.floor, 0.5 * sig[i] + 0.5 * Math.sqrt(ns[i]) + 0.03); }
+      gen++; startGen();
+    },
+    save() { return { gen, bestFit: rl_r4(bestFit > -1e9 ? bestFit : 0), mu: Array.from(mu, rl_r4), sig: Array.from(sig, rl_r4) }; },
+    load(j) {
+      if (!j || !j.mu || j.mu.length !== P) return;
+      for (let i = 0; i < P; i++) { mu[i] = j.mu[i]; sig[i] = j.sig[i]; }
+      gen = j.gen || 0; bestFit = j.bestFit || -Infinity; startGen();
+    },
+    params() { return P; }
+  };
+}
+
+// ---------------- register the five core algorithms (order matters) ----------------
+rlRegisterAlgo({
+  id: 'classic', name: 'Classic', short: 'CLASS', family: 'baseline', color: '#9aa7b4',
+  desc: 'The hand-written rival driver: follows the road with fixed rules, nothing is learned.',
+  how: 'Classic steers towards a point a little ahead on the road, slows for corners it can see coming, dodges obstacles and uses nitro on straights. All of that is written by hand, so it never gets better or worse with practice.',
+  create() {
+    return { act(obs, info) { return rl_classicInput(info.car, info); }, learn() {}, save() { return {}; }, load() {}, params() { return 0; } };
+  }
+});
+rlRegisterAlgo({
+  id: 'bandit', name: 'Bandit', short: 'BANDIT', family: 'bandit', color: '#ffb02e',
+  desc: 'Picks one of five driving styles for each stretch of the track and learns which style pays off where.',
+  how: 'The track is cut into 16 sectors, and every sector is its own slot machine with five arms (Careful, Steady, Flat-out, Racing line, Late braker) that all use the same pure-pursuit driver with different settings. While training it tries the arm with the best average reward plus a bonus for arms it has tried least (UCB1); in a race it just plays the best arm of each sector. An arm is scored by the reward it earned per decision while it drove that sector.',
+  create: rl_makeBandit
+});
+rlRegisterAlgo({
+  id: 'qlearn', name: 'Q-learning', short: 'Q-LRN', family: 'tabular', color: '#4dd2ff',
+  desc: 'Fills in a lookup table of "how good is each move in each situation" from trial and error.',
+  how: 'The situation (lane position, heading, speed, upcoming bend, grip) is squeezed into one of 1000 boxes, and each box keeps a score for the 12 possible moves. After every move the score is nudged towards the reward plus the best score of the next box (off-policy), while the car mostly picks the best move but sometimes tries a random one.',
+  create() { return rl_makeTabular(false); }
+});
+rlRegisterAlgo({
+  id: 'sarsa', name: 'SARSA', short: 'SARSA', family: 'tabular', color: '#7dff6a',
+  desc: 'Like Q-learning, but it learns the value of the moves it actually makes, mistakes included.',
+  how: 'It uses the same 1000-box table as Q-learning, but each score is nudged towards the reward plus the score of the move it really took next, including its random exploratory moves. That makes it a bit more careful near danger, because it learns how risky its own wobbly driving is.',
+  create() { return rl_makeTabular(true); }
+});
+rlRegisterAlgo({
+  id: 'cem', name: 'Cross-entropy', short: 'CEM', family: 'evolution', color: '#ff6ad5',
+  desc: 'Evolves a tiny steering formula by keeping the best-scoring variants of it.',
+  how: 'The driver is a small linear formula that turns the 14 sensor readings into scores for steering and throttle. Each generation tries 16 random variants of the formula (one per training run, all from the same start), keeps the best 4 and moves the average and the spread of the next batch towards them. Races use the average formula.',
+  create: rl_makeCEM
+});
+
+// ---------------- persistence helpers ----------------
+const RL_KEY_LAB = 'quantumRushLab', RL_KEY_STATS = 'quantumRushRLStats', RL_KEY_BRAIN = 'quantumRushRL:';
+const RL_DEFAULT_SLOTS = ['classic', 'bandit', 'qlearn', 'ppo', 'dqn'];
+const rl_labs = [];
+function rl_lsGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+function rl_lsSet(key, val, keepPrefix) {
+  try { localStorage.setItem(key, val); return true; } catch (e) { /* quota or disabled */ }
+  try {
+    // drop the oldest data: brains of other scenes first
+    const victims = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf(RL_KEY_BRAIN) === 0 && k !== key && !(keepPrefix && k.indexOf(keepPrefix) === 0)) victims.push(k);
+    }
+    for (const k of victims) {
+      localStorage.removeItem(k);
+      try { localStorage.setItem(key, val); return true; } catch (e) { /* keep dropping */ }
+    }
+  } catch (e) { /* ignore */ }
+  return false;
+}
+function rl_lsDel(key) { try { localStorage.removeItem(key); } catch (e) { /* ignore */ } }
+
+function rl_newRec() {
+  return { episodes: 0, steps: 0, computeMs: 0, curve: [], every: 1000, next: 0, recent: [], fails: [], bestPace: 0, bench: null,
+    race: { races: 0, wins: 0, placeSum: 0, bestLap: null } };
+}
+function rl_loadStats() {
+  const out = {};
+  const raw = rl_lsGet(RL_KEY_STATS);
+  if (!raw) return out;
+  try {
+    const j = JSON.parse(raw);
+    for (const th in (j.themes || {})) {
+      out[th] = {};
+      for (const id in j.themes[th]) {
+        const s = j.themes[th][id], r = rl_newRec();
+        r.episodes = s.episodes | 0; r.steps = s.steps | 0; r.computeMs = s.computeMs || 0;
+        r.curve = (s.curve || []).map((p) => ({ steps: p[0], ms: p[1], pace: p[2] }));
+        r.every = s.every || 1000; r.next = s.next || 0;
+        r.recent = s.recent || []; r.fails = s.fails || []; r.bestPace = s.bestPace || 0;
+        r.bench = s.bench || null;
+        if (s.race) r.race = { races: s.race.races | 0, wins: s.race.wins | 0, placeSum: s.race.placeSum || 0, bestLap: s.race.bestLap == null ? null : s.race.bestLap };
+        out[th][id] = r;
+      }
+    }
+  } catch (e) { return {}; }
+  return out;
+}
+function rl_saveStats(lab) {
+  const themes = {};
+  for (const th in lab.stats) {
+    themes[th] = {};
+    for (const id in lab.stats[th]) {
+      const r = lab.stats[th][id];
+      themes[th][id] = { episodes: r.episodes, steps: r.steps, computeMs: Math.round(r.computeMs), every: r.every, next: r.next,
+        curve: r.curve.map((p) => [p.steps, Math.round(p.ms), Math.round(p.pace * 100) / 100]),
+        recent: r.recent.map((v) => Math.round(v * 100) / 100), fails: r.fails, bestPace: Math.round(r.bestPace * 100) / 100, bench: r.bench, race: r.race };
+    }
+  }
+  let ok = rl_lsSet(RL_KEY_STATS, JSON.stringify({ v: 1, themes }), null);
+  if (!ok) { // quota: drop the curves of the other scenes, then of everything but the newest points
+    for (const th in themes) if (th !== lab.theme) for (const id in themes[th]) themes[th][id].curve = themes[th][id].curve.filter((p, i) => i % 3 === 0);
+    ok = rl_lsSet(RL_KEY_STATS, JSON.stringify({ v: 1, themes }), null);
+  }
+  return ok;
+}
+function rl_rec(lab, id, theme) {
+  const th = theme || lab.theme || 'alien';
+  const T = lab.stats[th] || (lab.stats[th] = {});
+  return T[id] || (T[id] = rl_newRec());
+}
+
+function rl_agent(lab, id) {
+  let a = lab.agents[id];
+  if (a) return a;
+  const def = RL_ALGOS[id];
+  if (!def) return null;
+  a = lab.agents[id] = def.create();
+  const raw = rl_lsGet(RL_KEY_BRAIN + (lab.theme || 'alien') + ':' + id);
+  if (raw && a.load) { try { a.load(JSON.parse(raw)); } catch (e) { /* corrupt brain: start fresh */ } }
+  return a;
+}
+function rl_saveBrain(lab, id) {
+  const a = lab.agents[id];
+  if (!a || !a.save || id === 'classic') return;
+  try {
+    const s = JSON.stringify(a.save());
+    rl_lsSet(RL_KEY_BRAIN + (lab.theme || 'alien') + ':' + id, s, RL_KEY_BRAIN + (lab.theme || 'alien') + ':');
+  } catch (e) { /* ignore */ }
+}
+function rl_saveAll(lab) {
+  for (const id in lab.agents) if (lab.dirty[id]) { rl_saveBrain(lab, id); lab.dirty[id] = false; }
+  rl_saveStats(lab);
+}
+
+// ---------------- training environment ----------------
+function rl_newEnv(lab, id) {
+  const car = createCar(new THREE.Group(), { color: 0x888888, name: 'RL', isPlayer: false });
+  car.aiSkill = 0.97; car.aiLane = 0;
+  return { id, car, rng: rl_rng((Math.random() * 4e9) | 0), obs: null, info: {}, step: 0, simTime: 0, lastT: 0, prog: 0,
+    offT: 0, stuckT: 0, wrongT: 0, ret: 0, startT: 0, active: false };
+}
+function rl_envReset(env, agent) {
+  const seed = agent && agent.episodeSeed ? agent.episodeSeed() : null;
+  const rnd = seed !== null ? rl_rng(seed) : Math.random;
+  const L = TRACK.length, hw = TRACK.halfWidth, car = env.car;
+  const t = rnd();
+  const s = trackSample(t);
+  const lat = (rnd() * 2 - 1) * (hw - 3);
+  const ang = Math.atan2(s.dx, s.dz) + (rnd() * 2 - 1) * 0.25;
+  placeCar(car, s.x - s.dz * lat, s.z + s.dx * lat, ang);
+  const v = rnd() * 35;
+  car.speed = v; car.vx = Math.sin(ang) * v; car.vz = Math.cos(ang) * v;
+  car.nitro = Math.floor(rnd() * 4);
+  car.aiLane = 0; car.stun = 0; car._wallT = 0;
+  env.info = { obstacles: [], cars: [car], player: car, simTime: 0 };
+  env.obs = rl_obs(car, env.info);
+  env.lastT = env.info.t; env.prog = 0; env.step = 0; env.simTime = 0;
+  env.offT = 0; env.stuckT = 0; env.wrongT = 0; env.ret = 0; env.active = true;
+}
+// one decision; returns { r, done, fail, timeout, obs2, info2 }
+function rl_envStep(env, action) {
+  const car = env.car, L = TRACK.length, hw = TRACK.halfWidth;
+  const input = typeof action === 'number' ? RL_ACTIONS[action] : action;
+  let wall = false;
+  for (let k = 0; k < 2; k++) {
+    updateCar(car, input, RL_PHYS, null);
+    if (car._wallT > 0.19) wall = true;
+  }
+  env.simTime += RL_DT; env.step++;
+  const info2 = { obstacles: env.info.obstacles, cars: env.info.cars, player: car, simTime: env.simTime };
+  const obs2 = rl_obs(car, info2);
+  const dp = rl_wrapT(info2.t - env.lastT) * L;
+  env.lastT = info2.t; env.prog += dp;
+  let r = 0.1 * dp;
+  const off = info2.dist > hw;
+  if (off) r -= 0.05;
+  if (wall) r -= 0.3;
+  if (info2.dist > hw + 2) env.offT += RL_DT; else env.offT = 0;
+  if (env.step * RL_DT > 2 && car.speed < 2) env.stuckT += RL_DT; else env.stuckT = 0;
+  if (Math.abs(obs2[1]) * 1.5708 > 1.745) env.wrongT += RL_DT; else env.wrongT = 0;
+  const fail = env.offT > 1.0 || env.stuckT > 3.0 || env.wrongT > 1.5;
+  if (fail) r -= 5;
+  const timeout = !fail && env.step >= RL_EP_STEPS;
+  env.ret += r;
+  env.obs = obs2; env.info = info2;
+  return { r, done: fail || timeout, fail, timeout, obs2, info2 };
+}
+
+function rl_recordEpisode(lab, id, env, fail, nSteps) {
+  const rec = rl_rec(lab, id);
+  const pace = env.prog / Math.max(0.5, env.step * RL_DT);
+  rec.episodes++; rec.steps += nSteps;
+  rec.recent.push(pace); if (rec.recent.length > 20) rec.recent.shift();
+  rec.fails.push(fail ? 1 : 0); if (rec.fails.length > 50) rec.fails.shift();
+  const avg = rec.recent.reduce((a, b) => a + b, 0) / rec.recent.length;
+  if (rec.recent.length >= 5 && avg > rec.bestPace) rec.bestPace = avg;
+  if (rec.curve.length === 0 || rec.steps >= rec.next) {
+    rec.curve.push({ steps: rec.steps, ms: rec.computeMs, pace: avg });
+    rec.next = rec.steps + rec.every;
+    if (rec.curve.length > 300) { rec.curve = rec.curve.filter((p, i) => i % 2 === 0 || i === rec.curve.length - 1); rec.every *= 2; }
+  }
+}
+
+// run one algorithm's env until `until` (ms timestamp)
+function rl_runSlice(lab, id, until) {
+  const agent = rl_agent(lab, id);
+  if (!agent) return;
+  let env = lab.envs[id] || (lab.envs[id] = rl_newEnv(lab, id));
+  const rec = rl_rec(lab, id);
+  const t0 = rl_now();
+  let nStepsEp = env.epSteps || 0;
+  do {
+    if (!env.active) { rl_envReset(env, agent); nStepsEp = 0; }
+    const obs = env.obs, info = env.info;
+    info.t = info.t;
+    const a = agent.act(obs, info, true);
+    const res = rl_envStep(env, a);
+    nStepsEp++;
+    if (agent.learn) agent.learn({ obs, a, r: res.r, obs2: res.obs2, done: res.done, fail: res.fail, timeout: res.timeout, info });
+    if (res.done) {
+      env.active = false;
+      if (agent.endEpisode) agent.endEpisode(env.ret);
+      rl_recordEpisode(lab, id, env, res.fail, nStepsEp);
+      nStepsEp = 0;
+    }
+  } while (rl_now() < until);
+  env.epSteps = nStepsEp;
+  const dt = rl_now() - t0;
+  rec.computeMs += dt;
+  lab.dirty[id] = true;
+  return dt;
+}
+
+// ---------------- benchmark (one greedy lap from the start grid, with the race rules) ----------------
+const RL_OFF_GRACE = 3.0, RL_OFF_MARGIN = 2, RL_PENALTY = 1.5, RL_BENCH_CAP = 240;
+function rl_benchBegin(lab, id) {
+  const L = TRACK.length;
+  const car = lab.benchCar || (lab.benchCar = createCar(new THREE.Group(), { color: 0x888888, name: 'RLB', isPlayer: false }));
+  car.aiSkill = 0.97; car.aiLane = 0;
+  const s = trackSample(-8 / L), lat = -4.5;
+  placeCar(car, s.x - s.dz * lat, s.z + s.dx * lat, Math.atan2(s.dx, s.dz));
+  car.stun = 0; car._wallT = 0;
+  const q = trackQuery(car.x, car.z);
+  const obstacles = (lab.benchObstacles && lab.world && lab.world.obstacles) || [];
+  const info = { obstacles, cars: [car], player: car, simTime: 0 };
+  car._rl = null;
+  return { raceLike: obstacles.length > 0, id, agent: rl_agent(lab, id), car, info, simT: 0, step: 0, prog: -8 / L, lastT: q.t, lastGoodT: q.t, offT: 0, stuckT: 0,
+    penalty: 0, resets: 0, walls: 0, wallPrev: false, input: null };
+}
+function rl_benchRespawn(b) {
+  const car = b.car, L = TRACK.length;
+  const keep = car.nitro;
+  const s = trackSample(b.lastGoodT - 6 / L);
+  placeCar(car, s.x, s.z, Math.atan2(s.dx, s.dz));
+  car.nitro = keep;
+  const nt = trackQuery(car.x, car.z).t;
+  b.prog += rl_wrapT(nt - b.lastT); b.lastT = nt;
+  b.offT = 0; b.stuckT = 0; b.penalty = RL_PENALTY; b.resets++;
+}
+// advance the benchmark by n physics steps; returns true when finished
+function rl_benchSteps(lab, b, n) {
+  const L = TRACK.length, hw = TRACK.halfWidth, car = b.car;
+  for (let i = 0; i < n; i++) {
+    if (b.penalty > 0) { b.penalty -= RL_PHYS; b.simT += RL_PHYS; continue; }
+    b.info.simTime = b.simT;
+    if (b.raceLike) { car.rlAlgo = b.id; b.input = rlDrive(lab, car, RL_PHYS, { cars: b.info.cars, player: car, obstacles: b.info.obstacles }); }
+    else if (b.id === 'classic') { rl_obs(car, b.info); b.input = rl_classicInput(car, b.info); }
+    else if (b.step % 2 === 0 || !b.input) {
+      const obs = rl_obs(car, b.info);
+      const a = b.agent.act(obs, b.info, false);
+      b.input = typeof a === 'number' ? RL_ACTIONS[a] : a;
+    }
+    b.step++;
+    updateCar(car, b.input, RL_PHYS, b.info.obstacles.length ? b.info.obstacles : null);
+    b.simT += RL_PHYS;
+    const q = trackQuery(car.x, car.z);
+    if (q.dist <= hw && !car.airborne) b.lastGoodT = q.t;
+    b.offT = q.dist > hw + RL_OFF_MARGIN ? b.offT + RL_PHYS : 0;
+    b.stuckT = car.speed < 2 ? b.stuckT + RL_PHYS : 0;
+    const wallNow = car._wallT > 0.19;
+    if (wallNow && !b.wallPrev) b.walls++;
+    b.wallPrev = car._wallT > 0;
+    b.prog += rl_wrapT(q.t - b.lastT); b.lastT = q.t;
+    if (b.prog >= 1) return { lapTime: b.simT, done: true };
+    if (b.simT >= RL_BENCH_CAP) return { lapTime: null, done: false, over: true };
+    if ((b.offT >= RL_OFF_GRACE && !car.airborne) || b.stuckT >= 5) { rl_benchRespawn(b); }
+  }
+  return null;
+}
+
+// ---------------- lab ----------------
+function createRL() {
+  const lab = { theme: null, world: null, slots: null, agents: {}, stats: rl_loadStats(), envs: {}, train: null, bench: null,
+    dirty: {}, errors: {}, lastSave: rl_now(), benchCar: null };
+  rl_labs.push(lab);
+  if (typeof window !== 'undefined' && !rl_labs.hooked) {
+    rl_labs.hooked = true;
+    const flush = () => { for (const l of rl_labs) { try { rl_saveAll(l); } catch (e) { /* ignore */ } } };
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+  }
+  let slots = null;
+  try { const j = JSON.parse(rl_lsGet(RL_KEY_LAB) || 'null'); if (j && Array.isArray(j.slots)) slots = j.slots.slice(0, 5); } catch (e) { /* ignore */ }
+  lab.slots = slots && slots.length === 5 ? slots : RL_DEFAULT_SLOTS.slice();
+  return lab;
+}
+
+function rlSetWorld(lab, world) {
+  const th = (world && world.theme) || (typeof TRACK !== 'undefined' && TRACK.theme) || 'alien';
+  if (lab.theme === th) { lab.world = world; return; }
+  if (lab.theme) { rlTrainStop(lab); lab.bench = null; rl_saveAll(lab); }
+  lab.world = world; lab.theme = th; lab.agents = {}; lab.envs = {}; lab.dirty = {}; lab.errors = {};
+  for (const id in RL_ALGOS) rl_agent(lab, id);
+}
+
+function rlGetSlots(lab) { return lab.slots.map((id) => (RL_ALGOS[id] ? id : 'classic')); }
+function rlSetSlots(lab, ids) {
+  lab.slots = ids.slice(0, 5);
+  try {
+    let j = {};
+    try { j = JSON.parse(rl_lsGet(RL_KEY_LAB) || '{}') || {}; } catch (e) { j = {}; }
+    j.slots = lab.slots;
+    rl_lsSet(RL_KEY_LAB, JSON.stringify(j), null);
+  } catch (e) { /* ignore */ }
+}
+
+function rlTrainStart(lab, ids, secondsEach) {
+  if (!lab.theme) return;
+  lab.bench = null;
+  const list = [];
+  for (const id of ids) if (RL_ALGOS[id] && list.indexOf(id) < 0) list.push(id);
+  if (!list.length) { lab.train = null; return; }
+  for (const id of list) { rl_agent(lab, id); lab.errors[id] = null; }
+  const sess = {};
+  for (const id of list) sess[id] = 0;
+  lab.train = { ids: list, ms: (secondsEach === Infinity || secondsEach == null) ? Infinity : secondsEach * 1000, sess, current: list[0] };
+  lab.lastSave = rl_now();
+}
+function rlTrainStop(lab) {
+  if (lab.train) { lab.train = null; try { rl_saveAll(lab); } catch (e) { /* ignore */ } }
+  for (const id in lab.envs) lab.envs[id].active = false;
+}
+
+function rlBenchStart(lab, ids) {
+  if (!lab.theme) return;
+  if (lab.train) rlTrainStop(lab);
+  const list = [];
+  for (const id of ids) if (RL_ALGOS[id] && list.indexOf(id) < 0) list.push(id);
+  for (const id of list) rl_rec(lab, id).bench = null;
+  lab.bench = { queue: list.slice(), total: list.length, cur: null, curId: null };
+}
+
+function rlIsBusy(lab) { return !!(lab.train || lab.bench); }
+
+function rlResetBrain(lab, id) {
+  const def = RL_ALGOS[id];
+  if (!def) return;
+  if (lab.train && lab.train.ids.indexOf(id) >= 0) lab.train.ids = lab.train.ids.filter((x) => x !== id);
+  if (lab.train && !lab.train.ids.length) lab.train = null;
+  lab.agents[id] = def.create();
+  if (lab.envs[id]) lab.envs[id].active = false;
+  rl_lsDel(RL_KEY_BRAIN + lab.theme + ':' + id);
+  const old = rl_rec(lab, id), fresh = rl_newRec();
+  fresh.race = old.race;
+  lab.stats[lab.theme][id] = fresh;
+  lab.dirty[id] = false;
+  rl_saveStats(lab);
+}
+
+function rlNeedsWarmup(lab, ids) {
+  const out = [];
+  for (const id of ids) {
+    const def = RL_ALGOS[id];
+    if (!def || def.family === 'baseline') continue;
+    if (rl_rec(lab, id).steps < RL_WARM_STEPS && out.indexOf(id) < 0) out.push(id);
+  }
+  return out;
+}
+
+function rlTrainTick(lab, budgetMs) {
+  const t0 = rl_now(), end = t0 + budgetMs;
+  if (lab.bench) {
+    const B = lab.bench;
+    while (rl_now() < end) {
+      if (!B.cur) {
+        if (!B.queue.length) { lab.bench = null; try { rl_saveStats(lab); } catch (e) { /* ignore */ } return { active: false, progress: 1, current: null }; }
+        B.curId = B.queue.shift();
+        B.cur = rl_benchBegin(lab, B.curId);
+        if (!B.cur.agent) { B.cur = null; continue; }
+      }
+      let res = null;
+      try { res = rl_benchSteps(lab, B.cur, 30); } catch (e) { lab.errors[B.curId] = String(e && e.message || e); res = { lapTime: null, done: false, over: true }; }
+      if (res) {
+        rl_rec(lab, B.curId).bench = { lapTime: res.done ? Math.round(res.lapTime * 100) / 100 : null, resets: B.cur.resets, walls: B.cur.walls, done: !!res.done };
+        B.cur = null;
+      }
+    }
+    const frac = B.cur ? Math.min(1, Math.max(0, B.cur.prog)) : 0;
+    return { active: true, progress: Math.min(1, (B.total - B.queue.length - (B.cur ? 1 : 0) + frac) / B.total), current: B.curId };
+  }
+  const T = lab.train;
+  if (!T) return { active: false, progress: 0, current: null };
+  while (rl_now() < end) {
+    // equal compute time: always feed the algorithm with the least time so far (that still has budget)
+    let pick = null;
+    for (const id of T.ids) {
+      if (lab.errors[id]) continue;
+      if (T.sess[id] >= T.ms) continue;
+      if (pick === null || T.sess[id] < T.sess[pick]) pick = id;
+    }
+    if (pick === null) { rlTrainStop(lab); return { active: false, progress: 1, current: null }; }
+    T.current = pick;
+    const sliceEnd = Math.min(end, rl_now() + 6);
+    try {
+      const dt = rl_runSlice(lab, pick, sliceEnd);
+      T.sess[pick] += dt;
+    } catch (e) {
+      lab.errors[pick] = String(e && e.stack || e);
+      if (typeof console !== 'undefined') console.warn('rl: algorithm ' + pick + ' failed: ' + lab.errors[pick]);
+    }
+  }
+  if (rl_now() - lab.lastSave > 10000) { lab.lastSave = rl_now(); try { rl_saveAll(lab); } catch (e) { /* ignore */ } }
+  let prog = 0;
+  if (T.ms !== Infinity) {
+    prog = 1;
+    for (const id of T.ids) prog = Math.min(prog, lab.errors[id] ? 1 : Math.min(1, T.sess[id] / T.ms));
+  }
+  return { active: true, progress: prog, current: T.current };
+}
+
+
+// Obstacle reflex for the learned drivers (they have no obstacle sensor): swerve away from a blocker right ahead.
+// Only used in races (rlDrive); training and the benchmark are pure. OFF by default (it did not help in tests); set lab.reflex = true to enable.
+function rl_reflex(car, info, input) {
+  const obsts = info.obstacles;
+  if (!obsts || !obsts.length || car.airborne) return input;
+  const fx = Math.sin(car.angle), fz = Math.cos(car.angle), sp = Math.max(car.speed, 0);
+  const reach = 12 + sp * 0.7;
+  let best = reach, side = 0, hit = false;
+  for (let i = 0; i < obsts.length; i++) {
+    const o = obsts[i];
+    const ox = o.x - car.x, oz = o.z - car.z;
+    const ahead = ox * fx + oz * fz;
+    if (ahead < 0 || ahead >= best) continue;
+    const sd = -ox * fz + oz * fx;                   // + = obstacle is to the right of the car
+    if (Math.abs(sd) < o.radius + 2.4) { best = ahead; side = sd; hit = true; }
+  }
+  if (!hit) return input;
+  const hw = TRACK.halfWidth;
+  let goLeft = side > 0 || (Math.abs(side) < 0.4 && info.lateral > 0);   // away from the obstacle
+  if (goLeft && info.lateral < -(hw - 3) && side <= 0) goLeft = false;
+  return { up: input.up, down: input.down, left: goLeft, right: !goLeft, nitro: input.nitro };
+}
+
+// race driving: per-car decision clock, greedy / mean policy, input held between decisions
+function rlDrive(lab, car, dt, ctx) {
+  const id = car.rlAlgo && RL_ALGOS[car.rlAlgo] ? car.rlAlgo : 'classic';
+  ctx = ctx || {};
+  if (id === 'classic') return updateAIInput(car, ctx.cars || [car], ctx.obstacles || [], ctx.player || car);
+  const agent = rl_agent(lab, id);
+  if (!agent) return updateAIInput(car, ctx.cars || [car], ctx.obstacles || [], ctx.player || car);
+  let st = car._rl;
+  if (!st || st.id !== id) st = car._rl = { id, clock: Math.random() * RL_DT, input: null };
+  st.clock += Math.min(dt, 0.1);
+  if (st.clock >= RL_DT || !st.input) {
+    st.clock = st.input ? st.clock - RL_DT : 0;
+    if (st.clock > RL_DT) st.clock = 0;
+    const info = { obstacles: ctx.obstacles || [], cars: ctx.cars || [car], player: ctx.player || car };
+    const obs = rl_obs(car, info);
+    let a;
+    try { a = agent.act(obs, info, false); } catch (e) { a = 4; }
+    st.input = typeof a === 'number' ? RL_ACTIONS[a] || RL_ACTIONS[4] : a;
+    if (lab.reflex === true && id !== 'bandit') st.input = rl_reflex(car, info, st.input);
+  }
+  // stall guard: a car that has sat still for over 1.2 s gets the throttle (steering stays the policy's)
+  st.stillT = Math.abs(car.speed) < 1.5 ? (st.stillT || 0) + dt : 0;
+  if (st.stillT > 1.2 && !car.stun) return { up: true, down: false, left: st.input.left, right: st.input.right, nitro: false };
+  return st.input;
+}
+
+function rlRecordRace(lab, rows) {
+  if (!lab.theme) return;
+  for (const row of rows) {
+    if (!row || !RL_ALGOS[row.algo]) continue;
+    const r = rl_rec(lab, row.algo).race;
+    r.races++;
+    if (row.place === 1) r.wins++;
+    r.placeSum += row.place || 0;
+    if (row.bestLap != null && row.bestLap > 0 && (r.bestLap == null || row.bestLap < r.bestLap)) r.bestLap = row.bestLap;
+  }
+  try { rl_saveStats(lab); } catch (e) { /* ignore */ }
+}
+
+function rlGetStats(lab) {
+  const algos = {};
+  for (const id in RL_ALGOS) {
+    const rec = rl_rec(lab, id), a = lab.agents[id];
+    const recent = rec.recent.length ? rec.recent.reduce((x, y) => x + y, 0) / rec.recent.length : 0;
+    const fr = rec.fails.length ? rec.fails.reduce((x, y) => x + y, 0) / rec.fails.length : 0;
+    algos[id] = {
+      def: RL_ALGOS[id], episodes: rec.episodes, steps: rec.steps, computeMs: rec.computeMs, curve: rec.curve,
+      recentPace: recent, bestPace: rec.bestPace, failRate: fr, bench: rec.bench,
+      race: { races: rec.race.races, wins: rec.race.wins, avgPlace: rec.race.races ? rec.race.placeSum / rec.race.races : 0, bestLap: rec.race.bestLap },
+      params: a && a.params ? a.params() : 0, error: lab.errors[id] || null
+    };
+  }
+  return { theme: lab.theme, algos };
+}
+
+// ======================= parts/rl_nets.js =======================
+// ===================== RL NETS (v5): tiny MLP + REINFORCE / PPO / Double-DQN =====================
+// Dependency-free. Private names: rln_ / RLN_. Registers 'reinforce', 'ppo', 'dqn' via rlRegisterAlgo.
+
+const RLN_VSCALE = 10;        // critic predicts (return / 10) so its numbers stay near 1
+const RLN_TERM_R = -2.5;      // a step reward below this means a failure termination (-5 penalty); other dones are time limits
+
+function rln_now() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
+function rln_dims() {
+  return {
+    n: (typeof RL_OBS_N !== 'undefined' && RL_OBS_N) ? RL_OBS_N : 14,
+    k: (typeof RL_ACTIONS !== 'undefined' && RL_ACTIONS && RL_ACTIONS.length) ? RL_ACTIONS.length : 12,
+  };
+}
+function rln_randn() {
+  let u = 0, v = 0;
+  while (u === 0) u = Math.random();
+  v = Math.random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.283185307 * v);
+}
+function rln_r4(x) { return Math.round(x * 10000) / 10000; }
+
+// ---------- MLP: sizes e.g. [14,64,64,12]; hidden tanh|relu, linear output ----------
+function rln_MLP(sizes, act, outGain) {
+  const L = sizes.length - 1;
+  const net = { sizes: sizes.slice(), act: act || 'tanh', L, W: [], b: [], gW: [], gb: [], mW: [], vW: [], mb: [], vb: [], t: 0 };
+  for (let l = 0; l < L; l++) {
+    const ni = sizes[l], no = sizes[l + 1];
+    const W = new Float32Array(ni * no), b = new Float32Array(no);
+    const gain = (l === L - 1) ? (outGain == null ? 1 : outGain) : (net.act === 'relu' ? Math.SQRT2 : 1);
+    const sd = gain / Math.sqrt(ni);
+    for (let i = 0; i < W.length; i++) W[i] = rln_randn() * sd;
+    net.W.push(W); net.b.push(b);
+    net.gW.push(new Float32Array(W.length)); net.gb.push(new Float32Array(no));
+    net.mW.push(new Float32Array(W.length)); net.vW.push(new Float32Array(W.length));
+    net.mb.push(new Float32Array(no)); net.vb.push(new Float32Array(no));
+  }
+  // forward cache (one reusable cache per net; forward+backward are done sample by sample)
+  net.a = sizes.map(n => new Float32Array(n));
+  net.d = sizes.map(n => new Float32Array(n));
+  return net;
+}
+function rln_forward(net, x) {
+  const a = net.a, L = net.L, relu = net.act === 'relu';
+  a[0].set(x);
+  for (let l = 0; l < L; l++) {
+    const ni = net.sizes[l], no = net.sizes[l + 1], W = net.W[l], b = net.b[l], ain = a[l], aout = a[l + 1];
+    for (let o = 0; o < no; o++) {
+      let s = b[o]; const base = o * ni;
+      for (let i = 0; i < ni; i++) s += W[base + i] * ain[i];
+      if (l < L - 1) s = relu ? (s > 0 ? s : 0) : Math.tanh(s);
+      aout[o] = s;
+    }
+  }
+  return a[L];
+}
+// accumulates gradients (sum over samples) given dL/d(output); uses the activations of the last forward
+function rln_backward(net, dout) {
+  const L = net.L, a = net.a, d = net.d, relu = net.act === 'relu';
+  d[L].set(dout);
+  for (let l = L - 1; l >= 0; l--) {
+    const ni = net.sizes[l], no = net.sizes[l + 1], W = net.W[l], gW = net.gW[l], gb = net.gb[l], ain = a[l], dl = d[l + 1], dprev = d[l];
+    if (l > 0) dprev.fill(0);
+    for (let o = 0; o < no; o++) {
+      const g = dl[o]; if (g === 0) continue;
+      gb[o] += g; const base = o * ni;
+      for (let i = 0; i < ni; i++) {
+        gW[base + i] += g * ain[i];
+        if (l > 0) dprev[i] += g * W[base + i];
+      }
+    }
+    if (l > 0) {
+      for (let i = 0; i < ni; i++) dprev[i] *= relu ? (ain[i] > 0 ? 1 : 0) : (1 - ain[i] * ain[i]);
+    }
+  }
+}
+function rln_zeroGrad(net) { for (let l = 0; l < net.L; l++) { net.gW[l].fill(0); net.gb[l].fill(0); } }
+// one Adam step on the accumulated gradients (multiplied by `scale`, e.g. 1/batch), global-norm clipping
+function rln_adam(net, lr, scale, clip) {
+  let sq = 0;
+  for (let l = 0; l < net.L; l++) {
+    const gW = net.gW[l], gb = net.gb[l];
+    for (let i = 0; i < gW.length; i++) sq += gW[i] * gW[i];
+    for (let i = 0; i < gb.length; i++) sq += gb[i] * gb[i];
+  }
+  const norm = Math.sqrt(sq) * scale;
+  const k = scale * ((clip && norm > clip) ? clip / norm : 1);
+  net.t++;
+  const b1 = 0.9, b2 = 0.999, c1 = 1 - Math.pow(b1, net.t), c2 = 1 - Math.pow(b2, net.t);
+  const step = (P, G, M, V) => {
+    for (let i = 0; i < P.length; i++) {
+      const g = G[i] * k;
+      M[i] = b1 * M[i] + (1 - b1) * g; V[i] = b2 * V[i] + (1 - b2) * g * g;
+      P[i] -= lr * (M[i] / c1) / (Math.sqrt(V[i] / c2) + 1e-8);
+    }
+  };
+  for (let l = 0; l < net.L; l++) {
+    step(net.W[l], net.gW[l], net.mW[l], net.vW[l]);
+    step(net.b[l], net.gb[l], net.mb[l], net.vb[l]);
+  }
+  rln_zeroGrad(net);
+  return norm;
+}
+function rln_nParams(net) { let n = 0; for (let l = 0; l < net.L; l++) n += net.W[l].length + net.b[l].length; return n; }
+function rln_copyInto(dst, src) { for (let l = 0; l < dst.L; l++) { dst.W[l].set(src.W[l]); dst.b[l].set(src.b[l]); } }
+function rln_dump(net) {
+  const r = (A) => Array.from(A, rln_r4);
+  return { sizes: net.sizes, act: net.act, W: net.W.map(r), b: net.b.map(r) };
+}
+function rln_restore(net, j) {
+  if (!j || !j.sizes || j.sizes.join() !== net.sizes.join()) return false;
+  for (let l = 0; l < net.L; l++) {
+    if (!j.W[l] || j.W[l].length !== net.W[l].length || j.b[l].length !== net.b[l].length) return false;
+  }
+  for (let l = 0; l < net.L; l++) { net.W[l].set(j.W[l]); net.b[l].set(j.b[l]); }
+  return true;
+}
+
+// ---------- helpers ----------
+function rln_softmax(z, p, K) {
+  let m = -1e30; for (let j = 0; j < K; j++) if (z[j] > m) m = z[j];
+  let s = 0; for (let j = 0; j < K; j++) { p[j] = Math.exp(z[j] - m); s += p[j]; }
+  for (let j = 0; j < K; j++) p[j] /= s;
+}
+function rln_argmax(z, K) { let b = 0; for (let j = 1; j < K; j++) if (z[j] > z[b]) b = j; return b; }
+function rln_sample(p, K) { let u = Math.random(), s = 0; for (let j = 0; j < K; j++) { s += p[j]; if (u < s) return j; } return K - 1; }
+function rln_shuffle(n) { const a = new Int32Array(n); for (let i = 0; i < n; i++) a[i] = i; for (let i = n - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+function rln_isTerm(tr) { return !!tr.done && tr.r < RLN_TERM_R; }
+
+// Policy-gradient minibatch (shared by REINFORCE and PPO). Gradient of the loss wrt logits for one sample.
+// kind 'pg': -A*logp ; kind 'ppo': clipped surrogate. Plus entropy bonus. Returns [ratio-info] via out.
+function rln_policyGrad(logits, K, a, adv, oldLogp, clipEps, entCoef, ws, dz) {
+  const p = ws.p; rln_softmax(logits, p, K);
+  let H = 0; for (let j = 0; j < K; j++) H -= p[j] * Math.log(p[j] + 1e-12);
+  const lp = Math.log(p[a] + 1e-12);
+  let coef = -adv;                               // dL/dlogp
+  ws.ratio = 1;
+  if (clipEps > 0) {
+    const ratio = Math.exp(lp - oldLogp); ws.ratio = ratio;
+    const active = (adv >= 0) ? (ratio < 1 + clipEps) : (ratio > 1 - clipEps);
+    coef = active ? -adv * ratio : 0;
+  }
+  for (let j = 0; j < K; j++) {
+    dz[j] = coef * ((j === a ? 1 : 0) - p[j]) + entCoef * p[j] * (Math.log(p[j] + 1e-12) + H);
+  }
+  ws.ent = H; ws.lp = lp;
+}
+
+// ---------- shared agent skeleton for actor-critic style (REINFORCE / PPO) ----------
+function rln_makeAC(cfg) {
+  const { n: D, k: K } = rln_dims();
+  const H = cfg.hidden;
+  const actor = rln_MLP([D, H, H, K], 'tanh', 0.01);
+  const critic = rln_MLP([D, H, H, 1], 'tanh', 1);
+  const CAP = cfg.rollout + 8;
+  const B = {
+    obs: new Float32Array(CAP * D), a: new Int32Array(CAP), logp: new Float32Array(CAP), v: new Float32Array(CAP),
+    r: new Float32Array(CAP), term: new Uint8Array(CAP), cut: new Uint8Array(CAP), nv: new Float32Array(CAP),
+    adv: new Float32Array(CAP), ret: new Float32Array(CAP), n: 0,
+  };
+  const ws = { p: new Float32Array(K), ratio: 1, ent: 0, lp: 0 };
+  const dz = new Float32Array(K), dv = new Float32Array(1);
+  const probs = new Float32Array(K);
+  const ag = {
+    id: cfg.id, steps: 0, updates: 0, pend: null, job: null, epRet: 0, lastKL: 0, lastEnt: 0,
+    act(obs, info, explore) {
+      const z = rln_forward(actor, obs);
+      if (!explore) return rln_argmax(z, K);
+      rln_softmax(z, probs, K);
+      const a = rln_sample(probs, K);
+      const v = rln_forward(critic, obs)[0] * RLN_VSCALE;
+      this.pend = { a, logp: Math.log(probs[a] + 1e-12), v };
+      return a;
+    },
+    value(obs) { return rln_forward(critic, obs)[0] * RLN_VSCALE; },
+    learn(tr) {
+      const t0 = rln_now();
+      this.steps++;
+      let pend = this.pend; this.pend = null;
+      if (!pend) { // act() was not called with explore=true: reconstruct
+        const z = rln_forward(actor, tr.obs); rln_softmax(z, probs, K);
+        pend = { a: tr.a, logp: Math.log(probs[tr.a] + 1e-12), v: this.value(tr.obs) };
+      }
+      this.epRet += tr.r;
+      if (this.job) { this.runJob(t0); if (tr.done) this.epLenReset = true; return; }  // steps during an update are skipped
+      const i = B.n++;
+      B.obs.set(tr.obs, i * D); B.a[i] = pend.a; B.logp[i] = pend.logp; B.v[i] = pend.v; B.r[i] = tr.r;
+      const term = rln_isTerm(tr);
+      B.term[i] = term ? 1 : 0;
+      B.cut[i] = tr.done ? 1 : 0;
+      B.nv[i] = (term || !tr.done) ? 0 : this.value(tr.obs2);   // truncated episode: bootstrap
+      const full = B.n >= cfg.rollout;
+      const epEnd = !!tr.done;
+      if (!epEnd && full && cfg.episodic !== true) {           // rollout boundary inside an episode
+        B.cut[i] = 2; B.nv[i] = this.value(tr.obs2);
+      }
+      if (cfg.episodic === true) {
+        if (epEnd && B.n >= cfg.rollout) this.startUpdate();
+        else if (B.n >= CAP - 2) { B.cut[i] = 2; B.nv[i] = this.value(tr.obs2); this.startUpdate(); }
+      } else if (full) this.startUpdate();
+    },
+    endEpisode(ret) { this.epRet = 0; },
+    startUpdate() {
+      const n = B.n, gamma = cfg.gamma, lam = cfg.lambda;
+      // advantages (GAE for ppo; lambda=1 -> Monte-Carlo return minus baseline for reinforce)
+      let gae = 0;
+      for (let i = n - 1; i >= 0; i--) {
+        let nextV, nextGae;
+        if (B.cut[i]) { nextV = B.nv[i]; nextGae = 0; }
+        else { nextV = B.v[i + 1]; nextGae = gae; }
+        const delta = B.r[i] + gamma * nextV - B.v[i];
+        gae = delta + gamma * lam * nextGae;
+        B.adv[i] = gae; B.ret[i] = gae + B.v[i];
+      }
+      let m = 0, s = 0;
+      for (let i = 0; i < n; i++) m += B.adv[i]; m /= n;
+      for (let i = 0; i < n; i++) s += (B.adv[i] - m) * (B.adv[i] - m);
+      s = Math.sqrt(s / n) + 1e-6;
+      for (let i = 0; i < n; i++) B.adv[i] = (B.adv[i] - m) / s;
+      this.job = { n, epoch: 0, pos: 0, perm: rln_shuffle(n), klSum: 0, klN: 0 };
+    },
+    runJob(t0) {
+      const J = this.job, D_ = D;
+      while (this.job) {
+        const lo = J.pos, hi = Math.min(J.n, lo + cfg.mb);
+        const mbn = hi - lo;
+        let kl = 0;
+        for (let q = lo; q < hi; q++) {
+          const i = J.perm[q];
+          const x = B.obs.subarray(i * D_, i * D_ + D_);
+          const z = rln_forward(actor, x);
+          rln_policyGrad(z, K, B.a[i], B.adv[i], B.logp[i], cfg.clip, cfg.ent, ws, dz);
+          kl += B.logp[i] - ws.lp; this.lastEnt = ws.ent;
+          rln_backward(actor, dz);
+          const v = rln_forward(critic, x)[0];
+          let e = v - B.ret[i] / RLN_VSCALE; if (e > 1) e = 1; else if (e < -1) e = -1;
+          dv[0] = e; rln_backward(critic, dv);
+        }
+        rln_adam(actor, cfg.lr, 1 / mbn, cfg.gclip);
+        rln_adam(critic, cfg.vlr, 1 / mbn, cfg.gclip);
+        J.klSum += kl / mbn; J.klN++;
+        J.pos = hi;
+        let stop = false;
+        if (J.pos >= J.n) {
+          J.epoch++; J.pos = 0; J.perm = rln_shuffle(J.n);
+          this.lastKL = J.klSum / Math.max(1, J.klN);
+          if (J.epoch >= cfg.epochs || (cfg.klStop && this.lastKL > cfg.klStop)) stop = true;
+        }
+        if (stop) { this.job = null; B.n = 0; this.updates++; }
+        if (rln_now() - t0 > cfg.budgetMs) break;
+      }
+    },
+    save() { return { v: 1, algo: cfg.id, steps: this.steps, updates: this.updates, actor: rln_dump(actor), critic: rln_dump(critic) }; },
+    load(j) {
+      if (!j || j.algo !== cfg.id) return false;
+      if (!rln_restore(actor, j.actor) || !rln_restore(critic, j.critic)) return false;
+      this.steps = j.steps | 0; this.updates = j.updates | 0; B.n = 0; this.job = null; this.pend = null;
+      return true;
+    },
+    params() { return rln_nParams(actor) + rln_nParams(critic); },
+    _actor: actor, _critic: critic,
+  };
+  return ag;
+}
+
+// ---------- DQN ----------
+function rln_makeDQN(cfg) {
+  const { n: D, k: K } = rln_dims();
+  const H = cfg.hidden;
+  const q = rln_MLP([D, H, H, K], 'relu', 0.1), tq = rln_MLP([D, H, H, K], 'relu', 0.1);
+  rln_copyInto(tq, q);
+  const CAP = cfg.buffer;
+  const R = { o: new Float32Array(CAP * D), o2: new Float32Array(CAP * D), a: new Int32Array(CAP), r: new Float32Array(CAP), t: new Uint8Array(CAP), n: 0, head: 0 };
+  const dq = new Float32Array(K);
+  const bo2 = new Float32Array(D);
+  const ag = {
+    id: 'dqn', steps: 0, trains: 0, lastLoss: 0,
+    eps() { return Math.max(cfg.epsEnd, 1 - (1 - cfg.epsEnd) * this.steps / cfg.epsSteps); },
+    act(obs, info, explore) {
+      if (explore && Math.random() < this.eps()) {
+        // biased random action: mostly keep gas on (thr index 0 / 3) so exploration reaches far down the track
+        const steer = (Math.random() * 3) | 0, u = Math.random();
+        const thr = u < 0.55 ? 0 : u < 0.75 ? 3 : u < 0.9 ? 1 : 2;
+        return steer * 4 + thr;
+      }
+      return rln_argmax(rln_forward(q, obs), K);
+    },
+    learn(tr) {
+      this.steps++;
+      const i = R.head; R.head = (R.head + 1) % CAP; if (R.n < CAP) R.n++;
+      R.o.set(tr.obs, i * D); R.o2.set(tr.obs2, i * D); R.a[i] = tr.a; R.r[i] = tr.r * cfg.rscale; R.t[i] = rln_isTerm(tr) ? 1 : 0;
+      if (R.n >= cfg.warm && this.steps % cfg.every === 0) {
+        for (let g = 0; g < cfg.grads; g++) this.trainBatch();
+      }
+    },
+    trainBatch() {
+      const B = cfg.batch; let loss = 0;
+      for (let s = 0; s < B; s++) {
+        const i = (Math.random() * R.n) | 0;
+        const o2 = R.o2.subarray(i * D, i * D + D);
+        let y = R.r[i];
+        if (!R.t[i]) {
+          const a2 = rln_argmax(rln_forward(q, o2), K);          // double DQN: online net picks,
+          y += cfg.gamma * rln_forward(tq, o2)[a2];              // target net evaluates
+        }
+        const z = rln_forward(q, R.o.subarray(i * D, i * D + D));
+        dq.fill(0);
+        let e = z[R.a[i]] - y, ae = Math.abs(e);
+        loss += ae <= 1 ? 0.5 * e * e : ae - 0.5;
+        dq[R.a[i]] = ae <= 1 ? e : (e > 0 ? 1 : -1);             // Huber
+        rln_backward(q, dq);
+      }
+      rln_adam(q, cfg.lr, 1 / B, cfg.gclip);
+      this.lastLoss = loss / B;
+      this.trains++;
+      if (this.trains % cfg.sync === 0) rln_copyInto(tq, q);
+    },
+    endEpisode(ret) {},
+    save() { return { v: 1, algo: 'dqn', steps: this.steps, trains: this.trains, q: rln_dump(q) }; },
+    load(j) {
+      if (!j || j.algo !== 'dqn' || !rln_restore(q, j.q)) return false;
+      rln_copyInto(tq, q); this.steps = j.steps | 0; this.trains = j.trains | 0;
+      // a reloaded brain starts with a gentler exploration rate and an empty replay buffer
+      this.steps = Math.max(this.steps, cfg.epsSteps * 0.5);
+      R.n = 0; R.head = 0; return true;
+    },
+    params() { return rln_nParams(q); },
+    _q: q,
+  };
+  return ag;
+}
+
+// ---------- hyper-parameters ----------
+const RLN_CFG = {
+  reinforce: { id: 'reinforce', hidden: 48, rollout: 768, episodic: true, gamma: 0.99, lambda: 1.0, clip: 0, ent: 0.01, lr: 1.5e-3, vlr: 2e-3, gclip: 1.0, epochs: 1, mb: 128, klStop: 0, budgetMs: 12 },
+  ppo: { id: 'ppo', hidden: 64, rollout: 1024, episodic: false, gamma: 0.99, lambda: 0.95, clip: 0.2, ent: 0.01, lr: 5e-4, vlr: 1e-3, gclip: 0.5, epochs: 4, mb: 128, klStop: 0.03, budgetMs: 12 },
+  dqn: { hidden: 48, buffer: 30000, warm: 1000, every: 2, grads: 1, batch: 64, gamma: 0.99, lr: 5e-4, gclip: 5, sync: 400, rscale: 0.3, epsEnd: 0.05, epsSteps: 20000 },
+};
+
+rlRegisterAlgo({
+  id: 'reinforce', name: 'REINFORCE', short: 'REINF', family: 'policy gradient', color: '#ff9f43',
+  desc: 'A small neural network learns to drive by replaying whole laps and making the moves that led to good results more likely.',
+  how: 'The car drives with a neural network that outputs how likely each of the 12 moves is. After a batch of runs it looks at how much total reward followed each move, compared with what a second network expected, and nudges the probabilities up for better-than-expected moves and down for worse ones. It is simple, but noisy, so it needs a lot of driving to improve.',
+  create() { return rln_makeAC(RLN_CFG.reinforce); },
+});
+rlRegisterAlgo({
+  id: 'ppo', name: 'PPO', short: 'PPO', family: 'policy gradient', color: '#2ecc71',
+  desc: 'A neural-network driver that improves in small, safe steps, the same method behind many modern game-playing AIs.',
+  how: 'Two small neural networks work together: an actor picks the move and a critic guesses how well things are going. After every 1,024 steps PPO re-checks each move against the critic, then updates the actor a few times, but clips the change so one lucky run cannot wreck what it already knows.',
+  create() { return rln_makeAC(RLN_CFG.ppo); },
+});
+rlRegisterAlgo({
+  id: 'dqn', name: 'Double DQN', short: 'DQN', family: 'value network', color: '#3498db',
+  desc: 'A neural network that scores each of the 12 moves by how much reward it expects, trained from a memory of past driving.',
+  how: 'Every step is stored in a replay memory. Regularly, the network trains on a random handful of old memories, learning to predict reward now plus the best future reward, using a slow-moving copy of itself as a stable target. Early on it tries random moves a lot (epsilon-greedy) and gradually trusts its own scores; it is the most compute-hungry of the three.',
+  create() { return rln_makeDQN(RLN_CFG.dqn); },
+});
+
 // ======================= parts/menu.js =======================
-// menu.js - pre-race settings overlay. Public: createMenu, menuShow, menuHide, menuIsOpen.
+// menu.js - pre-race settings overlay. Public: createMenu, menuShow, menuHide, menuIsOpen, menuSetRivals (+ menu.onLab, menu.suspended).
 const MENU_KEY = 'quantumRushSettings';
-const MENU_ROWS = ['scene', 'laps', 'music', 'start'];
+const MENU_ROWS = ['scene', 'laps', 'music', 'rivals', 'start'];
 const MENU_SCENES = [
   { id: 'alien', name: 'Alien Pass', desc: 'Neon pass under a ringed planet', sw: ['#0b1030', '#38e8ff', '#ff3df0', '#8a4dff', '#ffd36b'] },
   { id: 'moscow_winter', name: 'Moscow', desc: 'Snowy streets, onion domes, red towers', sw: ['#eaf3ff', '#9cc4e8', '#c8283c', '#2f6b4f', '#e8b83c'] },
@@ -4510,6 +5701,16 @@ function menu_css() {
   #menu_sdesc{font-size:clamp(10px,2.5vw,12px);color:rgba(200,240,255,.7);margin-top:3px;text-shadow:none}
   #menu_sw{display:flex;gap:4px;justify-content:center;margin-top:6px}
   #menu_sw i{display:block;width:clamp(18px,5vw,30px);height:clamp(7px,1.4vh,10px);border-radius:3px;border:1px solid rgba(255,255,255,.35)}
+  .menu_riv{flex-direction:column;align-items:stretch;gap:8px}
+  .menu_rivtop{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  #menu_labbtn{border:1px solid #ff3df0;background:rgba(255,61,240,.18);color:#fff;border-radius:10px;padding:7px 12px;font:900 clamp(11px,2.8vw,13px) ui-monospace,Menlo,monospace;
+    letter-spacing:2px;cursor:pointer;white-space:nowrap;text-shadow:0 0 8px #ff3df0;transition:background .12s,box-shadow .12s}
+  #menu_labbtn:hover{background:rgba(255,61,240,.4);box-shadow:0 0 14px rgba(255,61,240,.7)}
+  #menu_chips{display:flex;flex-wrap:wrap;gap:5px}
+  .menu_chip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;border:1px solid var(--c,#38e8ff);background:rgba(10,15,30,.7);
+    font-size:clamp(9px,2.3vw,11px);letter-spacing:1px;color:#e8fbff;text-shadow:none;white-space:nowrap}
+  .menu_chip i{display:block;width:8px;height:8px;border-radius:50%;background:var(--c,#38e8ff);box-shadow:0 0 6px var(--c,#38e8ff)}
+  .menu_chip em{font-style:normal;color:var(--c,#38e8ff);font-weight:bold}
   #menu_best{text-align:center;font-size:clamp(12px,3vw,15px);letter-spacing:3px;color:#ffd36b;margin:2px 0 4px;text-shadow:0 0 8px rgba(255,211,107,.6)}
   #menu_help{border-top:1px solid rgba(56,232,255,.2);padding-top:clamp(8px,1.6vh,12px);text-align:center;font-size:clamp(10px,2.6vw,12px);line-height:1.8;color:rgba(200,240,255,.75);letter-spacing:1px;text-shadow:none}
   #menu_help b{color:#ff9af6}
@@ -4551,19 +5752,24 @@ function createMenu(initial) {
         <div class="menu_lbl"><b>MUSIC</b><small id="menu_mtxt"></small></div>
         <div class="menu_ctl"><button class="menu_btn" data-act="mus-" type="button" tabindex="-1">−</button><div id="menu_bar"></div><button class="menu_btn" data-act="mus+" type="button" tabindex="-1">+</button></div>
       </div>
+      <div class="menu_row menu_riv" data-row="3">
+        <div class="menu_rivtop"><div class="menu_lbl"><b>RIVALS</b><small>who you race against</small></div><button id="menu_labbtn" data-act="lab" type="button" tabindex="-1">AI LAB ›</button></div>
+        <div id="menu_chips"></div>
+      </div>
       <div id="menu_best"></div>
-      <button id="menu_start" data-row="3" type="button" tabindex="-1">START RACE</button>
+      <button id="menu_start" data-row="4" type="button" tabindex="-1">START RACE</button>
       <div id="menu_help"><b>↑↓←→</b> drive · <b>SHIFT/N</b> nitro · <b>R</b> restart · <b>ESC</b> menu · <b>M</b> mute music</div>
     </div>`;
   document.body.appendChild(root);
 
-  const m = { root, theme, highScores: {}, laps, musicStep: step, focus: 3, open: false, onChange: null, onStart: null, _timer: 0 };
+  const m = { root, theme, highScores: {}, laps, musicStep: step, focus: 4, open: false, suspended: false, rivals: [], onChange: null, onStart: null, onLab: null, _timer: 0 };
   const $ = (id) => root.querySelector(id);
   const sname = $('#menu_sname'), sdesc = $('#menu_sdesc'), sw = $('#menu_sw'), sub = $('#menu_sub'), best = $('#menu_best');
   for (let i = 0; i < 5; i++) sw.appendChild(document.createElement('i'));
   const lapsEl = $('#menu_laps'), barEl = $('#menu_bar'), mtxt = $('#menu_mtxt');
   for (let i = 0; i < 10; i++) barEl.appendChild(document.createElement('i'));
-  const rows = [$('[data-row="0"]'), $('[data-row="1"]'), $('[data-row="2"]'), $('#menu_start')];
+  const rows = [$('[data-row="0"]'), $('[data-row="1"]'), $('[data-row="2"]'), $('[data-row="3"]'), $('#menu_start')];
+  const chipsEl = $('#menu_chips');
 
   function settings() { return { theme: m.theme, laps: m.laps, musicVolume: m.musicStep / 10 }; }
   function render() {
@@ -4576,6 +5782,13 @@ function createMenu(initial) {
     lapsEl.textContent = m.laps;
     [...barEl.children].forEach((el, i) => el.classList.toggle('on', i < m.musicStep));
     mtxt.textContent = m.musicStep === 0 ? 'OFF' : 'volume ' + m.musicStep + '/10';
+    chipsEl.textContent = '';
+    (m.rivals || []).forEach((r) => {
+      const c = document.createElement('span'); c.className = 'menu_chip'; c.style.setProperty('--c', r.color || '#38e8ff');
+      const dot = document.createElement('i'); const nm = document.createElement('span'); nm.textContent = String(r.name || '').toUpperCase() + ' \u00b7 ';
+      const al = document.createElement('em'); al.textContent = String(r.short || r.algo || '?').toUpperCase();
+      c.appendChild(dot); c.appendChild(nm); c.appendChild(al); chipsEl.appendChild(c);
+    });
     rows.forEach((r, i) => r.classList.toggle('menu_focus', i === m.focus));
   }
   function save() {
@@ -4601,6 +5814,7 @@ function createMenu(initial) {
     save();
     if (typeof m.onStart === 'function') m.onStart(settings());
   }
+  function openLab() { save(); if (typeof m.onLab === 'function') m.onLab(); }
   m._start = start;
   m._render = render;
 
@@ -4613,22 +5827,23 @@ function createMenu(initial) {
       if (a === 'sc-') change(0, -1); else if (a === 'sc+') change(0, 1);
       else if (a === 'laps-') change(1, -1); else if (a === 'laps+') change(1, 1);
       else if (a === 'mus-') change(2, -1); else if (a === 'mus+') change(2, 1);
+      else if (a === 'lab') { render(); openLab(); return; }
     } else if (e.target.closest('#menu_start')) { render(); start(); return; }
     render();
   });
 
   window.addEventListener('keydown', (e) => {
-    if (!m.open) return;
+    if (!m.open || m.suspended || window.__quantumLabOpen) return;
     let k = e.key;
     const map = { w: 'ArrowUp', W: 'ArrowUp', s: 'ArrowDown', S: 'ArrowDown', a: 'ArrowLeft', A: 'ArrowLeft', d: 'ArrowRight', D: 'ArrowRight' };
     if (map[k]) k = map[k];
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (k === 'ArrowUp' || k === 'ArrowDown') {
-      m.focus = (m.focus + (k === 'ArrowUp' ? 3 : 1)) % 4; render();
+      m.focus = (m.focus + (k === 'ArrowUp' ? 4 : 1)) % 5; render();
     } else if (k === 'ArrowLeft' || k === 'ArrowRight') {
       change(m.focus, k === 'ArrowLeft' ? -1 : 1);
     } else if (k === 'Enter' || k === ' ' || k === 'Spacebar') {
-      start();
+      if (m.focus === 3) openLab(); else start();
     } else return;
     e.preventDefault(); e.stopImmediatePropagation();
   }, true);
@@ -4640,7 +5855,7 @@ function createMenu(initial) {
 function menuShow(menu) {
   clearTimeout(menu._timer);
   menu.open = true;
-  menu.focus = 3;
+  menu.focus = 4;
   menu.root.style.display = 'flex';
   void menu.root.offsetWidth;
   menu.root.classList.add('menu_vis');
@@ -4665,9 +5880,474 @@ function menuGetSettings(menu) {
   return { theme: menu.theme, laps: menu.laps, musicVolume: menu.musicStep / 10 };
 }
 
+function menuSetRivals(menu, rivals) {
+  menu.rivals = Array.isArray(rivals) ? rivals : [];
+  if (menu._render) menu._render();
+}
+
 function menuSetHighScores(menu, map) {
   menu.highScores = map && typeof map === 'object' ? map : {};
   if (menu._render) menu._render();
+}
+
+// ======================= parts/lab_ui.js =======================
+// lab_ui.js - AI LAB overlay (compare reinforcement-learning rivals).
+// Public: createLab(rl, rivals), labShow, labHide, labIsOpen, labUpdate; ui.onClose, ui.onSlotsChange(ids), ui.warmupSeconds.
+// Own persisted key: localStorage 'quantumRushLabUI' ({warmup, x}). Sets window.__quantumLabOpen while open (menu ignores keys then).
+const LAB_KEY = 'quantumRushLabUI';
+const LAB_WARMS = [0, 5, 10, 20];
+const LAB_FAMILY = { baseline: 'Baseline', bandit: 'Bandit', tabular: 'Tabular RL', evolution: 'Evolution', 'policy gradient': 'Policy gradient', 'value network': 'Value network' };
+
+function lab_esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function lab_num(v, d) { return typeof v === 'number' && isFinite(v) ? v : (d == null ? null : d); }
+function lab_big(v) {
+  v = lab_num(v); if (v == null) return '—';
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+  if (v >= 1e4) return (v / 1e3).toFixed(0) + 'k';
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + 'k';
+  return String(Math.round(v));
+}
+function lab_time(t) {
+  t = lab_num(t); if (t == null) return '—';
+  const m = Math.floor(t / 60); const s = t - m * 60;
+  return (m ? m + ':' + (s < 10 ? '0' : '') : '') + s.toFixed(m ? 1 : 2) + (m ? '' : ' s');
+}
+function lab_algos() {
+  const o = (typeof RL_ALGOS !== 'undefined' && RL_ALGOS) ? RL_ALGOS : {};
+  return Object.keys(o).map((id) => o[id].def || o[id]).filter((d) => d && d.id);
+}
+
+function lab_css() {
+  if (document.getElementById('lab_style')) return;
+  const s = document.createElement('style');
+  s.id = 'lab_style';
+  s.textContent = `
+  #lab_root{position:fixed;inset:0;z-index:60;display:none;opacity:0;transition:opacity .3s ease;background:radial-gradient(ellipse at 50% 0%,rgba(20,18,60,.9),rgba(4,6,16,.96));
+    font-family:ui-monospace,Menlo,Consolas,monospace;color:#dff6ff;overflow:auto;user-select:none;pointer-events:auto}
+  #lab_root.lab_vis{opacity:1}
+  #lab_root *{box-sizing:border-box}
+  #lab_wrap{max-width:1240px;margin:0 auto;padding:18px 22px 40px}
+  #lab_head{display:flex;align-items:center;gap:16px;margin-bottom:14px}
+  #lab_head h1{margin:0;font-size:clamp(20px,3vw,30px);letter-spacing:4px;color:#fff;text-shadow:0 0 10px #38e8ff,0 0 24px rgba(56,232,255,.6)}
+  #lab_head h1 span{color:#ff3df0;text-shadow:0 0 10px #ff3df0,0 0 24px rgba(255,61,240,.6)}
+  #lab_scene{flex:1;font-size:12px;letter-spacing:2px;color:#9fe8ff;text-transform:uppercase}
+  .lab_btn{font:bold 12px ui-monospace,Menlo,monospace;letter-spacing:1px;color:#38e8ff;background:rgba(10,15,30,.8);border:1px solid rgba(56,232,255,.7);border-radius:8px;padding:7px 12px;cursor:pointer;transition:background .12s,box-shadow .12s,opacity .12s}
+  .lab_btn:hover:not(:disabled){background:rgba(56,232,255,.22);box-shadow:0 0 10px rgba(56,232,255,.5)}
+  .lab_btn:disabled{opacity:.35;cursor:default}
+  .lab_btn.lab_pink{color:#ff9af6;border-color:#ff3df0}
+  .lab_btn.lab_pink:hover:not(:disabled){background:rgba(255,61,240,.25);box-shadow:0 0 10px rgba(255,61,240,.5)}
+  .lab_btn.lab_on{background:rgba(56,232,255,.3);color:#fff;box-shadow:0 0 10px rgba(56,232,255,.5)}
+  .lab_btn.lab_stop{color:#ffd36b;border-color:#ffd36b}
+  .lab_btn.lab_stop:hover:not(:disabled){background:rgba(255,211,107,.2);box-shadow:0 0 10px rgba(255,211,107,.5)}
+  .lab_grid{display:grid;grid-template-columns:minmax(330px,420px) 1fr;gap:14px;margin-bottom:14px}
+  @media(max-width:980px){.lab_grid{grid-template-columns:1fr}}
+  .lab_card{background:linear-gradient(160deg,rgba(14,22,46,.78),rgba(22,10,40,.72));border:1px solid rgba(56,232,255,.3);border-radius:14px;padding:12px 14px;
+    box-shadow:0 0 22px rgba(56,232,255,.1),inset 0 0 18px rgba(255,61,240,.05);margin-bottom:14px;min-width:0}
+  .lab_grid .lab_card{margin-bottom:0}
+  .lab_card h2{margin:0 0 9px;font-size:12px;letter-spacing:3px;color:#38e8ff;font-weight:900;display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .lab_card h2 small{font-size:10px;letter-spacing:1px;color:rgba(200,240,255,.55);font-weight:normal}
+  .lab_col{display:flex;flex-direction:column;gap:14px;min-width:0}
+  .lab_slot{display:flex;align-items:center;gap:9px;margin-bottom:6px;padding:5px 8px;border-radius:9px;background:rgba(8,12,26,.6);border:1px solid rgba(56,232,255,.14)}
+  .lab_swatch{width:14px;height:14px;border-radius:50%;flex:none}
+  .lab_slot b{width:84px;font-size:12px;letter-spacing:1px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lab_slot select{flex:1;min-width:0;background:#0a1226;color:#e8fbff;border:1px solid rgba(56,232,255,.5);border-radius:6px;padding:5px 6px;font:12px ui-monospace,Menlo,monospace;cursor:pointer}
+  .lab_slot em{font-style:normal;font-size:10px;color:rgba(200,240,255,.55);width:78px;text-align:right;flex:none}
+  .lab_checks{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+  .lab_chk{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;border:1px solid var(--c);font-size:11px;cursor:pointer;background:rgba(8,12,26,.6);opacity:.55;transition:opacity .12s,background .12s}
+  .lab_chk.lab_on{opacity:1;background:rgba(255,255,255,.1);box-shadow:0 0 8px var(--c)}
+  .lab_chk i{width:9px;height:9px;border-radius:50%;background:var(--c);display:block}
+  .lab_chk:hover{opacity:1}
+  .lab_btns{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;align-items:center}
+  .lab_lbl{font-size:10px;letter-spacing:2px;color:rgba(200,240,255,.6);margin:8px 0 5px}
+  #lab_prog{margin-top:8px;font-size:12px;color:#e8fbff;min-height:34px}
+  #lab_bar{height:6px;border-radius:4px;background:rgba(56,232,255,.15);overflow:hidden;margin-top:5px}
+  #lab_bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#38e8ff,#ff3df0);transition:width .25s}
+  #lab_bar.lab_ind i{width:35%;animation:lab_ind 1.4s linear infinite}
+  @keyframes lab_ind{from{margin-left:-35%}to{margin-left:100%}}
+  .lab_note{font-size:11px;line-height:1.5;color:rgba(200,240,255,.65)}
+  #lab_chartbox{position:relative;width:100%;height:340px}
+  #lab_chart{position:absolute;inset:0;width:100%;height:100%;display:block}
+  #lab_legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:11px}
+  #lab_legend span{display:inline-flex;align-items:center;gap:5px;cursor:pointer;padding:1px 4px;border-radius:5px}
+  #lab_legend span:hover,#lab_legend span.lab_sel{background:rgba(255,255,255,.12)}
+  #lab_legend i{width:14px;height:3px;border-radius:2px;display:block}
+  #lab_tablewrap{overflow-x:auto}
+  #lab_table{border-collapse:collapse;width:100%;font-size:12px;min-width:760px}
+  #lab_table th,#lab_table td{padding:5px 8px;text-align:right;border-bottom:1px solid rgba(56,232,255,.1);white-space:nowrap}
+  #lab_table th:first-child,#lab_table td:first-child{text-align:left;color:rgba(200,240,255,.7);position:sticky;left:0;background:#0d1328;z-index:1}
+  #lab_table thead th{border-bottom:2px solid rgba(56,232,255,.3);cursor:pointer;font-size:12px}
+  #lab_table td.lab_best{color:#7dffb0;font-weight:bold;background:rgba(125,255,176,.1);text-shadow:0 0 6px rgba(125,255,176,.5)}
+  #lab_table td.lab_dim{color:rgba(200,240,255,.35)}
+  #lab_table td.lab_selc,#lab_table th.lab_selc{box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}
+  #lab_table tr.lab_sep td{border-top:2px solid rgba(56,232,255,.2)}
+  #lab_about{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:900px){#lab_about{grid-template-columns:1fr}}
+  #lab_about h3{margin:0 0 5px;font-size:16px;letter-spacing:2px}
+  #lab_about h3 small{font-size:11px;color:rgba(200,240,255,.55);letter-spacing:1px;margin-left:8px;font-weight:normal}
+  #lab_about p{margin:0 0 8px;font-size:13px;line-height:1.55;color:#e8fbff}
+  #lab_about p.lab_note{font-size:12px}
+  #lab_about b{color:#ff9af6}
+  `;
+  document.head.appendChild(s);
+}
+
+function createLab(rl, rivals) {
+  rivals = Array.isArray(rivals) ? rivals : [];
+  const ui = { rl, rivals, open: false, onClose: null, onSlotsChange: null, warmupSeconds: 5, xMode: 'steps', selected: null, hover: null,
+    run: null, checked: {}, touched: false, _last: 0, _cache: {}, _vis: {}, _rate: 0, _prev: null };
+  try {
+    const st = JSON.parse(localStorage.getItem(LAB_KEY) || 'null');
+    if (st && typeof st === 'object') {
+      if (LAB_WARMS.indexOf(st.warmup) >= 0) ui.warmupSeconds = st.warmup;
+      if (st.x === 'ms') ui.xMode = 'ms';
+    }
+  } catch (e) {}
+  lab_css();
+  const root = document.createElement('div');
+  root.id = 'lab_root';
+  root.innerHTML = `<div id="lab_wrap">
+    <div id="lab_head"><h1>AI <span>LAB</span></h1><div id="lab_scene"></div><button class="lab_btn lab_pink" id="lab_close" type="button">CLOSE  · ESC</button></div>
+    <div class="lab_grid">
+      <div class="lab_col">
+        <div class="lab_card"><h2>RIVALS <small>who drives each rival car</small></h2><div id="lab_slots"></div></div>
+        <div class="lab_card"><h2>TRAIN <small>equal compute time for each ticked algorithm</small></h2>
+          <div class="lab_checks" id="lab_checks"></div>
+          <div class="lab_btns" id="lab_tbtns">
+            <button class="lab_btn" data-t="10" type="button">10 s</button><button class="lab_btn" data-t="30" type="button">30 s</button><button class="lab_btn" data-t="60" type="button">60 s</button>
+            <button class="lab_btn" data-t="inf" type="button">Until stopped</button>
+            <button class="lab_btn lab_stop" data-t="stop" type="button">Stop</button>
+            <button class="lab_btn lab_pink" data-t="bench" type="button">Benchmark lap</button>
+          </div>
+          <div class="lab_note">Seconds are compute time for EACH ticked algorithm. Benchmark = one greedy lap from the start line.</div>
+          <div id="lab_prog"><div id="lab_ptxt">Idle.</div><div id="lab_bar"><i></i></div></div>
+          <div class="lab_lbl">WARM-UP BEFORE EACH RACE (untrained rivals)</div>
+          <div class="lab_btns" id="lab_warm"></div>
+        </div>
+      </div>
+      <div class="lab_card"><h2>LEARNING CURVES <small id="lab_xsw"></small></h2>
+        <div id="lab_chartbox"><canvas id="lab_chart"></canvas></div><div id="lab_legend"></div></div>
+    </div>
+    <div class="lab_card"><h2>COMPARISON <small>green = best in the row · click a name to read about it</small></h2><div id="lab_tablewrap"><table id="lab_table"></table></div></div>
+    <div class="lab_card"><h2>ABOUT</h2><div id="lab_about"></div></div>
+  </div>`;
+  document.body.appendChild(root);
+  ui.root = root;
+  const $ = (q) => root.querySelector(q);
+  ui.el = { slots: $('#lab_slots'), checks: $('#lab_checks'), tb: $('#lab_tbtns'), ptxt: $('#lab_ptxt'), bar: $('#lab_bar'), warm: $('#lab_warm'), canvas: $('#lab_chart'),
+    legend: $('#lab_legend'), table: $('#lab_table'), about: $('#lab_about'), scene: $('#lab_scene'), xsw: $('#lab_xsw') };
+
+  function save() { try { localStorage.setItem(LAB_KEY, JSON.stringify({ warmup: ui.warmupSeconds, x: ui.xMode })); } catch (e) {} }
+  ui._save = save;
+
+  // warm-up buttons
+  LAB_WARMS.forEach((w) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'lab_btn'; b.dataset.w = w; b.textContent = w ? w + ' s' : 'Off';
+    ui.el.warm.appendChild(b);
+  });
+  // x-axis switch
+  ui.el.xsw.innerHTML = 'x axis: <a data-x="steps" style="cursor:pointer">env steps</a> | <a data-x="ms" style="cursor:pointer">compute s</a>';
+
+  root.addEventListener('click', (e) => {
+    const t = e.target.closest('button,a[data-x],.lab_chk,[data-sel],[data-reset]');
+    if (!t) return;
+    if (t.id === 'lab_close') { labHide(ui); return; }
+    if (t.dataset.w != null) { ui.warmupSeconds = +t.dataset.w; save(); lab_syncStatic(ui); return; }
+    if (t.dataset.x) { ui.xMode = t.dataset.x; save(); lab_syncStatic(ui); lab_draw(ui, true); return; }
+    if (t.dataset.reset) { if (!lab_busy(ui)) { try { rlResetBrain(ui.rl, t.dataset.reset); } catch (er) {} ui._cache = {}; lab_draw(ui, true); } return; }
+    if (t.classList.contains('lab_chk')) { ui.touched = true; ui.checked[t.dataset.id] = !ui.checked[t.dataset.id]; ui.selected = t.dataset.id; lab_syncStatic(ui); return; }
+    if (t.dataset.sel) { ui.selected = t.dataset.sel; ui._cache = {}; lab_draw(ui, true); return; }
+    if (t.dataset.t) lab_trainBtn(ui, t.dataset.t);
+  });
+  root.addEventListener('mouseover', (e) => {
+    const t = e.target.closest('[data-sel],.lab_chk,.lab_slot');
+    const id = t ? (t.dataset.sel || t.dataset.id || (t.querySelector('select') || {}).value) : null;
+    if (id !== ui.hover) { ui.hover = id || null; lab_drawAbout(ui); }
+  });
+  root.addEventListener('mouseleave', () => { ui.hover = null; lab_drawAbout(ui); });
+  ui.el.slots.addEventListener('change', (e) => {
+    const sel = e.target.closest('select'); if (!sel) return;
+    const ids = lab_slotIds(ui); ids[+sel.dataset.i] = sel.value;
+    try { rlSetSlots(ui.rl, ids); } catch (er) {}
+    ui.selected = sel.value; ui.touched = false;
+    if (typeof ui.onSlotsChange === 'function') ui.onSlotsChange(lab_slotIds(ui));
+    lab_syncStatic(ui); lab_draw(ui, true);
+  });
+  window.addEventListener('keydown', (e) => {
+    if (!ui.open) return;
+    if (e.key === 'Escape') { labHide(ui); e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target && (e.target.tagName === 'SELECT' || e.key === 'Tab')) { e.stopImmediatePropagation(); return; }
+    e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
+  window.addEventListener('resize', () => { if (ui.open) lab_draw(ui, true); });
+  return ui;
+}
+
+function lab_slotIds(ui) {
+  let ids = [];
+  try { ids = rlGetSlots(ui.rl).slice(); } catch (e) {}
+  while (ids.length < 5) ids.push('classic');
+  return ids.slice(0, 5);
+}
+function lab_busy(ui) { try { return !!rlIsBusy(ui.rl); } catch (e) { return false; } }
+function lab_stats(ui) { try { return rlGetStats(ui.rl) || {}; } catch (e) { return {}; } }
+
+function lab_defaultChecks(ui) {
+  const sl = lab_slotIds(ui); const algos = lab_algos();
+  algos.forEach((d) => { ui.checked[d.id] = sl.indexOf(d.id) >= 0 && d.id !== 'classic'; });
+}
+
+function lab_trainBtn(ui, t) {
+  const ids = lab_algos().map((d) => d.id).filter((id) => ui.checked[id]);
+  const stats = lab_stats(ui);
+  if (t === 'stop') { try { rlTrainStop(ui.rl); } catch (e) {} return; }
+  if (lab_busy(ui)) return;
+  const baseline = () => { const b = {}; ids.forEach((id) => { const a = stats.algos && stats.algos[id]; b[id] = a ? lab_num(a.computeMs, 0) : 0; }); return b; };
+  if (t === 'bench') {
+    const bids = ids.slice(); if (bids.indexOf('classic') < 0 && lab_algos().some((d) => d.id === 'classic')) bids.unshift('classic');
+    if (!bids.length) return;
+    try { rlBenchStart(ui.rl, bids); } catch (e) { return; }
+    ui.run = { mode: 'bench', ids: bids, t0: performance.now() };
+  } else {
+    const tids = ids.filter((id) => id !== 'classic'); if (!tids.length) return;
+    const secs = t === 'inf' ? Infinity : +t;
+    try { rlTrainStart(ui.rl, tids, secs); } catch (e) { return; }
+    ui.run = { mode: 'train', ids: tids, secs, t0: performance.now(), base: (function () { const b = {}; tids.forEach((id) => { const a = stats.algos && stats.algos[id]; b[id] = a ? lab_num(a.computeMs, 0) : 0; }); return b; })(), lastMs: {}, cur: null, curT: 0 };
+  }
+  ui._rate = 0; ui._prev = null;
+  lab_syncStatic(ui); lab_update(ui, true);
+}
+
+// re-render the parts with controls (called only when something relevant changed)
+function lab_syncStatic(ui) {
+  const el = ui.el; const algos = lab_algos(); const sl = lab_slotIds(ui); const busy = lab_busy(ui);
+  // slots (rebuild only if structure differs, to keep an open <select> alive)
+  const sig = sl.join(',') + '|' + algos.map((d) => d.id).join(',');
+  if (ui._slotSig !== sig) {
+    ui._slotSig = sig;
+    el.slots.innerHTML = '';
+    for (let i = 0; i < 5; i++) {
+      const r = ui.rivals[i] || { name: 'Rival ' + (i + 1), color: '#888' };
+      const row = document.createElement('div'); row.className = 'lab_slot';
+      const sel = document.createElement('select'); sel.dataset.i = i;
+      algos.forEach((d) => { const o = document.createElement('option'); o.value = d.id; o.textContent = d.name; if (d.id === sl[i]) o.selected = true; sel.appendChild(o); });
+      if (!algos.length) { const o = document.createElement('option'); o.textContent = '(no algorithms loaded)'; sel.appendChild(o); }
+      const def = algos.find((d) => d.id === sl[i]);
+      row.innerHTML = '<span class="lab_swatch" style="background:' + lab_esc(r.color) + ';box-shadow:0 0 8px ' + lab_esc(r.color) + '"></span><b style="color:' + lab_esc(r.color) + '">' + lab_esc(r.name) + '</b>';
+      row.appendChild(sel);
+      const em = document.createElement('em'); em.textContent = def ? (LAB_FAMILY[def.family] || def.family || '') : ''; row.appendChild(em);
+      el.slots.appendChild(row);
+    }
+  }
+  // checkboxes
+  if (!ui.touched) lab_defaultChecks(ui);
+  const csig = algos.map((d) => d.id + (ui.checked[d.id] ? '1' : '0')).join(',');
+  if (ui._chkSig !== csig) {
+    ui._chkSig = csig;
+    el.checks.innerHTML = algos.map((d) => '<span class="lab_chk' + (ui.checked[d.id] ? ' lab_on' : '') + '" data-id="' + lab_esc(d.id) + '" style="--c:' + lab_esc(d.color) + '"><i></i>' + (ui.checked[d.id] ? '✓ ' : '') + lab_esc(d.name) + '</span>').join('') || '<span class="lab_note">No algorithms loaded.</span>';
+  }
+  el.tb.querySelectorAll('button').forEach((b) => { b.disabled = b.dataset.t === 'stop' ? !busy : busy; });
+  el.warm.querySelectorAll('button').forEach((b) => b.classList.toggle('lab_on', +b.dataset.w === ui.warmupSeconds));
+  el.xsw.querySelectorAll('a').forEach((a) => { const on = a.dataset.x === ui.xMode; a.style.color = on ? '#fff' : '#38e8ff'; a.style.textDecoration = on ? 'underline' : 'none'; });
+}
+
+function labShow(ui) {
+  if (!ui) return;
+  ui.open = true; window.__quantumLabOpen = true;
+  ui.root.style.display = 'block'; void ui.root.offsetWidth; ui.root.classList.add('lab_vis');
+  ui.touched = false; ui._slotSig = null; ui._chkSig = null; ui._cache = {};
+  const sl = lab_slotIds(ui);
+  if (!ui.selected) ui.selected = sl.find((id) => id !== 'classic') || sl[0] || null;
+  lab_syncStatic(ui);
+  lab_update(ui, true);
+  ui.root.scrollTop = 0;
+}
+function labHide(ui) {
+  if (!ui || !ui.open) return;
+  ui.open = false; window.__quantumLabOpen = false;
+  ui.root.classList.remove('lab_vis');
+  clearTimeout(ui._hideT);
+  ui._hideT = setTimeout(() => { if (!ui.open) ui.root.style.display = 'none'; }, 320);
+  if (typeof ui.onClose === 'function') ui.onClose();
+}
+function labIsOpen(ui) { return !!(ui && ui.open); }
+function labUpdate(ui) {
+  if (!ui || !ui.open) return;
+  const now = performance.now();
+  if (now - ui._last < 250) return;
+  lab_update(ui, false);
+}
+
+function lab_update(ui, force) {
+  const now = performance.now(); const dt = Math.max(0.001, (now - (ui._last || now - 250)) / 1000); ui._last = now;
+  const stats = lab_stats(ui); const busy = lab_busy(ui);
+  const ids = Object.keys(stats.algos || {});
+  // progress
+  let total = 0; ids.forEach((id) => { total += lab_num(stats.algos[id].steps, 0); });
+  if (ui._prev != null && busy) { const r = Math.max(0, total - ui._prev) / dt; ui._rate = ui._rate ? ui._rate * 0.6 + r * 0.4 : r; }
+  ui._prev = total;
+  const run = ui.run; let txt = 'Idle. Tick algorithms, then press a time button.', prog = 0, ind = false;
+  if (run && busy) {
+    const rows = run.ids.map((id) => stats.algos && stats.algos[id]).filter(Boolean);
+    if (run.mode === 'train') {
+      run.ids.forEach((id) => { const a = stats.algos && stats.algos[id]; if (!a) return; const ms = lab_num(a.computeMs, 0); if (run.lastMs[id] != null && ms > run.lastMs[id]) { run.cur = id; run.curT = now; } run.lastMs[id] = ms; });
+      if (ui.rl && ui.rl.train && ui.rl.train.current) run.cur = ui.rl.train.current;
+      const def = lab_algos().find((d) => d.id === run.cur);
+      let done = 0; run.ids.forEach((id) => { const a = stats.algos && stats.algos[id]; done += a ? Math.max(0, lab_num(a.computeMs, 0) - run.base[id]) : 0; });
+      if (isFinite(run.secs)) { prog = Math.min(1, done / (run.secs * 1000 * run.ids.length)); txt = 'Training ' + (def ? def.name : run.ids.map((id) => (lab_algos().find((d) => d.id === id) || { name: id }).name).join(', ')) + '… ' + Math.round(prog * 100) + '%'; }
+      else { ind = true; txt = 'Training ' + (def ? def.name : 'all ticked') + '… ' + (done / 1000).toFixed(0) + ' s compute so far (until stopped)'; }
+      txt += '  ·  ' + lab_big(ui._rate) + ' env steps/s';
+    } else {
+      const doneN = rows.filter((a) => a.bench && a.bench.done).length;
+      prog = doneN / Math.max(1, run.ids.length); txt = 'Benchmark lap… ' + doneN + ' / ' + run.ids.length + ' done';
+    }
+  } else if (run) {
+    txt = run.mode === 'train' ? 'Training finished.' : 'Benchmark finished: see the table.';
+    prog = 1; ui.run = null; ui._finished = txt; lab_syncStatic(ui);
+  } else if (ui._finished) txt = ui._finished;
+  if (busy && !ui._wasBusy) lab_syncStatic(ui);
+  if (!busy && ui._wasBusy) lab_syncStatic(ui);
+  ui._wasBusy = busy;
+  if (busy && !run) txt = 'Working… (started elsewhere)';
+  if (ui.el.ptxt.textContent !== txt) ui.el.ptxt.textContent = txt;
+  ui.el.bar.classList.toggle('lab_ind', ind);
+  ui.el.bar.firstChild.style.width = ind ? '' : Math.round(prog * 100) + '%';
+  ui.el.scene.textContent = stats.theme ? 'Scene: ' + String(stats.theme).replace(/_/g, ' ') + ' · brains are per scene' : '';
+  lab_draw(ui, force, stats);
+}
+
+function lab_draw(ui, force, stats) {
+  stats = stats || lab_stats(ui);
+  const algos = lab_algos();
+  if (ui.selected == null && algos.length) ui.selected = algos[0].id;
+  lab_drawChart(ui, stats, algos);
+  lab_drawTable(ui, stats, algos);
+  lab_drawAbout(ui);
+}
+
+function lab_nice(max, n) {
+  if (!(max > 0)) return { max: 1, step: 0.25 };
+  const raw = max / n; const p = Math.pow(10, Math.floor(Math.log10(raw))); const f = raw / p;
+  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+  return { max: Math.ceil(max / step) * step, step };
+}
+function lab_smooth(a, w) {
+  if (w <= 1) return a.slice();
+  return a.map((_, i) => { let s = 0, n = 0; for (let j = Math.max(0, i - w + 1); j <= i; j++) { s += a[j]; n++; } return s / n; });
+}
+
+function lab_drawChart(ui, stats, algos) {
+  const cv = ui.el.canvas; const box = cv.parentNode;
+  const W = box.clientWidth, H = box.clientHeight; if (!W || !H) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const xk = ui.xMode === 'ms' ? 'ms' : 'steps';
+  const series = []; let xmax = 0, ymax = 0;
+  algos.forEach((d) => {
+    const a = stats.algos && stats.algos[d.id]; const cu = a && Array.isArray(a.curve) ? a.curve : [];
+    if (d.id === 'classic' || !cu.length) return;
+    const pts = cu.map((p) => ({ x: lab_num(p[xk], 0) / (xk === 'ms' ? 1000 : 1), y: lab_num(p.pace, 0) })).filter((p) => isFinite(p.x) && isFinite(p.y));
+    if (!pts.length) return;
+    const w = Math.max(1, Math.min(9, Math.round(pts.length / 25)));
+    const sm = lab_smooth(pts.map((p) => p.y), w);
+    series.push({ d, pts, sm });
+    pts.forEach((p, i) => { xmax = Math.max(xmax, p.x); ymax = Math.max(ymax, p.y, sm[i]); });
+  });
+  const ca = stats.algos && stats.algos.classic; let cpace = null;
+  if (ca) cpace = lab_num(ca.recentPace) || lab_num(ca.bestPace);
+  if (!cpace && ca && ca.bench && lab_num(ca.bench.lapTime) > 0 && typeof TRACK !== 'undefined' && TRACK.length) cpace = TRACK.length / ca.bench.lapTime;
+  if (cpace) ymax = Math.max(ymax, cpace);
+  const L = 54, R = 14, T = 12, B = 36; const pw = W - L - R, ph = H - T - B;
+  const yn = lab_nice(ymax * 1.08, 5); const xn = lab_nice(xmax || (xk === 'ms' ? 10 : 1000), 6);
+  const X = (v) => L + (v / xn.max) * pw, Y = (v) => T + ph - (v / yn.max) * ph;
+  g.font = '11px ui-monospace,Menlo,monospace'; g.textBaseline = 'middle';
+  g.fillStyle = 'rgba(6,10,24,.55)'; g.fillRect(L, T, pw, ph);
+  g.strokeStyle = 'rgba(56,232,255,.12)'; g.lineWidth = 1; g.fillStyle = 'rgba(200,240,255,.7)';
+  g.textAlign = 'right';
+  for (let v = 0; v <= yn.max + 1e-9; v += yn.step) {
+    const y = Math.round(Y(v)) + .5; g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke(); g.fillText(+v.toFixed(2) + '', L - 6, y);
+  }
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  for (let v = 0; v <= xn.max + 1e-9; v += xn.step) {
+    const x = Math.round(X(v)) + .5; g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke();
+    g.fillText(xk === 'ms' ? +v.toFixed(1) + '' : lab_big(v), x, T + ph + 5);
+  }
+  g.fillStyle = 'rgba(200,240,255,.55)'; g.fillText(xk === 'ms' ? 'compute seconds' : 'env steps (training experience)', L + pw / 2, H - 14);
+  g.save(); g.translate(13, T + ph / 2); g.rotate(-Math.PI / 2); g.textBaseline = 'middle'; g.fillText('pace (m/s along track)', 0, 0); g.restore();
+  g.strokeStyle = 'rgba(56,232,255,.5)'; g.strokeRect(L + .5, T + .5, pw, ph);
+  if (!series.length && !cpace) {
+    g.fillStyle = 'rgba(200,240,255,.6)'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '13px ui-monospace,Menlo,monospace';
+    g.fillText('No training data yet for this scene.', L + pw / 2, T + ph / 2 - 10);
+    g.fillText('Tick algorithms and press a Train button.', L + pw / 2, T + ph / 2 + 12);
+  }
+  g.save(); g.beginPath(); g.rect(L, T, pw, ph); g.clip();
+  if (cpace) {
+    g.setLineDash([7, 5]); g.strokeStyle = (ca.def && ca.def.color) || '#cfd8dc'; g.lineWidth = 1.5; g.globalAlpha = .9;
+    g.beginPath(); g.moveTo(L, Y(cpace)); g.lineTo(L + pw, Y(cpace)); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  }
+  series.forEach((s) => {
+    const sel = s.d.id === ui.selected; g.strokeStyle = s.d.color; g.lineJoin = 'round';
+    g.globalAlpha = .2; g.lineWidth = 1; g.beginPath(); s.pts.forEach((p, i) => { i ? g.lineTo(X(p.x), Y(p.y)) : g.moveTo(X(p.x), Y(p.y)); }); g.stroke();
+    g.globalAlpha = 1; g.lineWidth = sel ? 3 : 2; g.shadowColor = s.d.color; g.shadowBlur = sel ? 10 : 4;
+    g.beginPath(); s.pts.forEach((p, i) => { i ? g.lineTo(X(p.x), Y(s.sm[i])) : g.moveTo(X(p.x), Y(s.sm[i])); }); g.stroke(); g.shadowBlur = 0;
+    const lp = s.pts[s.pts.length - 1]; g.fillStyle = s.d.color; g.beginPath(); g.arc(X(lp.x), Y(s.sm[s.sm.length - 1]), 3.5, 0, 7); g.fill();
+  });
+  g.restore();
+  const lg = series.map((s) => '<span data-sel="' + lab_esc(s.d.id) + '"' + (s.d.id === ui.selected ? ' class="lab_sel"' : '') + '><i style="background:' + lab_esc(s.d.color) + ';box-shadow:0 0 6px ' + lab_esc(s.d.color) + '"></i>' + lab_esc(s.d.name) + '</span>');
+  if (cpace) lg.push('<span data-sel="classic"><i style="background:repeating-linear-gradient(90deg,' + ((ca.def && ca.def.color) || '#cfd8dc') + ' 0 5px,transparent 5px 8px)"></i>Classic baseline ' + cpace.toFixed(1) + ' m/s</span>');
+  lg.push('<span style="cursor:default;color:rgba(200,240,255,.5)">thin = raw, thick = smoothed</span>');
+  const lh = lg.join('');
+  if (ui._cache.legend !== lh) { ui._cache.legend = lh; ui.el.legend.innerHTML = lh; }
+}
+
+function lab_drawTable(ui, stats, algos) {
+  const A = stats.algos || {}; const busy = lab_busy(ui);
+  const get = (id) => A[id] || {};
+  const cols = algos.map((d) => ({ d, a: get(d.id) }));
+  const trained = (a) => lab_num(a.episodes, 0) > 0;
+  const M = [
+    { k: 'Family', f: (a, d) => LAB_FAMILY[d.family] || d.family || '—', plain: 1 },
+    { k: 'Episodes', f: (a) => lab_big(a.episodes), sep: 1 },
+    { k: 'Env steps', f: (a) => lab_big(a.steps) },
+    { k: 'Compute s', f: (a) => (lab_num(a.computeMs) != null ? (a.computeMs / 1000).toFixed(a.computeMs < 10000 ? 1 : 0) : '—') },
+    { k: 'Recent pace m/s', f: (a, d) => (lab_num(a.recentPace) > 0 && (trained(a) || d.id === 'classic') ? a.recentPace.toFixed(1) : '—'), v: (a, d) => (lab_num(a.recentPace) > 0 && (trained(a) || d.id === 'classic') ? a.recentPace : null), best: 1, sep: 1 },
+    { k: 'Best pace m/s', f: (a) => (lab_num(a.bestPace) > 0 ? a.bestPace.toFixed(1) : '\u2014'), v: (a) => (lab_num(a.bestPace) > 0 ? a.bestPace : null), best: 1 },
+    { k: 'Fail %', f: (a) => (lab_num(a.failRate) != null && trained(a) ? Math.round(a.failRate * 100) + '%' : '—'), v: (a) => (lab_num(a.failRate) != null && trained(a) ? a.failRate : null), best: -1 },
+    { k: 'Benchmark lap', f: (a) => (!a.bench ? '—' : lab_num(a.bench.lapTime) != null ? lab_time(a.bench.lapTime) + (a.bench.resets ? ' (' + a.bench.resets + ' resp.)' : '') : a.bench.done ? 'DNF' : '…'), v: (a) => (a.bench ? lab_num(a.bench.lapTime) : null), best: -1, sep: 1 },
+    { k: 'Races', f: (a) => (a.race ? lab_big(a.race.races) : '—') },
+    { k: 'Wins', f: (a) => (a.race ? lab_big(a.race.wins) : '—'), v: (a) => (a.race && a.race.races ? a.race.wins : null), best: 1 },
+    { k: 'Avg place', f: (a) => (a.race && lab_num(a.race.avgPlace) != null && a.race.races ? a.race.avgPlace.toFixed(2) : '—'), v: (a) => (a.race && a.race.races ? lab_num(a.race.avgPlace) : null), best: -1 },
+    { k: 'Best race lap', f: (a) => (a.race ? lab_time(a.race.bestLap) : '—'), v: (a) => (a.race ? lab_num(a.race.bestLap) : null), best: -1 },
+    { k: 'Learned numbers', f: (a, d) => (d.id === 'classic' ? '0 (hand-coded)' : lab_num(a.params) != null ? lab_big(a.params) : '—'), sep: 1 },
+  ];
+  let html = '<thead><tr><th>' + (ui.warm ? '' : '') + 'Metric</th>' + cols.map((c) => '<th data-sel="' + lab_esc(c.d.id) + '" class="' + (c.d.id === ui.selected ? 'lab_selc' : '') + '" style="color:' + lab_esc(c.d.color) + ';text-shadow:0 0 8px ' + lab_esc(c.d.color) + '">' + lab_esc(c.d.name) + '</th>').join('') + '</tr></thead><tbody>';
+  M.forEach((m) => {
+    let bestV = null;
+    if (m.best) {
+      cols.forEach((c) => { const v = m.v(c.a, c.d); if (v == null) return; if (bestV == null || (m.best > 0 ? v > bestV : v < bestV)) bestV = v; });
+      const n = cols.filter((c) => m.v(c.a, c.d) != null).length; if (n < 2) bestV = null;
+    }
+    html += '<tr' + (m.sep ? ' class="lab_sep"' : '') + '><td>' + m.k + '</td>' + cols.map((c) => {
+      const txt = m.f(c.a, c.d); const v = m.best ? m.v(c.a, c.d) : null;
+      const cls = (v != null && bestV != null && v === bestV ? 'lab_best ' : '') + (txt === '—' ? 'lab_dim ' : '') + (c.d.id === ui.selected ? 'lab_selc' : '');
+      return '<td class="' + cls + '">' + lab_esc(txt) + '</td>';
+    }).join('') + '</tr>';
+  });
+  html += '<tr class="lab_sep"><td>Brain</td>' + cols.map((c) => '<td>' + (c.d.id === 'classic' ? '<span class="lab_dim">—</span>' : '<button class="lab_btn" data-reset="' + lab_esc(c.d.id) + '" type="button"' + (busy ? ' disabled' : '') + '>Reset</button>') + '</td>').join('') + '</tr></tbody>';
+  if (ui._cache.table !== html) { ui._cache.table = html; ui.el.table.innerHTML = html; }
+}
+
+function lab_drawAbout(ui) {
+  const algos = lab_algos(); const id = ui.hover || ui.selected;
+  const d = algos.find((x) => x.id === id) || algos[0];
+  const html = (d ? '<div><h3 style="color:' + lab_esc(d.color) + ';text-shadow:0 0 10px ' + lab_esc(d.color) + '">' + lab_esc(d.name) + '<small>' + lab_esc(LAB_FAMILY[d.family] || d.family || '') + '</small></h3>' +
+    '<p>' + lab_esc(d.desc) + '</p><p class="lab_note"><b>How it learns:</b> ' + lab_esc(d.how) + '</p></div>'
+    : '<div><p>No algorithms are loaded.</p></div>') +
+    '<div><p class="lab_note"><b>Pace</b> = metres of track progress per second of simulated driving; higher is faster. <b>Env steps</b> = how many driving decisions (15 per simulated second) the algorithm has practised on; learning curves plot pace against it, so you can see which method learns more from the same experience. ' +
+    '<b>Benchmark</b> = one greedy lap from the start line with the race rules (off-track respawns cost time), so it is a fair single number. <b>Compute s</b> = real computer time spent training.</p>' +
+    '<p class="lab_note"><b>Races are fair tests:</b> rivals never learn during a race, they drive with whatever they learned in the Lab or in the pre-race warm-up. Brains are kept separately for every scene.</p></div>';
+  if (ui._cache.about !== html) { ui._cache.about = html; ui.el.about.innerHTML = html; }
 }
 
 // ======================= parts/main.js =======================
@@ -4721,6 +6401,7 @@ function main_setTheme(theme) {
   if (!MAIN_THEMES.includes(theme) || theme === world.theme) return;
   world.dispose();
   world = createWorld(scene, theme);   // also switches the track (each scene has its own)
+  rlSetWorld(rl, world);               // v5: brains + stats are per scene
   musicSetTheme(music, theme);         // music style follows the scene (Chinese-style score on the Great Wall)
   hudSetWorld(hud, world);             // redraw the minimap for the new track
   if (race.state === 'MENU') main_placeGrid(); // cars onto the new track's grid
@@ -4744,12 +6425,46 @@ const RACERS = [
 const cars = RACERS.map((r) => createCar(scene, { color: r.color, name: r.name, isPlayer: !!r.isPlayer }));
 const player = cars.find((c) => c.isPlayer);
 
+// ---- v5 AI LAB: each rival drives with a chosen algorithm (rl_core.js / rl_nets.js); the Lab UI trains + compares them ----
+const MAIN_HEX = (n) => '#' + n.toString(16).padStart(6, '0');
+const rivals = cars.filter((c) => !c.isPlayer);
+const rl = createRL();
+rlSetWorld(rl, world);
+const lab = createLab(rl, rivals.map((c, i) => ({ name: c.name, color: MAIN_HEX(RACERS.filter((r) => !r.isPlayer)[i].color) })));
+function main_algoDef(id) { return (RL_ALGOS && RL_ALGOS[id]) || { id, name: id, short: id }; }
+function main_makeTag(car) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  spr.scale.set(6.4, 1.6, 1); spr.position.y = 3.6; spr.renderOrder = 5;
+  car.mesh.add(spr);
+  car._tag = { cv, tex, spr };
+}
+function main_drawTag(car) {
+  const { cv, tex } = car._tag, g = cv.getContext('2d'), def = main_algoDef(car.rlAlgo);
+  g.clearRect(0, 0, 256, 64);
+  g.fillStyle = 'rgba(8,12,28,0.72)'; g.beginPath(); g.roundRect(4, 8, 248, 48, 14); g.fill();
+  g.strokeStyle = def.color || '#9fe8ff'; g.lineWidth = 3; g.stroke();
+  g.font = 'bold 28px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = def.color || '#ffffff'; g.fillText(def.name || def.id, 128, 33);
+  tex.needsUpdate = true;
+}
+function main_applySlots(ids) {
+  rivals.forEach((c, i) => { c.rlAlgo = ids[i] || 'classic'; c._rl = null; if (!c._tag) main_makeTag(c); main_drawTag(c); });
+  menuSetRivals(menu, rivals.map((c, i) => ({ name: c.name, color: MAIN_HEX(RACERS.filter((r) => !r.isPlayer)[i].color), algo: c.rlAlgo, short: main_algoDef(c.rlAlgo).short || c.rlAlgo })));
+}
+main_applySlots(rlGetSlots(rl));
+lab.onSlotsChange = (ids) => main_applySlots(ids);
+lab.onClose = () => { labHide(lab); menu.root.style.visibility = ''; main_applySlots(rlGetSlots(rl)); };
+menu.onLab = () => { menu.root.style.visibility = 'hidden'; labShow(lab); }; // the Lab replaces the menu while open
+function main_learnersInSlots() { return [...new Set(rivals.map((c) => c.rlAlgo))].filter((id) => id !== 'classic'); }
+
 const race = { state: 'MENU', laps: main_initial.laps, prevNitroT: 0, time: 0, countdown: 3.5, lapStart: 0, best: null, lastLap: null,
-               wrongWayT: 0, resultsTimer: 0, goShownT: 0, offMsg: null,
+               wrongWayT: 0, resultsTimer: 0, goShownT: 0, offMsg: null, warmMsgT: 0, recorded: false,
                // score
                score: 0, combo: 1, comboT: 0, lapResets: 0, result: null,
-               pts: { overtakes: 0, overtaken: 0, nitro: 0, clean: 0, resets: 0, finish: 0 },
-               nOvertakes: 0, nOvertaken: 0, nNitro: 0, nClean: 0, nResets: 0 };
+               pts: { overtakes: 0, lapping: 0, overtaken: 0, nitro: 0, clean: 0, resets: 0, finish: 0 },
+               nOvertakes: 0, nLapped: 0, nOvertaken: 0, nNitro: 0, nClean: 0, nResets: 0 };
 
 // ---- Score ----
 const MAIN_FINISH_BONUS = [1000, 700, 500, 300, 150, 50];
@@ -4764,10 +6479,13 @@ function main_addScore(points, bucket, label, color) {
 function main_resetScore() {
   race.score = 0; race.combo = 1; race.comboT = 0; race.lapResets = 0; race.result = null;
   for (const k in race.pts) race.pts[k] = 0;
-  race.nOvertakes = race.nOvertaken = race.nNitro = race.nClean = race.nResets = 0;
+  race.nOvertakes = race.nLapped = race.nOvertaken = race.nNitro = race.nClean = race.nResets = 0;
 }
 const MAIN_REGAIN_WINDOW = 5;     // s: [QA] retaking a place you just lost to the same car only refunds the −50 (no farming)
-function main_initPassState() { for (const c of cars) if (!c.isPlayer) { c._ahead = c.prog > player.prog; c._lostAt = null; } }
+// v5 (user request): passing a car you are already x FULL laps ahead of is worth b + k·x (×combo).
+// Lead level = floor(player.prog − car.prog): −1 = car ahead of you on the same lap, 0 = you're ahead, 1 = lapped once…
+const MAIN_PASS_B = 100, MAIN_PASS_K = 150;
+function main_initPassState() { for (const c of cars) if (!c.isPlayer) { c._lead = Math.floor(player.prog - c.prog); c._lostAt = null; } }
 function main_checkOvertakes(dt) {
   if (race.comboT > 0) { race.comboT = Math.max(0, race.comboT - dt); if (race.comboT === 0) race.combo = 1; }
   if (player.finished) return;
@@ -4775,10 +6493,11 @@ function main_checkOvertakes(dt) {
   const playerClean = !(player.penaltyT > 0) && !(player.ghostT > 0);
   for (const c of cars) {
     if (c.isPlayer || c.finished) continue;
-    const diff = c.prog - player.prog;
+    const d = player.prog - c.prog; // laps you are ahead of this car
     const fair = playerClean && !(c.penaltyT > 0) && !(c.ghostT > 0) && race.time >= MAIN_START_GRACE;
-    if (c._ahead && diff < -MAIN_PASS_HYST) {
-      c._ahead = false;
+    if (d > c._lead + 1 + MAIN_PASS_HYST) {
+      c._lead++;
+      const x = Math.max(0, c._lead); // full laps you were already ahead of it when you passed it
       if (fair && c._lostAt != null && race.time - c._lostAt < MAIN_REGAIN_WINDOW) {
         // [QA] position regained from the car that just passed you: refund the −50, no overtake points/combo,
         // so side-by-side swapping or brake-and-repass can't farm +100/−50 cycles
@@ -4788,23 +6507,28 @@ function main_checkOvertakes(dt) {
         c._lostAt = null;
         const mult = race.comboT > 0 ? Math.min(4, race.combo + 1) : 1;
         race.combo = mult; race.comboT = MAIN_COMBO_WINDOW; race.nOvertakes++;
-        main_addScore(100 * mult, 'overtakes', `OVERTAKE ${c.name}${mult > 1 ? ' ×' + mult : ''}`, '#38e8ff');
+        race.pts.overtakes += MAIN_PASS_B * mult; race.score += MAIN_PASS_B * mult;
+        if (x > 0) { race.nLapped++; race.pts.lapping += MAIN_PASS_K * x * mult; race.score += MAIN_PASS_K * x * mult; }
+        const pts = (MAIN_PASS_B + MAIN_PASS_K * x) * mult;
+        const what = x > 0 ? `LAPPED ${c.name}${x > 1 ? ' ×' + x : ''}` : `OVERTAKE ${c.name}`;
+        hudScorePopup(hud, `+${pts} ${what}${mult > 1 ? ' ×' + mult + ' COMBO' : ''}`, x > 0 ? '#ff9a3d' : '#38e8ff');
         musicCue(music, 'lap');
       }
-    } else if (!c._ahead && diff > MAIN_PASS_HYST) {
-      c._ahead = true;
+    } else if (d < c._lead - MAIN_PASS_HYST) {
+      c._lead--;
       if (fair) { race.combo = 1; race.comboT = 0; race.nOvertaken++; c._lostAt = race.time; main_addScore(-50, 'overtaken', `PASSED BY ${c.name}`); }
     }
   }
 }
+// v5 grades: B → A → S → S+ → S++ (r = 1.0 ≈ 1st place with every lap clean)
 function main_grade(score, laps) {
-  const r = score / (laps * 200 + 1000); // 1st place + all clean laps = 1.0
-  return r >= 1.3 ? 'S' : r >= 1.0 ? 'A' : r >= 0.7 ? 'B' : r >= 0.4 ? 'C' : 'D';
+  const r = score / (laps * 200 + 1000);
+  return r >= 2.2 ? 'S++' : r >= 1.7 ? 'S+' : r >= 1.3 ? 'S' : r >= 1.0 ? 'A' : 'B';
 }
 function main_buildResult(order) {
   return {
     place: player.place, total: cars.length,
-    rows: order.map((c) => ({ place: c.place, name: c.name, time: c.finished ? c.finishTime : null /* [QA] raw seconds; hudShowResults formats it */, isPlayer: c.isPlayer })),
+    rows: order.map((c) => ({ place: c.place, name: c.isPlayer ? c.name : `${c.name} · ${main_algoDef(c.rlAlgo).name}`, time: c.finished ? c.finishTime : null /* [QA] raw seconds; hudShowResults formats it */, isPlayer: c.isPlayer })),
     breakdown: race.result.breakdown, score: race.score, best: race.result.best, isNewBest: race.result.isNewBest,
     grade: race.result.grade, theme: world.theme, laps: race.laps,
   };
@@ -4820,6 +6544,7 @@ function main_finishScore() {
     grade: main_grade(race.score, race.laps), isNewBest, best: isNewBest ? race.score : prev,
     breakdown: [
       { label: `Overtakes ×${race.nOvertakes}`, points: race.pts.overtakes },
+      { label: `Lapping bonus ×${race.nLapped} (150 × laps ahead)`, points: race.pts.lapping },
       { label: `Overtaken ×${race.nOvertaken}`, points: race.pts.overtaken },
       { label: `Nitro canisters ×${race.nNitro}`, points: race.pts.nitro },
       { label: `Clean laps ×${race.nClean}`, points: race.pts.clean },
@@ -4869,6 +6594,7 @@ function main_respawn(car) {
   car.offT = 0;
   car.nitro = car._keepNitro;          // placeCar clears charges; keep what was earned
   car.penaltyT = MAIN_PENALTY;
+  car.resets = (car.resets || 0) + 1;
   car.ghostT = MAIN_PENALTY + MAIN_GHOST;
   main_setGhost(car, true);
   if (car.isPlayer) {
@@ -4914,10 +6640,13 @@ function main_placeGrid() {
     car.prog = t > 0.5 ? t - 1 : t;
     car.lap = 1; car.finished = false; car.finishTime = null; car.place = i + 1;
     car.lastGoodT = t; car.penaltyT = 0; car.ghostT = 0; car.offT = 0; main_setGhost(car, false);
+    car.lapStartT = 0; car.bestLap = null; car.resets = 0; car.stuckT = 0; car._rl = null;
   });
 }
 
 function resetRace() {
+  if (race.state === 'WARMUP') rlTrainStop(rl);
+  race.recorded = false;
   main_placeGrid();
   main_resetScore();
   main_initPassState();
@@ -4937,10 +6666,24 @@ function startRace(settings) {
   musicSetVolume(music, settings.musicVolume);
   musicStart(music);
   menuHide(menu);
+  if (labIsOpen(lab)) labHide(lab);
+  menu.root.style.visibility = '';
   resetRace();
+  // v5 warm-up: learning rivals that have never practised this scene train for a few seconds first (skippable)
+  const need = rlNeedsWarmup(rl, main_learnersInSlots());
+  const secs = lab.warmupSeconds == null ? 5 : lab.warmupSeconds;
+  if (need.length && secs > 0) {
+    rlTrainStart(rl, need, secs);
+    race.state = 'WARMUP'; race.warmNames = need.map((id) => main_algoDef(id).name).join(' · ');
+    race.warmMsgT = 0;
+  }
+}
+function main_warmupMessage(pr) {
+  hudShowMessage(hud, `RIVALS ARE LEARNING THIS TRACK\n${race.warmNames}  ${Math.round((pr || 0) * 100)}%\n(first race on this scene only) · SPACE to skip`);
 }
 
 function openMenu() {
+  if (race.state === 'WARMUP') rlTrainStop(rl);
   race.state = 'MENU';
   main_placeGrid();
   hudHideMessage(hud);
@@ -4952,6 +6695,7 @@ function openMenu() {
 
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
+  if (race.state === 'WARMUP' && (e.key === ' ' || e.key === 'Enter')) { rlTrainStop(rl); resetRace(); e.preventDefault(); return; }
   if ((e.key === 'r' || e.key === 'R') && race.state !== 'MENU') resetRace();
   else if (e.key === 'Escape' && race.state !== 'MENU') openMenu();
   else if (e.key === 'm' || e.key === 'M') {
@@ -4969,6 +6713,10 @@ function updateProgress(car) {
   const prevLap = Math.floor(car.prog);
   car.prog += d;
   const newLap = Math.floor(car.prog);
+  if (newLap > prevLap && newLap >= 1) { // v5: lap times for every car (Lab race records)
+    const lt = race.time - (car.lapStartT || 0); car.lapStartT = race.time;
+    if (car.bestLap == null || lt < car.bestLap) car.bestLap = lt;
+  }
   if (car.isPlayer && newLap > prevLap && newLap >= 1) {
     if (race.lapResets === 0) { race.nClean++; main_addScore(200, 'clean', 'CLEAN LAP', '#ffd24d'); }
     race.lapResets = 0;
@@ -5021,6 +6769,13 @@ function playerStatus() {
 
 function step(dt) {
   if (race.state === 'MENU') return; // cars wait on the grid while you pick settings
+  if (race.state === 'WARMUP') {
+    const st = rlTrainTick(rl, 40);
+    race.warmMsgT -= dt;
+    if (race.warmMsgT <= 0) { race.warmMsgT = 0.2; main_warmupMessage(st && st.progress); }
+    if (!st || !st.active) resetRace(); // trained: start the countdown
+    return;
+  }
   if (race.state === 'COUNTDOWN') {
     const before = Math.ceil(race.countdown);
     race.countdown -= dt;
@@ -5047,9 +6802,15 @@ function step(dt) {
     if (car.penaltyT > 0) { car.penaltyT -= dt; continue; } // frozen on the road
     let inp;
     if (car.isPlayer && !car.finished) inp = input;
-    else inp = updateAIInput(car, cars, world.obstacles, player); // AI, and autopilot after the player finishes
+    else if (car.isPlayer) inp = updateAIInput(car, cars, world.obstacles, player); // autopilot after the player finishes
+    else inp = rlDrive(rl, car, dt, { cars, player, obstacles: world.obstacles }); // v5: the rival's chosen algorithm
     updateCar(car, inp, dt, car.ghostT > 0 ? [] : world.obstacles);
     main_checkOffTrack(car, dt);
+    // v5: a rival stuck on the road (e.g. nosed into a wall by an untrained policy) is reset like an off-track car
+    if (!car.isPlayer && race.state !== 'COUNTDOWN') {
+      car.stuckT = Math.abs(car.speed) < 2 && !car.finished ? (car.stuckT || 0) + dt : 0;
+      if (car.stuckT > 5 && car.penaltyT <= 0) { car.stuckT = 0; car._keepNitro = car.nitro; main_respawn(car); }
+    }
     if (car.isPlayer && car.wallHit > 22 && !(race.wallToastT > 0)) { hudToast(hud, 'WALL!', '#ffb24d'); race.wallToastT = 1.0; }
   }
   resolveCarCollisions(cars.filter((c) => !(c.ghostT > 0)));
@@ -5076,6 +6837,11 @@ function step(dt) {
     musicCue(music, 'finish');
     musicSetMode(music, 'finish');
     main_finishScore();
+    if (!race.recorded) {
+      race.recorded = true;
+      rlRecordRace(rl, order.filter((c) => !c.isPlayer).map((c) => ({ algo: c.rlAlgo, place: c.place, finished: !!c.finished,
+        time: c.finished ? c.finishTime : null, bestLap: c.bestLap, resets: c.resets || 0 })));
+    }
     hudHideMessage(hud);
     hudShowResults(hud, main_buildResult(order));
   }
@@ -5088,7 +6854,7 @@ function step(dt) {
 openMenu();
 updateCamera(camera, player, 1 / 60);
 
-window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme };
+window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, _test: { main_checkOvertakes, main_grade } };
 
 // Menu camera: slow orbit around the starting grid, kept above the terrain
 function main_menuCamera(time) {
@@ -5100,10 +6866,14 @@ function main_menuCamera(time) {
 
 const clock = new THREE.Clock();
 let elapsed = 0;
+let main_frameN = 0;
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
   elapsed += dt;
   step(dt);
+  const labOpen = labIsOpen(lab);
+  if (race.state === 'MENU' && rlIsBusy(rl)) rlTrainTick(rl, labOpen ? 22 : 12); // Lab training / benchmark runs between frames
+  if (labOpen) labUpdate(lab);
   world.update(dt, elapsed, player);
   if (race.state === 'MENU') main_menuCamera(elapsed);
   else updateCamera(camera, player, dt);
@@ -5117,7 +6887,9 @@ function frame() {
     score: race.score, combo: race.combo, comboT: race.comboT,
     cars,
   });
-  renderer.render(scene, camera);
+  main_frameN = (main_frameN + 1) % 4;
+  // the Lab covers the scene and the warm-up is a still frame: render less, train more
+  if ((!labOpen && race.state !== 'WARMUP') || main_frameN === 0) renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

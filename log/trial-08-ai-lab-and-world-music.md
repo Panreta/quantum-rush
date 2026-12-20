@@ -1,0 +1,105 @@
+# Trial 08: AI Lab (learning rivals) + Arabic and Russian music + lapping bonus
+
+**Date:** 2026-12-20 · **Outcome:** ✅ shipped and deployed (music shipped early, on its own) · **Agents:** orchestrator + 5 new builders (6)
+
+## The request
+- "For the desert, some exotic music like the Arabic style. Also Russian-style music for the Moscow map."
+- "What's the algorithm for the car now? I want to change to some RL method, just as a trial, to see if each method is good
+  or not: one car tries multi-armed bandit, one Q-learning, one PPO, you name it, everything I can run on my computer
+  (skip DQN if it's too heavy). And a setting to choose which car uses which algorithm, and to compare them."
+- Arriving mid-round: "When I pass a car again after whole laps, add k·x + b: b is the normal overtake score and x is how many
+  full laps ahead I am. And use the score to give a grade from B to S++."
+- Also mid-round: "Did you deploy? The music is separate, so just deploy the music."
+
+## The answer to "what algorithm drives the cars now?"
+Before this trial every rival used the same hand-written rules ("Classic"). It aims at a point 12 m + 0.6 × speed ahead on its own
+lane, shifts lanes to dodge obstacles, and slows before corners by measuring how much the road turns 40 m and 90 m ahead.
+It also adds a little speed when it's behind you (rubber-banding), reverses when stuck, and fires nitro on straights and climbs.
+It never learns. It stays in the game as the **baseline** every learning method is compared against.
+
+## Why this shape
+Three pieces of work with nothing in common: **two music styles**, **a reinforcement-learning system**, and **a scoring rule**.
+The RL system splits cleanly along one seam, the *agent interface*: an environment and trainer on one side, the algorithms
+on the other. So the contract defines that seam precisely (observation, actions, reward, `act`/`learn`/`save`). That made it
+possible to run **five new builders at once**, each on a **new file**, while the orchestrator wired `main.js` and did the
+scoring rule itself.
+
+| Agent | Job this round | File |
+|---|---|---|
+| Orchestrator | Contract v5 (RL definitions + agent interface + music hooks + score rule), audio routing, assembler change, `main.js` wiring (rival → algorithm, warm-up, tags, race records), lapping bonus and grades, tests, both deploys | `CONTRACT.md`, `audio.js` (routing only), `assemble.sh`, `main.js`, `hud_camera.js` (grade colours) |
+| RL core builder | Environment (14 sensor readings, 12 actions, reward), trainer with equal compute per method, benchmark lap, saving, stats; algorithms **Classic, Bandit (UCB1 per track sector), Q-learning, SARSA, Cross-entropy (evolution)** | `rl_core.js` (new) |
+| Neural builder | A tiny neural-network library written from scratch (no downloads); **REINFORCE, PPO, Double DQN** | `rl_nets.js` (new) |
+| Lab UI builder | The AI LAB screen (rival pickers, train / benchmark buttons, live learning curves, comparison table, plain-language explanations) and a RIVALS row in the menu | `lab_ui.js` (new), `menu.js` |
+| Arabic music builder | Original desert score: Hijaz and Bayati scales (incl. the quarter-tone), oud, qanun, ney, darbuka, riq | `audio_arabic.js` (new) |
+| Russian music builder | Original Moscow score: A minor folk dance, balalaika, domra, bayan, sleigh bells, church bell, choir pad; race sections speed up | `audio_russian.js` (new) |
+
+```
+                    Contract v5 (the agent interface is the seam)
+                                     │
+   ┌──────────────┬──────────────────┼────────────────┬───────────────┐   all parallel, all NEW files
+   ▼              ▼                  ▼                ▼               ▼
+ RL core       Neural RL          Lab UI          Arabic music    Russian music
+ (env, trainer, (MLP, PPO,        (screen,        (desert)        (Moscow)
+  5 methods)    REINFORCE, DQN)    menu row)
+   │              │ tested on a toy    │ tested on a
+   │              │ task first, then   │ mock first, then          ← meanwhile the orchestrator writes main.js
+   │              │ on the real core   │ on the real core            wiring + the lapping bonus
+   └──────────────┴────────┬───────────┘
+                           ▼                      music ──► shipped EARLY on its own (user asked)
+              merge ─► smoke test ─► trained race test ─► score unit test ─► deploy
+```
+
+## Coordination details worth noting
+- **A private build per builder.** `assemble.sh` now takes an output path and skips parts that don't exist yet, so five builders
+  could each build and test their own copy of the game without overwriting each other's `index.html`.
+- **Stubs and mocks again.** The neural builder proved its maths on a toy problem (with a gradient check) before the real
+  environment existed. The Lab UI builder drew its screen from a fake data source. Both switched to the real core when it appeared.
+- **Shipping a slice early.** Halfway through, the user asked for the music alone. Because the music lived in separate files, the
+  orchestrator built a copy of the *already-live* game plus only the three audio files, tested it, and deployed it. The
+  unfinished RL work never touched the live site.
+- **A mid-round request went to the agent that owned the file.** The lapping bonus only touched `main.js`, which the orchestrator
+  owns, so it was added to the contract and done without disturbing any builder.
+
+## The methods you can now compare
+| Method | Family | How it learns, in one line |
+|---|---|---|
+| Classic | rules (baseline) | Doesn't learn: hand-written steering and braking rules |
+| Bandit | multi-armed bandit | Tries 5 driving styles on each of 16 track sectors and keeps the style that scores best there (UCB1) |
+| Q-learning | tabular RL | A 1,000-situation × 12-action table of "how good is this move here", updated after every decision |
+| SARSA | tabular RL | Same table, but learns from the moves it actually takes (more cautious) |
+| Cross-entropy | evolution | Tries 16 random variations of a simple driver, keeps the best 4, repeats |
+| REINFORCE | policy gradient | A small neural net; moves that led to good laps become more likely |
+| PPO | policy gradient | Like REINFORCE but takes small, safe steps, so it learns steadily |
+| Double DQN | value network | A neural net version of Q-learning with a replay memory (slowest to learn here) |
+
+Every method gets the same sensors (14 numbers: lane position, angle to the road, speed, upcoming curves, slope, grip,
+hazards, nitro) and the same 12 actions (left/straight/right × gas/coast/brake/gas+nitro). Races never learn, so a race is a
+fair test. Learning happens in the Lab or in a short warm-up before a car's first race on a scene.
+
+## Verification
+| Check | Result |
+|---|---|
+| Race on Alien Pass after a 5 s warm-up per method (best lap) | PPO 29.4 s · Bandit 34.9 s · Classic 44.8 s · Q-learning 70.6 s · DQN no lap yet (7 resets) |
+| Neural builder's benchmark laps (Alien, 20 s training) | PPO 30.9 s · REINFORCE 33.0 s · Classic 41.5 s · DQN 50.6 s |
+| Core builder's benchmark laps (Alien, 12 s each) | Cross-entropy 30.4 · Q-learning 34.1 · Bandit 35.0 · SARSA 36.0 · Classic 42.0 s |
+| Lapping bonus unit test (pass at 0/1/2/3 laps ahead) | +100 / +250 / +400 / +550, passed back −50 ✅ |
+| Grades for 3-lap scores 1500/1700/2200/2800/3600 | B / A / S / S+ / S++ ✅ |
+| Training speed | core methods ≈ 200k decisions/s; neural ≈ 3k–20k/s; a training tick stays within its time budget |
+| Music: desert and Moscow in menu, race, finish, scene switching | sound in every mode, no clipping, no errors ✅ |
+| Console errors (full game) | none ✅ |
+
+## What went wrong and how it was caught
+- **The first race test looked broken** (the PPO and DQN cars barely moved). The orchestrator had skipped the warm-up in the
+  test, so those cars were untrained. Re-running with the warm-up gave the table above. **Lesson:** test learning systems in
+  the state a player will actually see.
+- **Warm-up was slow** because training shared each frame with 3D rendering. Fix: during the warm-up the still scene is redrawn
+  only every 4th frame, and training gets a bigger slice of each frame.
+- **The Lab drew on top of a still-visible menu.** The menu is now hidden while the Lab is open.
+- **Honest weak spots (reported by builders, not hidden):** Q-learning and SARSA are weak on the Great Wall and Moscow with short
+  training (the 1,000-box table is coarse at high speed). DQN needs much more training than the others. The learned drivers
+  have no obstacle sensor, so obstacles cost them time in races.
+
+## Lessons
+- **For an ML feature, the contract is the experiment design.** Fixing the sensors, actions, reward and time budget in one
+  place is what makes the comparison fair, and it is also what let six methods be built by two agents in parallel.
+- **Ship slices when the user asks.** Independent files made it possible to deploy the music on its own in minutes.

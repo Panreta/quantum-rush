@@ -369,7 +369,7 @@ function hudScorePopup(hud, text, color) {
   while (hud.pops.children.length > 4) hud.pops.removeChild(hud.pops.firstChild);
 }
 
-const HUD_GRADE_COL = { S: '#ffd24a', A: '#38e8ff', B: '#5dff8a', C: '#ffffff', D: '#8a93a6' };
+const HUD_GRADE_COL = { 'S++': '#ff5cf0', 'S+': '#ffb02e', S: '#ffd24a', A: '#38e8ff', B: '#5dff8a', C: '#ffffff', D: '#8a93a6' }; // [orchestrator v5] B → S++
 
 function hudShowResults(hud, r) {
   const el = hud.results;
@@ -407,7 +407,8 @@ function hudShowResults(hud, r) {
   add(mid, 'div', 'r_big', Math.round(r.score || 0).toLocaleString('en-US'));
   if (r.isNewBest) add(add(mid, 'div', 'r_best'), 'span', 'r_new', 'NEW BEST');
   else add(mid, 'div', 'r_best', 'BEST ' + Math.round(r.best || 0).toLocaleString('en-US'));
-  const g = add(fin, 'div', 'r_grade', r.grade || 'D');
+  const g = add(fin, 'div', 'r_grade', r.grade || 'B');
+  if ((r.grade || '').length > 1) { g.style.width = 'auto'; g.style.padding = '0 14px'; g.style.minWidth = '84px'; } // S+ / S++
   g.style.color = HUD_GRADE_COL[r.grade] || '#fff';
   add(el, 'div', 'r_foot', 'R race again · ESC settings');
   el.scrollTop = 0;

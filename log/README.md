@@ -12,6 +12,7 @@ game: who did what, in what order, what went wrong, and what we learned. There i
 | [05](trial-05-settings-and-music.md) | 2026-12-20 | Choose laps in a settings menu + original music | Contract v3.2 → 2 parallel builders (new modules) → integrate → end-to-end test | 3 | ✅ Shipped. All flow checks pass |
 | [06](trial-06-scenes-and-score.md) | 2026-12-20 | 4 scenes, a track per scene, score system | Contract v4 → 4 builders → 2 mid-flight changes (resume builders, fence off QA) → published | 7 | ✅ Shipped and online |
 | [07](trial-07-solid-walls-and-music.md) | 2026-12-20 | Solid walls + Chinese-style music on the Great Wall | Contract v4.3 → 4 resumed builders in parallel → test → deploy | 5 | ✅ Shipped and deployed. Walls hold at 216 km/h |
+| [08](trial-08-ai-lab-and-world-music.md) | 2026-12-20 | AI Lab: 8 driving methods (bandit, Q-learning, SARSA, evolution, REINFORCE, PPO, DQN vs rules), Arabic + Russian music, lapping bonus | Contract v5 (agent interface as the seam) → 5 new builders on new files in parallel → music shipped early → merge → trained-race test → deploy | 6 | ✅ Shipped. PPO lapped fastest (29.4 s vs rules 44.8 s) |
 
 ## How to read a trial file
 
@@ -41,6 +42,8 @@ Trial 05   contract additions ─► 2 builders on NEW modules (menu, music) + o
 Trial 06   contract v4 ─► 4 builders ─► requirements changed twice mid-flight: contract v4.1/v4.2, RESUME the same builders,
            fence off the running QA, orchestrator pre-validates shared track geometry ─► test ─► publish online
 Trial 07   contract v4.3 ─► 4 resumed builders (colliders · grid · collision physics · Chinese music) ─► test ─► push
+Trial 08   contract v5 = an interface seam ─► 5 NEW-file builders in parallel (private test builds, mocks) ─►
+           user-requested slice (music) deployed early ─► merge ─► trained-race test ─► deploy
 ```
 
 The core idea stayed the same: **one contract, one owner per file, builders in parallel, an independent tester.**

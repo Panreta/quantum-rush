@@ -341,3 +341,101 @@ Gate ARCHES: only the pillars collide, never the span over the road.
 
 ### main.js (ORCHESTRATOR)
 - Calls `musicSetTheme(music, theme)` at startup and on every theme switch. A small camera shake + the cue on a hard wall hit is optional.
+
+## v5 change (user request): AI LAB with learning rivals + Arabic music (desert) + Russian music (Moscow) (Trial 08)
+
+Assembly order is now: world → landmarks → vehicles → hud_camera → audio → **audio_arabic → audio_russian → rl_core →
+rl_nets** → menu → **lab_ui** → main. `sh swarm/assemble.sh /tmp/<you>/index.html` writes a private copy for your own tests
+(missing parts are skipped), so parallel builders never clobber each other. Never edit a file you don't own.
+Test hook: main exposes `window.__game.rl` (the RL lab object) and `window.__game.lab` (the Lab UI).
+
+### Today's rival AI (baseline, unchanged): "Classic" = `updateAIInput` in vehicles.js
+Pure pursuit to a point (12 + 0.6·speed) m ahead on its own lane, obstacle-dodge lane shifts, corner slow-down from the
+track's heading change 40/90 m ahead, rubber band to the player, stuck → reverse, nitro on straights/climbs. No learning.
+
+### Shared RL definitions (owned by rl_core.js; everything else uses them)
+- Decision rate: one decision every `RL_DT = 1/15` s; the chosen input is held in between. Training physics step is
+  `1/30` s (2 physics steps per decision). In races, `rlDrive` accumulates the real frame dt and decides when ≥ RL_DT.
+- Actions `RL_ACTIONS` (12): index = steer*4 + thr. steer: 0 left, 1 straight, 2 right. thr: 0 gas, 1 coast, 2 brake,
+  3 gas+nitro. Each maps to an input `{up,down,left,right,nitro}` (booleans, same as the keyboard).
+- Observation `rlObserve(car)` → Float32Array(RL_OBS_N = 14), all roughly in [-1, 1]:
+  0 lateral offset / halfWidth (clip ±2) · 1 heading error vs track tangent / (π/2) (clip ±2; + = car points LEFT of the
+  track direction, i.e. the side `input.left` turns towards) · 2 speed / 50 · 3 sideways (drift) velocity / 20 ·
+  4,5,6 signed track heading change from here to 15/35/70 m ahead, radians clip ±1.5 (+ = track turns left) ·
+  7 slope: (roadY(+30 m) − roadY(here))/30 × 4, clip ±1 · 8 grip under the car: ice 1, snow/water 0.5, else 0 ·
+  9 hazard 20 m ahead at the current lateral offset: ice/water/fire/grass +1, nitro pad −1, road 0 ·
+  10 nitro charges / 3 · 11 nitro burning (0/1) · 12 airborne (0/1) · 13 off-road distance: max(0, dist − halfWidth)/5, clip 1.
+- Reward per decision (identical in training and evaluation): `0.1 × Δprogress (m along the track, signed)`
+  − `0.05` if off the road (dist > halfWidth) − `0.3` on a wall hit (car._wallT just set) − `5` on a failure termination.
+- Tabular state `rlStateIndex(obs)` → 0..999: lateral 5 bins × heading error 5 × speed 4 × curve@35 m 5 × grip 2.
+- Training episode: start at a random t, random lateral ±(halfWidth−3), heading noise ±0.25 rad, speed 0–35, nitro
+  charges 0–3; up to 20 s sim (300 decisions). Fail-terminate if off the road by > 2 m for > 1.0 s, stuck (speed < 2 for
+  3 s after the first 2 s), or wrong way (heading error > 100° for 1.5 s). No other cars in training.
+- Metric "pace" = metres of track progress per sim second over the episode. Curves are pace vs env steps (and vs compute s).
+
+### Agent interface (every algorithm, both rl_core.js and rl_nets.js)
+`rlRegisterAlgo(def)` at top level of your file, where `def = { id, name, short, family, color, desc, how, create() }`
+- `id`: 'classic' 'bandit' 'qlearn' 'sarsa' 'cem' (rl_core) · 'reinforce' 'ppo' 'dqn' (rl_nets).
+- `name` e.g. 'PPO', `short` ≤ 6 chars for tags, `family` ('baseline'|'bandit'|'tabular'|'evolution'|'policy gradient'|
+  'value network'), `color` css hex, `desc` one plain-English sentence, `how` 2–3 sentences "how it learns" for the Lab.
+- `create()` → agent:
+  - `act(obs, info, explore)` → an action index 0..11 OR an input object (classic/bandit may return inputs).
+    `info = { car, t (track 0..1), sector (0..15), dist, lateral, obstacles, cars, player }`. explore=true while
+    training, false in races and benchmarks (greedy / mean policy).
+  - `learn(tr)` (training only) with `tr = { obs, a, r, obs2, done, info }`; `a` is what act returned.
+  - `endEpisode(ret)` optional, `save()` → plain JSON (≤ 150 KB when stringified; round floats to 4 decimals),
+    `load(json)`, `params()` → number of learned numbers (shown in the comparison).
+- Brains are per scene: one shared brain per (algorithm, theme); every rival car using that algorithm drives with it.
+- Races never learn (they are fair evaluations); learning happens in the Lab and in the pre-race warm-up.
+
+### rl_core.js (RL CORE builder) public API (prefix `rl_` / `RL_` for privates)
+`createRL()` → lab; `rlSetWorld(lab, world)` (theme switch: stop training, save, load that scene's brains);
+`rlGetSlots(lab)` / `rlSetSlots(lab, ids[5])` (algorithm per rival, persisted in localStorage `quantumRushLab`, default
+['classic','bandit','qlearn','ppo','dqn']); `rlTrainStart(lab, ids, secondsEach)` (Infinity = until stopped; all ids are
+trained round-robin with EQUAL compute time); `rlTrainStop(lab)`; `rlTrainTick(lab, budgetMs)` (main calls it every frame
+while in the menu/warm-up; must never exceed the budget by much) → `{ active, progress, current }`;
+`rlBenchStart(lab, ids)` (one greedy lap from the start line per id, with the race's off-track rule: 3 s grace, then
+respawn on the road + 1.5 s penalty; results in stats); `rlIsBusy(lab)`; `rlResetBrain(lab, id)`;
+`rlNeedsWarmup(lab, ids)` → ids with < `RL_WARM_STEPS` (default 40000) env steps on this scene;
+`rlDrive(lab, car, dt, ctx)` → input for `car` using algorithm `car.rlAlgo` (ctx = { cars, player, obstacles });
+`rlRecordRace(lab, rows)` rows = [{ algo, place, finished, time, bestLap, resets }] (persist per theme);
+`rlGetStats(lab)` → `{ theme, algos: { [id]: { def, episodes, steps, computeMs, curve:[{steps, ms, pace}] (≤ 300 pts),
+recentPace, bestPace, failRate, bench: {lapTime|null, resets, walls, done} | null, race: {races, wins, avgPlace, bestLap} } } }`;
+`RL_ALGOS` (registry object keyed by id, in registration order).
+Persistence: brains `quantumRushRL:<theme>:<id>`, stats `quantumRushRLStats` (wrap all storage in try/catch; drop
+oldest data if quota is hit). The env cars are created with `createCar(new THREE.Group(), …)` (never added to the scene).
+
+### rl_nets.js (NEURAL builder) — prefix `rln_` / `RLN_`
+A tiny dependency-free MLP (Float32Array weights, tanh/relu, Adam, manual backprop). Registers 'reinforce' (policy
+gradient with a value baseline), 'ppo' (clipped PPO actor-critic, GAE), 'dqn' (small Double DQN, replay buffer, target
+net, ε-greedy). Laptop budget: hidden ≤ 64, PPO rollout ≈ 2048, DQN train every 4 steps with batch 32.
+
+### lab_ui.js + menu.js (LAB UI builder) — prefix `lab_` / `LAB_`
+Menu gets a RIVALS row (summary of the 5 algorithms) whose button opens the AI LAB. `menu.onLab` callback, and
+`menuSetRivals(menu, rivals)` with rivals = [{ name, color (css), algo (id), short }] × 5. `createLab(rl, rivals)` → ui
+(rivals = [{ name, color }] in slot order); `labShow(ui)`, `labHide(ui)`, `labIsOpen(ui)`, `labUpdate(ui)` (main
+calls every frame while open; redraw ≤ 4 Hz); `ui.onClose`, `ui.onSlotsChange(ids)`. Contents: 5 rival slots (car name +
+color + algorithm picker), train buttons (10 s / 30 s / 60 s each, continuous, stop), benchmark, reset brain, warm-up
+setting (`ui.warmupSeconds`, 0/5/10/20, default 5, stored in `quantumRushLab`), a live learning-curve chart (pace vs
+env steps, one coloured line per algorithm), and a comparison table (episodes, env steps, compute s, recent pace, best
+pace, fail %, benchmark lap, races / wins / avg place, learned numbers). Plain-language "how it learns" text per algorithm.
+
+### main.js (ORCHESTRATOR)
+Owns `car.rlAlgo` (from the slots), the WARMUP race state (trains untrained selected algorithms before the countdown,
+skippable), per-car lap timing for AI cars, `rlRecordRace` at race end, algorithm tags above rival cars and in results.
+
+### Music: audio_arabic.js (ARABIC builder, prefix `aud_ar` / `AUD_AR`), audio_russian.js (RUSSIAN builder, `aud_ru` / `AUD_RU`)
+audio.js (orchestrator-edited) already routes the scene to the style: desert → 'ar_' modes, moscow_winter → 'ru_'
+modes, with buses/sends `m.buses.ar_race` etc. Each style file defines exactly:
+`aud_XxRaceStep(m, t, s)`, `aud_XxCalmStep(m, t, s, bright, bus, send)`, `aud_XxFinishStep(m, t, s)` (each schedules
+step `s` at time `t` and returns the step duration in seconds, so tempo changes are allowed) and `aud_XxCue(m, name, t, bus)`
+(returns true if it played the cue: 'count' 'go' 'lap' 'finish' 'nitro'). Use the shared helpers `aud_tone`, `aud_noise`,
+`aud_mtof`, `m.intensity` (0..1, rises on the last lap). Race bus sends: ar 108 BPM, ru 136 BPM; menu ar 76 / ru 72;
+finish ar 108 / ru 120. Keep private state on `m.ar` / `m.ru`. ORIGINAL melodies only: no existing songs or folk tunes
+(no Kalinka, Korobeiniki, Katyusha, Misirlou, etc.).
+
+### Score v5 (main.js only, user request): lapping bonus + new grade scale
+An overtake is worth `(b + k·x) × combo`, with b = 100 (the old overtake score), k = 150, and x = how many FULL laps you
+were already ahead of that car when you passed it (x = 0 the first time you pass it, x = 1 when you lap it, x = 2 when you
+lap it twice…). Detected by `floor(player.prog − car.prog)` going up by one (with the same small hysteresis); going down
+by one = you were passed (−50, the existing rule). Grades now go B → A → S → S+ → S++ (B is the floor).

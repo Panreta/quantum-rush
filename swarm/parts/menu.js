@@ -1,6 +1,6 @@
-// menu.js - pre-race settings overlay. Public: createMenu, menuShow, menuHide, menuIsOpen.
+// menu.js - pre-race settings overlay. Public: createMenu, menuShow, menuHide, menuIsOpen, menuSetRivals (+ menu.onLab, menu.suspended).
 const MENU_KEY = 'quantumRushSettings';
-const MENU_ROWS = ['scene', 'laps', 'music', 'start'];
+const MENU_ROWS = ['scene', 'laps', 'music', 'rivals', 'start'];
 const MENU_SCENES = [
   { id: 'alien', name: 'Alien Pass', desc: 'Neon pass under a ringed planet', sw: ['#0b1030', '#38e8ff', '#ff3df0', '#8a4dff', '#ffd36b'] },
   { id: 'moscow_winter', name: 'Moscow', desc: 'Snowy streets, onion domes, red towers', sw: ['#eaf3ff', '#9cc4e8', '#c8283c', '#2f6b4f', '#e8b83c'] },
@@ -60,6 +60,16 @@ function menu_css() {
   #menu_sdesc{font-size:clamp(10px,2.5vw,12px);color:rgba(200,240,255,.7);margin-top:3px;text-shadow:none}
   #menu_sw{display:flex;gap:4px;justify-content:center;margin-top:6px}
   #menu_sw i{display:block;width:clamp(18px,5vw,30px);height:clamp(7px,1.4vh,10px);border-radius:3px;border:1px solid rgba(255,255,255,.35)}
+  .menu_riv{flex-direction:column;align-items:stretch;gap:8px}
+  .menu_rivtop{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  #menu_labbtn{border:1px solid #ff3df0;background:rgba(255,61,240,.18);color:#fff;border-radius:10px;padding:7px 12px;font:900 clamp(11px,2.8vw,13px) ui-monospace,Menlo,monospace;
+    letter-spacing:2px;cursor:pointer;white-space:nowrap;text-shadow:0 0 8px #ff3df0;transition:background .12s,box-shadow .12s}
+  #menu_labbtn:hover{background:rgba(255,61,240,.4);box-shadow:0 0 14px rgba(255,61,240,.7)}
+  #menu_chips{display:flex;flex-wrap:wrap;gap:5px}
+  .menu_chip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;border:1px solid var(--c,#38e8ff);background:rgba(10,15,30,.7);
+    font-size:clamp(9px,2.3vw,11px);letter-spacing:1px;color:#e8fbff;text-shadow:none;white-space:nowrap}
+  .menu_chip i{display:block;width:8px;height:8px;border-radius:50%;background:var(--c,#38e8ff);box-shadow:0 0 6px var(--c,#38e8ff)}
+  .menu_chip em{font-style:normal;color:var(--c,#38e8ff);font-weight:bold}
   #menu_best{text-align:center;font-size:clamp(12px,3vw,15px);letter-spacing:3px;color:#ffd36b;margin:2px 0 4px;text-shadow:0 0 8px rgba(255,211,107,.6)}
   #menu_help{border-top:1px solid rgba(56,232,255,.2);padding-top:clamp(8px,1.6vh,12px);text-align:center;font-size:clamp(10px,2.6vw,12px);line-height:1.8;color:rgba(200,240,255,.75);letter-spacing:1px;text-shadow:none}
   #menu_help b{color:#ff9af6}
@@ -101,19 +111,24 @@ function createMenu(initial) {
         <div class="menu_lbl"><b>MUSIC</b><small id="menu_mtxt"></small></div>
         <div class="menu_ctl"><button class="menu_btn" data-act="mus-" type="button" tabindex="-1">−</button><div id="menu_bar"></div><button class="menu_btn" data-act="mus+" type="button" tabindex="-1">+</button></div>
       </div>
+      <div class="menu_row menu_riv" data-row="3">
+        <div class="menu_rivtop"><div class="menu_lbl"><b>RIVALS</b><small>who you race against</small></div><button id="menu_labbtn" data-act="lab" type="button" tabindex="-1">AI LAB ›</button></div>
+        <div id="menu_chips"></div>
+      </div>
       <div id="menu_best"></div>
-      <button id="menu_start" data-row="3" type="button" tabindex="-1">START RACE</button>
+      <button id="menu_start" data-row="4" type="button" tabindex="-1">START RACE</button>
       <div id="menu_help"><b>↑↓←→</b> drive · <b>SHIFT/N</b> nitro · <b>R</b> restart · <b>ESC</b> menu · <b>M</b> mute music</div>
     </div>`;
   document.body.appendChild(root);
 
-  const m = { root, theme, highScores: {}, laps, musicStep: step, focus: 3, open: false, onChange: null, onStart: null, _timer: 0 };
+  const m = { root, theme, highScores: {}, laps, musicStep: step, focus: 4, open: false, suspended: false, rivals: [], onChange: null, onStart: null, onLab: null, _timer: 0 };
   const $ = (id) => root.querySelector(id);
   const sname = $('#menu_sname'), sdesc = $('#menu_sdesc'), sw = $('#menu_sw'), sub = $('#menu_sub'), best = $('#menu_best');
   for (let i = 0; i < 5; i++) sw.appendChild(document.createElement('i'));
   const lapsEl = $('#menu_laps'), barEl = $('#menu_bar'), mtxt = $('#menu_mtxt');
   for (let i = 0; i < 10; i++) barEl.appendChild(document.createElement('i'));
-  const rows = [$('[data-row="0"]'), $('[data-row="1"]'), $('[data-row="2"]'), $('#menu_start')];
+  const rows = [$('[data-row="0"]'), $('[data-row="1"]'), $('[data-row="2"]'), $('[data-row="3"]'), $('#menu_start')];
+  const chipsEl = $('#menu_chips');
 
   function settings() { return { theme: m.theme, laps: m.laps, musicVolume: m.musicStep / 10 }; }
   function render() {
@@ -126,6 +141,13 @@ function createMenu(initial) {
     lapsEl.textContent = m.laps;
     [...barEl.children].forEach((el, i) => el.classList.toggle('on', i < m.musicStep));
     mtxt.textContent = m.musicStep === 0 ? 'OFF' : 'volume ' + m.musicStep + '/10';
+    chipsEl.textContent = '';
+    (m.rivals || []).forEach((r) => {
+      const c = document.createElement('span'); c.className = 'menu_chip'; c.style.setProperty('--c', r.color || '#38e8ff');
+      const dot = document.createElement('i'); const nm = document.createElement('span'); nm.textContent = String(r.name || '').toUpperCase() + ' \u00b7 ';
+      const al = document.createElement('em'); al.textContent = String(r.short || r.algo || '?').toUpperCase();
+      c.appendChild(dot); c.appendChild(nm); c.appendChild(al); chipsEl.appendChild(c);
+    });
     rows.forEach((r, i) => r.classList.toggle('menu_focus', i === m.focus));
   }
   function save() {
@@ -151,6 +173,7 @@ function createMenu(initial) {
     save();
     if (typeof m.onStart === 'function') m.onStart(settings());
   }
+  function openLab() { save(); if (typeof m.onLab === 'function') m.onLab(); }
   m._start = start;
   m._render = render;
 
@@ -163,22 +186,23 @@ function createMenu(initial) {
       if (a === 'sc-') change(0, -1); else if (a === 'sc+') change(0, 1);
       else if (a === 'laps-') change(1, -1); else if (a === 'laps+') change(1, 1);
       else if (a === 'mus-') change(2, -1); else if (a === 'mus+') change(2, 1);
+      else if (a === 'lab') { render(); openLab(); return; }
     } else if (e.target.closest('#menu_start')) { render(); start(); return; }
     render();
   });
 
   window.addEventListener('keydown', (e) => {
-    if (!m.open) return;
+    if (!m.open || m.suspended || window.__quantumLabOpen) return;
     let k = e.key;
     const map = { w: 'ArrowUp', W: 'ArrowUp', s: 'ArrowDown', S: 'ArrowDown', a: 'ArrowLeft', A: 'ArrowLeft', d: 'ArrowRight', D: 'ArrowRight' };
     if (map[k]) k = map[k];
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (k === 'ArrowUp' || k === 'ArrowDown') {
-      m.focus = (m.focus + (k === 'ArrowUp' ? 3 : 1)) % 4; render();
+      m.focus = (m.focus + (k === 'ArrowUp' ? 4 : 1)) % 5; render();
     } else if (k === 'ArrowLeft' || k === 'ArrowRight') {
       change(m.focus, k === 'ArrowLeft' ? -1 : 1);
     } else if (k === 'Enter' || k === ' ' || k === 'Spacebar') {
-      start();
+      if (m.focus === 3) openLab(); else start();
     } else return;
     e.preventDefault(); e.stopImmediatePropagation();
   }, true);
@@ -190,7 +214,7 @@ function createMenu(initial) {
 function menuShow(menu) {
   clearTimeout(menu._timer);
   menu.open = true;
-  menu.focus = 3;
+  menu.focus = 4;
   menu.root.style.display = 'flex';
   void menu.root.offsetWidth;
   menu.root.classList.add('menu_vis');
@@ -213,6 +237,11 @@ function menuIsOpen(menu) {
 
 function menuGetSettings(menu) {
   return { theme: menu.theme, laps: menu.laps, musicVolume: menu.musicStep / 10 };
+}
+
+function menuSetRivals(menu, rivals) {
+  menu.rivals = Array.isArray(rivals) ? rivals : [];
+  if (menu._render) menu._render();
 }
 
 function menuSetHighScores(menu, map) {

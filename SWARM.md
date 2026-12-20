@@ -50,6 +50,10 @@
 | Landmarks (Trial 06) | `parts/landmarks.js` | `buildLandmarks` (scenery + colliders per scene) |
 | Menu (Trial 05) | `parts/menu.js` | `createMenu`, `menuShow`, `menuHide`, `menuIsOpen`, `menuGetSettings` |
 | Audio (Trial 05) | `parts/audio.js` | `createMusic`, `musicStart`, `musicSetMode`, `musicSetIntensity`, `musicSetVolume`, `musicToggleMute`, `musicCue` |
+| RL core (Trial 08) | `parts/rl_core.js` | RL environment, trainer, benchmark, stats; Classic, Bandit, Q-learning, SARSA, Cross-entropy |
+| Neural RL (Trial 08) | `parts/rl_nets.js` | tiny MLP; REINFORCE, PPO, Double DQN |
+| Lab UI (Trial 08) | `parts/lab_ui.js`, `parts/menu.js` | AI LAB screen, RIVALS menu row |
+| Music styles (Trial 08) | `parts/audio_arabic.js`, `parts/audio_russian.js` | desert and Moscow scores plugged into `audio.js` |
 | QA | fixes in any `parts/*.js` | test report + evidence |
 
 ## Rules
@@ -67,14 +71,18 @@
 11. **Resume builders instead of spawning new ones.** They keep the context of their own file and harness (Trials 06–07).
 12. **Fence off, don't kill.** When requirements change under a running tester, restrict its scope instead of discarding its work.
 13. **Deploy after every round** (the user's standing rule). Live at https://panreta.github.io/quantum-rush/
+14. **Private builds for parallel builders.** `assemble.sh <path>` writes a private copy and skips missing parts (Trial 08).
+15. **Ship independent slices early when asked.** Build the live version + only the finished files, test, deploy (Trial 08).
+16. **For learning features, the contract is the experiment design**: sensors, actions, reward and compute budget are fixed once, so every method is compared fairly (Trial 08).
 
 ## Files
 ```
 index.html            the game (generated, open this)
 SWARM.md              this document (current structure)
 log/                  one human-readable file per trial + index
-swarm/CONTRACT.md     interface contract v3 + v3.2 additions
+swarm/CONTRACT.md     interface contract v3 → v5 (each round appends a section)
 swarm/assemble.sh     merge step
-swarm/parts/          world.js · landmarks.js · vehicles.js · hud_camera.js · audio.js · menu.js · main.js
+swarm/parts/          world.js · landmarks.js · vehicles.js · hud_camera.js · audio.js · audio_arabic.js · audio_russian.js ·
+                      rl_core.js · rl_nets.js · menu.js · lab_ui.js · main.js
 swarm/v1/             the original Trial 01 contract and parts, kept for reference
 ```
