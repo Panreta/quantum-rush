@@ -134,3 +134,13 @@ investigating the strong DQN kept running in the background (it only reads files
 **Change:** ESC opens a PAUSED panel (Resume · Restart · Main menu, keys ESC / R / Q). Everything freezes while paused. The
 race also auto-pauses if you switch windows.
 **Check:** paused → race clock frozen for 3 s; ESC → resumes; R from pause → new countdown; Main menu button → menu. No errors.
+
+## Follow-up 4 (same day): "start from scratch" before every race
+**Request:** "Do we have a setting that always cleans the parameters of each model before every game start?" (We didn't.
+Brains were kept per scene, and only the per-method Reset button wiped one.)
+**Shape:** orchestrator alone: one new setting in `lab_ui.js` and one start-of-race hook in `main.js` → test → deploy.
+**Change:** AI Lab → "BEFORE EACH RACE: Keep what they learned / Start from scratch" (default: keep). With "start from
+scratch", every race start, including R and pause → Restart, wipes each learning rival and then lets them relearn during the
+warm-up. That turns every race into a "who learns fastest in N seconds" contest.
+**Check:** with 2.5 s warm-up, Q-learning went from ≈36k to ≈658k practice moves, PPO from ≈1k to ≈15k and DQN from ≈1k to
+≈6k after an R restart. In keep mode, practice carried over between races. No errors.

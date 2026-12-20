@@ -452,3 +452,8 @@ by one = you were passed (−50, the existing rule). Grades now go B → A → S
 ESC toggles a pause panel during the warm-up, countdown, race and results (the race clock, physics, AI and training freeze;
 music is quieter). Panel buttons: Resume (ESC), Restart (R), Main menu (Q). The race also pauses when the window loses focus.
 Q on the results screen returns to the menu. Help texts say "ESC pause".
+
+### v5.3 (user request, orchestrator alone): optional "start from scratch" before every race
+Lab setting `ui.freshEachRace` (stored in `quantumRushLabUI.fresh`, default false). When on, every race start (START, R,
+pause → Restart) calls `rlResetBrain` for each learning algorithm in the slots, then the warm-up trains them from zero
+(with warm-up Off they race untrained). Race records survive a reset; curves and brains do not.

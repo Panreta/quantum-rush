@@ -334,8 +334,16 @@ function startRace(settings) {
   menuHide(menu);
   if (labIsOpen(lab)) labHide(lab);
   menu.root.style.visibility = '';
+  main_beginRace();
+}
+// Every race start (menu START, R restart, pause → Restart) goes through here.
+function main_beginRace() {
+  if (race.state === 'WARMUP') rlTrainStop(rl);
   resetRace();
-  // v5 warm-up: learning rivals that have never practised this scene train for a few seconds first (skippable)
+  // v5.3 (user request): optional "start from scratch" — wipe every learning rival's brain before each race
+  race.fresh = !!lab.freshEachRace;
+  if (race.fresh) for (const id of main_learnersInSlots()) rlResetBrain(rl, id);
+  // v5 warm-up: learning rivals that have never practised this scene (or were just wiped) train first (skippable)
   const need = rlNeedsWarmup(rl, main_learnersInSlots());
   const secs = lab.warmupSeconds == null ? 5 : lab.warmupSeconds;
   if (need.length && secs > 0) {
@@ -343,9 +351,10 @@ function startRace(settings) {
     race.state = 'WARMUP'; race.warmNames = need.map((id) => main_algoDef(id).name).join(' · ');
     race.warmMsgT = 0;
   }
+  main_updateBest();
 }
 function main_warmupMessage(pr) {
-  hudShowMessage(hud, `RIVALS ARE LEARNING THIS TRACK\n${race.warmNames}  ${Math.round((pr || 0) * 100)}%\n(first race on this scene only) · SPACE to skip`);
+  hudShowMessage(hud, `${race.fresh ? 'RIVALS START FROM SCRATCH' : 'RIVALS ARE LEARNING THIS TRACK'}\n${race.warmNames}  ${Math.round((pr || 0) * 100)}%\n${race.fresh ? '(fresh brains every race)' : '(until they have practised this scene)'} · SPACE to skip`);
 }
 
 function openMenu() {
@@ -388,7 +397,7 @@ main_pauseEl.addEventListener('click', (e) => {
   const b = e.target.closest('[data-p]'); if (!b) return;
   const a = b.dataset.p;
   main_setPaused(false);
-  if (a === 'restart') resetRace(); else if (a === 'menu') openMenu();
+  if (a === 'restart') main_beginRace(); else if (a === 'menu') openMenu();
 });
 window.addEventListener('blur', () => { if (race.state === 'RACING' || race.state === 'COUNTDOWN') main_setPaused(true); }); // auto-pause when you switch windows
 
@@ -396,13 +405,13 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.key === 'Escape' && race.state !== 'MENU') { main_setPaused(!race.paused); e.preventDefault(); return; }
   if (race.paused) {
-    if (e.key === 'r' || e.key === 'R') { main_setPaused(false); resetRace(); }
+    if (e.key === 'r' || e.key === 'R') { main_setPaused(false); main_beginRace(); }
     else if (e.key === 'q' || e.key === 'Q') { main_setPaused(false); openMenu(); }
     else if (e.key === 'm' || e.key === 'M') { const muted = musicToggleMute(music); hudToast(hud, muted ? 'MUSIC OFF' : 'MUSIC ON', '#ff3df0'); }
     return; // driving keys do nothing while paused
   }
   if (race.state === 'WARMUP' && (e.key === ' ' || e.key === 'Enter')) { rlTrainStop(rl); resetRace(); e.preventDefault(); return; }
-  if ((e.key === 'r' || e.key === 'R') && race.state !== 'MENU') resetRace();
+  if ((e.key === 'r' || e.key === 'R') && race.state !== 'MENU' && race.state !== 'WARMUP') main_beginRace();
   else if ((e.key === 'q' || e.key === 'Q') && race.state === 'FINISHED') openMenu();
   else if (e.key === 'm' || e.key === 'M') {
     const muted = musicToggleMute(music);

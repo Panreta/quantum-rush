@@ -105,6 +105,7 @@ function createLab(rl, rivals) {
   try {
     const st = JSON.parse(localStorage.getItem(LAB_KEY) || 'null');
     if (st && typeof st === 'object') {
+      ui.freshEachRace = st.fresh === true; // [orchestrator v5.3] wipe learning brains before every race
       if (LAB_WARMS.indexOf(st.warmup) >= 0) ui.warmupSeconds = st.warmup;
       if (st.x === 'ms') ui.xMode = 'ms';
     }
@@ -129,6 +130,9 @@ function createLab(rl, rivals) {
           <div id="lab_prog"><div id="lab_ptxt">Idle.</div><div id="lab_bar"><i></i></div></div>
           <div class="lab_lbl">WARM-UP BEFORE EACH RACE (untrained rivals)</div>
           <div class="lab_btns" id="lab_warm"></div>
+          <div class="lab_lbl">BEFORE EACH RACE (learning rivals)</div>
+          <div class="lab_btns" id="lab_fresh"><button class="lab_btn" data-fresh="0" type="button">Keep what they learned</button><button class="lab_btn" data-fresh="1" type="button">Start from scratch</button></div>
+          <div class="lab_note" id="lab_freshnote"></div>
         </div>
       </div>
       <div class="lab_card"><h2>LEARNING CURVES <small id="lab_xsw"></small></h2>
@@ -143,7 +147,7 @@ function createLab(rl, rivals) {
   ui.el = { slots: $('#lab_slots'), checks: $('#lab_checks'), tb: $('#lab_tbtns'), ptxt: $('#lab_ptxt'), bar: $('#lab_bar'), warm: $('#lab_warm'), canvas: $('#lab_chart'),
     legend: $('#lab_legend'), table: $('#lab_table'), about: $('#lab_about'), scene: $('#lab_scene'), xsw: $('#lab_xsw') };
 
-  function save() { try { localStorage.setItem(LAB_KEY, JSON.stringify({ warmup: ui.warmupSeconds, x: ui.xMode })); } catch (e) {} }
+  function save() { try { localStorage.setItem(LAB_KEY, JSON.stringify({ warmup: ui.warmupSeconds, x: ui.xMode, fresh: !!ui.freshEachRace })); } catch (e) {} }
   ui._save = save;
 
   // warm-up buttons
@@ -159,6 +163,7 @@ function createLab(rl, rivals) {
     if (!t) return;
     if (t.id === 'lab_close') { labHide(ui); return; }
     if (t.dataset.w != null) { ui.warmupSeconds = +t.dataset.w; save(); lab_syncStatic(ui); return; }
+    if (t.dataset.fresh != null) { ui.freshEachRace = t.dataset.fresh === '1'; save(); lab_syncStatic(ui); return; }
     if (t.dataset.x) { ui.xMode = t.dataset.x; save(); lab_syncStatic(ui); lab_draw(ui, true); return; }
     if (t.dataset.reset) { if (!lab_busy(ui)) { try { rlResetBrain(ui.rl, t.dataset.reset); } catch (er) {} ui._cache = {}; lab_draw(ui, true); } return; }
     if (t.classList.contains('lab_chk')) { ui.touched = true; ui.checked[t.dataset.id] = !ui.checked[t.dataset.id]; ui.selected = t.dataset.id; lab_syncStatic(ui); return; }
@@ -255,6 +260,11 @@ function lab_syncStatic(ui) {
   }
   el.tb.querySelectorAll('button').forEach((b) => { b.disabled = b.dataset.t === 'stop' ? !busy : busy; });
   el.warm.querySelectorAll('button').forEach((b) => b.classList.toggle('lab_on', +b.dataset.w === ui.warmupSeconds));
+  const fr = ui.root.querySelector('#lab_fresh'), fn = ui.root.querySelector('#lab_freshnote');
+  if (fr) fr.querySelectorAll('button').forEach((b) => b.classList.toggle('lab_on', (b.dataset.fresh === '1') === !!ui.freshEachRace));
+  if (fn) fn.textContent = !ui.freshEachRace ? 'Brains are kept between races (and saved per scene).'
+    : ui.warmupSeconds > 0 ? 'Every race: all learning rivals are wiped, then learn for ' + ui.warmupSeconds + ' s each in the warm-up. A fair "who learns fastest" contest.'
+    : 'Warm-up is Off, so wiped rivals will race completely untrained.';
   el.xsw.querySelectorAll('a').forEach((a) => { const on = a.dataset.x === ui.xMode; a.style.color = on ? '#fff' : '#38e8ff'; a.style.textDecoration = on ? 'underline' : 'none'; });
 }
 
