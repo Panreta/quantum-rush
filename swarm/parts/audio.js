@@ -2,7 +2,10 @@
 // musicSetIntensity, musicSetVolume, musicToggleMute, musicCue. Everything else is aud_/AUD_ prefixed.
 const AUD_LOOK = 0.12;
 const AUD_TICK = 25;
-const AUD_MODES = ['menu', 'race', 'finish', 'cn_menu', 'cn_race', 'cn_finish'];
+const AUD_MODES = ['menu', 'race', 'finish', 'cn_menu', 'cn_race', 'cn_finish',
+  'ar_menu', 'ar_race', 'ar_finish', 'ru_menu', 'ru_race', 'ru_finish'];
+// [orchestrator v5] scene -> music style prefix (synthwave = '')
+const AUD_STYLE = { greatwall: 'cn_', desert: 'ar_', moscow_winter: 'ru_' };
 const AUD_RACE_STEP = 60 / 128 / 4;
 const AUD_MENU_STEP = 60 / 96 / 4;
 const AUD_FIN_STEP = 60 / 120 / 4;
@@ -25,7 +28,7 @@ function createMusic() {
   return {
     ctx: null, master: null, comp: null, cueBus: null, buses: null, sends: null, noise: null, timer: 0,
     mode: 'menu', theme: 'default', cnPrev: 0, vol: 0.6, muted: false, intensity: 0, started: false, failed: false,
-    fadeEnd: { menu: 0, race: 0, finish: 0, cn_menu: 0, cn_race: 0, cn_finish: 0 }, sched: {}, voices: 0,
+    fadeEnd: Object.fromEntries(AUD_MODES.map((k) => [k, 0])), sched: {}, voices: 0,
   };
 }
 
@@ -54,6 +57,13 @@ function aud_build(m) {
   m.sends.cn_race = aud_makeSend(ctx, m.buses.cn_race, 0.75 * 60 / 112, 0.3, 4000);
   m.sends.cn_menu = aud_makeSend(ctx, m.buses.cn_menu, 0.75 * 60 / 80, 0.35, 3500);
   m.sends.cn_finish = aud_makeSend(ctx, m.buses.cn_finish, 0.75 * 60 / 112, 0.35, 4000);
+  // [orchestrator v5] Arabic (desert) and Russian (Moscow) styles: parts/audio_arabic.js, parts/audio_russian.js
+  m.sends.ar_race = aud_makeSend(ctx, m.buses.ar_race, 0.75 * 60 / 108, 0.3, 3800);
+  m.sends.ar_menu = aud_makeSend(ctx, m.buses.ar_menu, 0.75 * 60 / 76, 0.38, 3200);
+  m.sends.ar_finish = aud_makeSend(ctx, m.buses.ar_finish, 0.75 * 60 / 108, 0.35, 3800);
+  m.sends.ru_race = aud_makeSend(ctx, m.buses.ru_race, 0.75 * 60 / 136, 0.28, 3600);
+  m.sends.ru_menu = aud_makeSend(ctx, m.buses.ru_menu, 0.75 * 60 / 72, 0.42, 3000);
+  m.sends.ru_finish = aud_makeSend(ctx, m.buses.ru_finish, 0.75 * 60 / 120, 0.35, 3800);
   // shared noise buffer (2 s)
   const len = ctx.sampleRate * 2;
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -270,7 +280,7 @@ function aud_finishStep(m, t, s) {
 }
 
 // ---------- scheduler ----------
-function aud_activeKey(m) { return (m.theme === 'greatwall' ? 'cn_' : '') + m.mode; }
+function aud_activeKey(m) { return (AUD_STYLE[m.theme] || '') + m.mode; }
 function aud_alive(m, key, now) { return aud_activeKey(m) === key || m.fadeEnd[key] > now; }
 
 function aud_tick(m) {
@@ -291,7 +301,13 @@ function aud_tick(m) {
         else if (key === 'finish') d = aud_finishStep(m, sc.next, sc.step);
         else if (key === 'cn_race') d = aud_cnRaceStep(m, sc.next, sc.step);
         else if (key === 'cn_menu') d = aud_cnCalmStep(m, sc.next, sc.step, false, m.buses.cn_menu, m.sends.cn_menu);
-        else d = aud_cnFinishStep(m, sc.next, sc.step);
+        else if (key === 'cn_finish') d = aud_cnFinishStep(m, sc.next, sc.step);
+        else if (key === 'ar_race') d = aud_arRaceStep(m, sc.next, sc.step);
+        else if (key === 'ar_menu') d = aud_arCalmStep(m, sc.next, sc.step, false, m.buses.ar_menu, m.sends.ar_menu);
+        else if (key === 'ar_finish') d = aud_arFinishStep(m, sc.next, sc.step);
+        else if (key === 'ru_race') d = aud_ruRaceStep(m, sc.next, sc.step);
+        else if (key === 'ru_menu') d = aud_ruCalmStep(m, sc.next, sc.step, false, m.buses.ru_menu, m.sends.ru_menu);
+        else d = aud_ruFinishStep(m, sc.next, sc.step);
       } catch (e) { d = 0.1; }
       sc.step++;
       sc.next += d;
@@ -341,7 +357,7 @@ function musicSetMode(m, mode) {
 
 function musicSetTheme(m, themeId) {
   if (!m) return;
-  const th = themeId === 'greatwall' ? 'greatwall' : 'default';
+  const th = AUD_STYLE[themeId] ? themeId : 'default';
   if (m.theme === th) return;
   m.theme = th;
   m.sched[aud_activeKey(m)] = null;
@@ -376,6 +392,8 @@ function musicCue(m, name) {
   const t = m.ctx.currentTime + 0.01, bus = m.cueBus;
   try {
     if (m.theme === 'greatwall' && aud_cnCue(m, name, t, bus)) return;
+    if (m.theme === 'desert' && aud_arCue(m, name, t, bus)) return;
+    if (m.theme === 'moscow_winter' && aud_ruCue(m, name, t, bus)) return;
     if (name === 'count') {
       aud_tone(m, bus, { type: 'sine', f: 660, t, dur: 0.14, vol: 0.4, a: 0.005, r: 0.06 });
       aud_tone(m, bus, { type: 'square', f: 660, t, dur: 0.1, vol: 0.05, a: 0.005, r: 0.05, cut: 2500 });

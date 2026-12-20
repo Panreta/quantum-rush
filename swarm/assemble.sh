@@ -1,7 +1,9 @@
 #!/bin/sh
 # Integrator: stitch module fragments into the single deliverable ../index.html
 cd "$(dirname "$0")"
-OUT=../index.html
+# usage: sh swarm/assemble.sh [output-path]   (default ../index.html; builders test with their own /tmp path)
+OUT=${1:-../index.html}
+case "$OUT" in /*) ;; *) OUT="$(pwd)/$OUT";; esac
 {
 cat <<'HTML'
 <!DOCTYPE html>
@@ -16,7 +18,8 @@ cat <<'HTML'
 <script type="module">
 import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
 HTML
-for f in world landmarks vehicles hud_camera audio menu main; do
+for f in world landmarks vehicles hud_camera audio audio_arabic audio_russian rl_core rl_nets menu lab_ui main; do
+  [ -f parts/$f.js ] || { echo "assemble: skipping missing parts/$f.js" >&2; continue; }
   echo ""; echo "// ======================= parts/$f.js ======================="
   cat parts/$f.js
 done
