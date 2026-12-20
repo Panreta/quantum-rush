@@ -22,6 +22,7 @@ No install. Runs in any modern desktop browser.
 - 5 AI rivals, choose 1–10 laps, original procedural music in four styles (synthwave, Chinese, Arabic, Russian folk)
 - **AI Lab:** pick a driving method for each rival (rules, multi-armed bandit, Q-learning, SARSA, cross-entropy evolution,
   REINFORCE, PPO, Double DQN), train them in your browser, and compare learning curves, benchmark laps and race results
+  → **[How each AI driver works](RL_MODELS.md)**
 - **Score:** overtakes (with combo multiplier), a lapping bonus (100 + 150 × laps ahead), clean laps, nitro pickups and
   finishing place, graded B → A → S → S+ → S++. Best score saved per scene
 

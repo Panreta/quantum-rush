@@ -100,12 +100,13 @@ function lab_css() {
 
 function createLab(rl, rivals) {
   rivals = Array.isArray(rivals) ? rivals : [];
-  const ui = { rl, rivals, open: false, onClose: null, onSlotsChange: null, warmupSeconds: 5, xMode: 'steps', selected: null, hover: null,
+  const ui = { rl, rivals, open: false, onClose: null, onSlotsChange: null, warmupSeconds: 5, rivalStrength: 1, xMode: 'steps', selected: null, hover: null,
     run: null, checked: {}, touched: false, _last: 0, _cache: {}, _vis: {}, _rate: 0, _prev: null };
   try {
     const st = JSON.parse(localStorage.getItem(LAB_KEY) || 'null');
     if (st && typeof st === 'object') {
       ui.freshEachRace = st.fresh === true; // [orchestrator v5.3] wipe learning brains before every race
+      if ([1, 0.9, 0.8].indexOf(st.strength) >= 0) ui.rivalStrength = st.strength; // [orchestrator v5.4]
       if (LAB_WARMS.indexOf(st.warmup) >= 0) ui.warmupSeconds = st.warmup;
       if (st.x === 'ms') ui.xMode = 'ms';
     }
@@ -133,6 +134,10 @@ function createLab(rl, rivals) {
           <div class="lab_lbl">BEFORE EACH RACE (learning rivals)</div>
           <div class="lab_btns" id="lab_fresh"><button class="lab_btn" data-fresh="0" type="button">Keep what they learned</button><button class="lab_btn" data-fresh="1" type="button">Start from scratch</button></div>
           <div class="lab_note" id="lab_freshnote"></div>
+          <div class="lab_lbl">RIVAL TOP SPEED (difficulty, all rivals)</div>
+          <div class="lab_btns" id="lab_str"><button class="lab_btn" data-str="1" type="button">100%</button><button class="lab_btn" data-str="0.9" type="button">90%</button><button class="lab_btn" data-str="0.8" type="button">80%</button></div>
+          <div class="lab_note">Scales every rival's top speeds (road, nitro, downhill). Your car and their learning are unchanged.</div>
+          <div class="lab_note"><a href="https://github.com/Panreta/quantum-rush/blob/main/RL_MODELS.md" target="_blank" rel="noopener" style="color:#38e8ff">How each model works ↗</a></div>
         </div>
       </div>
       <div class="lab_card"><h2>LEARNING CURVES <small id="lab_xsw"></small></h2>
@@ -147,7 +152,7 @@ function createLab(rl, rivals) {
   ui.el = { slots: $('#lab_slots'), checks: $('#lab_checks'), tb: $('#lab_tbtns'), ptxt: $('#lab_ptxt'), bar: $('#lab_bar'), warm: $('#lab_warm'), canvas: $('#lab_chart'),
     legend: $('#lab_legend'), table: $('#lab_table'), about: $('#lab_about'), scene: $('#lab_scene'), xsw: $('#lab_xsw') };
 
-  function save() { try { localStorage.setItem(LAB_KEY, JSON.stringify({ warmup: ui.warmupSeconds, x: ui.xMode, fresh: !!ui.freshEachRace })); } catch (e) {} }
+  function save() { try { localStorage.setItem(LAB_KEY, JSON.stringify({ warmup: ui.warmupSeconds, x: ui.xMode, fresh: !!ui.freshEachRace, strength: ui.rivalStrength })); } catch (e) {} }
   ui._save = save;
 
   // warm-up buttons
@@ -163,6 +168,7 @@ function createLab(rl, rivals) {
     if (!t) return;
     if (t.id === 'lab_close') { labHide(ui); return; }
     if (t.dataset.w != null) { ui.warmupSeconds = +t.dataset.w; save(); lab_syncStatic(ui); return; }
+    if (t.dataset.str != null) { ui.rivalStrength = +t.dataset.str; save(); lab_syncStatic(ui); return; }
     if (t.dataset.fresh != null) { ui.freshEachRace = t.dataset.fresh === '1'; save(); lab_syncStatic(ui); return; }
     if (t.dataset.x) { ui.xMode = t.dataset.x; save(); lab_syncStatic(ui); lab_draw(ui, true); return; }
     if (t.dataset.reset) { if (!lab_busy(ui)) { try { rlResetBrain(ui.rl, t.dataset.reset); } catch (er) {} ui._cache = {}; lab_draw(ui, true); } return; }
@@ -261,6 +267,8 @@ function lab_syncStatic(ui) {
   el.tb.querySelectorAll('button').forEach((b) => { b.disabled = b.dataset.t === 'stop' ? !busy : busy; });
   el.warm.querySelectorAll('button').forEach((b) => b.classList.toggle('lab_on', +b.dataset.w === ui.warmupSeconds));
   const fr = ui.root.querySelector('#lab_fresh'), fn = ui.root.querySelector('#lab_freshnote');
+  const sr = ui.root.querySelector('#lab_str');
+  if (sr) sr.querySelectorAll('button').forEach((b) => b.classList.toggle('lab_on', +b.dataset.str === ui.rivalStrength));
   if (fr) fr.querySelectorAll('button').forEach((b) => b.classList.toggle('lab_on', (b.dataset.fresh === '1') === !!ui.freshEachRace));
   if (fn) fn.textContent = !ui.freshEachRace ? 'Brains are kept between races (and saved per scene).'
     : ui.warmupSeconds > 0 ? 'Every race: all learning rivals are wiped, then learn for ' + ui.warmupSeconds + ' s each in the warm-up. A fair "who learns fastest" contest.'

@@ -257,6 +257,7 @@ function updateCar(car, input, dt, obstacles) {
   const nitroOn = car.nitroT > 0;
   if (nitroOn && cap >= VEH_MAX_ROAD) cap = VEH_MAX_NITRO;
   if (car.burn > 0) cap *= 0.7;
+  if (car.capScale) cap *= car.capScale; // [orchestrator v5.4] rival difficulty (AI Lab "Rival top speed"); the player's car never has it
 
   const sp0 = car.speed;
   const steer = stunned ? 0 : (inp.left ? 1 : 0) - (inp.right ? 1 : 0);

@@ -74,6 +74,8 @@
 14. **Private builds for parallel builders.** `assemble.sh <path>` writes a private copy and skips missing parts (Trial 08).
 15. **Ship independent slices early when asked.** Build the live version + only the finished files, test, deploy (Trial 08).
 16. **For learning features, the contract is the experiment design**: sensors, actions, reward and compute budget are fixed once, so every method is compared fairly (Trial 08).
+17. **"Bug or skill?" goes to an independent analyst.** A read-only agent measures before anyone changes code. When the answer is
+    "skill", fix the game design (a visible difficulty setting), not the physics (Trial 08).
 
 ## Files
 ```

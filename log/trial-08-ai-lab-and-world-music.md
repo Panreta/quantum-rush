@@ -144,3 +144,23 @@ scratch", every race start, including R and pause → Restart, wipes each learni
 warm-up. That turns every race into a "who learns fastest in N seconds" contest.
 **Check:** with 2.5 s warm-up, Q-learning went from ≈36k to ≈658k practice moves, PPO from ≈1k to ≈15k and DQN from ≈1k to
 ≈6k after an R restart. In keep mode, practice carried over between races. No errors.
+
+## Follow-up 5 (same day): "Double DQN is unbeatable" + a guide to every model
+**Requests:** "Write out how each RL model works." · "The Double DQN is super strong. I can't beat it in even a single lap."
+**Shape:** two tracks in parallel:
+```
+user report ──► QA ANALYST (new, read-only, own /tmp build): trains DQN + PPO up to 15 min of compute, records every step
+            │   of their laps, switches physics effects off one at a time ("ablation"), reports with numbers
+            └─► ORCHESTRATOR meanwhile: reads the algorithm code and writes RL_MODELS.md (how each model works)
+                          ▼
+   verdict "skill, not a bug" ──► orchestrator: difficulty setting + guide section 4 ──► test ──► deploy
+```
+**Why a separate analyst:** "is it cheating or just good?" needs someone who measures before anyone touches code. A read-only
+agent can't break anything while the orchestrator ships other requests (pause, fresh-start) at the same time.
+**Findings:** no exploit (0 wall hits, 0 respawns, 0 airtime, no nitro stacking). DQN laps ≈32–34 s and PPO ≈30 s against Classic's 41.8 s on
+Alien Pass. The gain comes from holding top speed through corners (8–12 s), nitro pads and the post-nitro fade (~4 s), inside
+lines (~1 s) and downhills (0.5–1.5 s), all of which the player's car can do too. DQN is also unstable between training sessions.
+**Change:** AI Lab → "Rival top speed 100% / 90% / 80%" scales every rival's speed caps. Your car and the learning are unchanged.
+The first version (lift off the gas above the limit) barely worked, because pads and downhills still pushed rivals to ~70, so it
+was replaced by scaling the caps. The guide `RL_MODELS.md` explains all 8 models and these findings.
+**Check:** at 80%, rival top speeds fell from ≈69–74 to ≈56–61 and every rival covered less track in 25 s (DQN 0.60 → 0.47 laps). No errors.

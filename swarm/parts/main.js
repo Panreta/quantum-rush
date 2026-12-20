@@ -519,7 +519,12 @@ function step(dt) {
     let inp;
     if (car.isPlayer && !car.finished) inp = input;
     else if (car.isPlayer) inp = updateAIInput(car, cars, world.obstacles, player); // autopilot after the player finishes
-    else inp = rlDrive(rl, car, dt, { cars, player, obstacles: world.obstacles }); // v5: the rival's chosen algorithm
+    else {
+      inp = rlDrive(rl, car, dt, { cars, player, obstacles: world.obstacles }); // v5: the rival's chosen algorithm
+      // v5.4 difficulty (user: "can't beat DQN"): the rival's speed caps (road, nitro, downhill) scale by the AI Lab's
+      // "Rival top speed". The player's car and the training cars are never scaled, so learning is unchanged.
+      car.capScale = lab.rivalStrength && lab.rivalStrength < 1 ? lab.rivalStrength : 0;
+    }
     updateCar(car, inp, dt, car.ghostT > 0 ? [] : world.obstacles);
     main_checkOffTrack(car, dt);
     // v5: a rival stuck on the road (e.g. nosed into a wall by an untrained policy) is reset like an off-track car

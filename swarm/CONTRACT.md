@@ -457,3 +457,9 @@ Q on the results screen returns to the menu. Help texts say "ESC pause".
 Lab setting `ui.freshEachRace` (stored in `quantumRushLabUI.fresh`, default false). When on, every race start (START, R,
 pause → Restart) calls `rlResetBrain` for each learning algorithm in the slots, then the warm-up trains them from zero
 (with warm-up Off they race untrained). Race records survive a reset; curves and brains do not.
+
+### v5.4 (user report "can't beat Double DQN"): analysis + rival difficulty
+A read-only QA analyst found no exploit: trained DQN/PPO hold top speed through corners on inside lines, use all nitro pads,
+the post-nitro fade and downhill gain, which are all available to the player. Fix (fair and visible): Lab setting `ui.rivalStrength`
+(1 / 0.9 / 0.8, `quantumRushLabUI.strength`). main sets `car.capScale` on rival cars; `updateCar` multiplies its speed cap
+by `car.capScale` when set (vehicles.js, orchestrator edit). Player and training cars never have it.
