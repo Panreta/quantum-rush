@@ -103,3 +103,9 @@ fair test. Learning happens in the Lab or in a short warm-up before a car's firs
 - **For an ML feature, the contract is the experiment design.** Fixing the sensors, actions, reward and time budget in one
   place is what makes the comparison fair, and it is also what let six methods be built by two agents in parallel.
 - **Ship slices when the user asks.** Independent files made it possible to deploy the music on its own in minutes.
+
+## Follow-up (same day): shorter warm-up choices
+**Request:** "Remove the 10 and 20 second options, that's too long for me. Change them to 2.5 s and 5 s."
+**Shape:** orchestrator alone (a one-line change in one file, like Trial 04) → targeted test → deploy. No builder was needed.
+**Change:** the Lab's pre-race warm-up options are now Off / 2.5 s / 5 s (default 5 s). A saved 10 s or 20 s falls back to 5 s.
+**Check:** the Lab shows exactly those three buttons, 2.5 s can be selected and is used by the next race's warm-up, no errors.

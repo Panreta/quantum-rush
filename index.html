@@ -5895,7 +5895,7 @@ function menuSetHighScores(menu, map) {
 // Public: createLab(rl, rivals), labShow, labHide, labIsOpen, labUpdate; ui.onClose, ui.onSlotsChange(ids), ui.warmupSeconds.
 // Own persisted key: localStorage 'quantumRushLabUI' ({warmup, x}). Sets window.__quantumLabOpen while open (menu ignores keys then).
 const LAB_KEY = 'quantumRushLabUI';
-const LAB_WARMS = [0, 5, 10, 20];
+const LAB_WARMS = [0, 2.5, 5]; // user: 10 s and 20 s waits were too long
 const LAB_FAMILY = { baseline: 'Baseline', bandit: 'Bandit', tabular: 'Tabular RL', evolution: 'Evolution', 'policy gradient': 'Policy gradient', 'value network': 'Value network' };
 
 function lab_esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
