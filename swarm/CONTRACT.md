@@ -463,3 +463,9 @@ A read-only QA analyst found no exploit: trained DQN/PPO hold top speed through 
 the post-nitro fade and downhill gain, which are all available to the player. Fix (fair and visible): Lab setting `ui.rivalStrength`
 (1 / 0.9 / 0.8, `quantumRushLabUI.strength`). main sets `car.capScale` on rival cars; `updateCar` multiplies its speed cap
 by `car.capScale` when set (vehicles.js, orchestrator edit). Player and training cars never have it.
+
+### v5.5 (user request, orchestrator alone): DIFFICULTY = the player's speed
+Menu row DIFFICULTY (Easy / Standard / Hard, saved in `quantumRushSettings.difficulty`, default Standard). main sets
+`player.capScale` = 1.5 / unset / 0.8. In `updateCar`, `car.capScale` (also used by the Lab's Rival top speed) scales the speed
+caps, acceleration, slope pull, the bleed above the cap and the absolute ceiling, so the whole speed profile scales. Rivals are
+unchanged by difficulty. Best scores are kept per difficulty (key suffix `-easy` / `-hard`; Standard keeps the old key).

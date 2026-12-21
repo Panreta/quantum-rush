@@ -1,6 +1,12 @@
 // menu.js - pre-race settings overlay. Public: createMenu, menuShow, menuHide, menuIsOpen, menuSetRivals (+ menu.onLab, menu.suspended).
 const MENU_KEY = 'quantumRushSettings';
-const MENU_ROWS = ['scene', 'laps', 'music', 'rivals', 'start'];
+const MENU_ROWS = ['scene', 'laps', 'music', 'difficulty', 'rivals', 'start'];
+// [orchestrator v5.5] difficulty = YOUR car's speed (rivals unchanged)
+const MENU_DIFFS = [
+  { id: 'easy', name: 'EASY', desc: 'your car 1.5× faster' },
+  { id: 'standard', name: 'STANDARD', desc: 'no change' },
+  { id: 'hard', name: 'HARD', desc: 'your car 0.8× speed' },
+];
 const MENU_SCENES = [
   { id: 'alien', name: 'Alien Pass', desc: 'Neon pass under a ringed planet', sw: ['#0b1030', '#38e8ff', '#ff3df0', '#8a4dff', '#ffd36b'] },
   { id: 'moscow_winter', name: 'Moscow', desc: 'Snowy streets, onion domes, red towers', sw: ['#eaf3ff', '#9cc4e8', '#c8283c', '#2f6b4f', '#e8b83c'] },
@@ -81,11 +87,13 @@ function createMenu(initial) {
   initial = initial || {};
   let laps = menu_clamp(initial.laps, 1, 10, 3);
   let step = menu_clamp(initial.musicVolume == null ? 0.6 : initial.musicVolume * 10, 0, 10, 6);
+  let diff = 'standard';
   try {
     const st = JSON.parse(localStorage.getItem(MENU_KEY) || 'null');
     if (st && typeof st === 'object') {
       laps = menu_clamp(st.laps, 1, 10, laps);
       step = menu_clamp(st.musicStep, 0, 10, step);
+      if (MENU_DIFFS.some((x) => x.id === st.difficulty)) diff = st.difficulty;
     }
   } catch (e) {}
 
@@ -111,32 +119,40 @@ function createMenu(initial) {
         <div class="menu_lbl"><b>MUSIC</b><small id="menu_mtxt"></small></div>
         <div class="menu_ctl"><button class="menu_btn" data-act="mus-" type="button" tabindex="-1">−</button><div id="menu_bar"></div><button class="menu_btn" data-act="mus+" type="button" tabindex="-1">+</button></div>
       </div>
-      <div class="menu_row menu_riv" data-row="3">
+      <div class="menu_row" data-row="3">
+        <div class="menu_lbl"><b>DIFFICULTY</b><small id="menu_dtxt"></small></div>
+        <div class="menu_ctl"><button class="menu_btn" data-act="dif-" type="button" tabindex="-1">‹</button><div id="menu_diff" style="min-width:104px;text-align:center;font-weight:bold;letter-spacing:1px"></div><button class="menu_btn" data-act="dif+" type="button" tabindex="-1">›</button></div>
+      </div>
+      <div class="menu_row menu_riv" data-row="4">
         <div class="menu_rivtop"><div class="menu_lbl"><b>RIVALS</b><small>who you race against</small></div><button id="menu_labbtn" data-act="lab" type="button" tabindex="-1">AI LAB ›</button></div>
         <div id="menu_chips"></div>
       </div>
       <div id="menu_best"></div>
-      <button id="menu_start" data-row="4" type="button" tabindex="-1">START RACE</button>
+      <button id="menu_start" data-row="5" type="button" tabindex="-1">START RACE</button>
       <div id="menu_help"><b>↑↓←→</b> drive · <b>SHIFT/N</b> nitro · <b>R</b> restart · <b>ESC</b> pause · <b>M</b> mute music</div>
     </div>`;
   document.body.appendChild(root);
 
-  const m = { root, theme, highScores: {}, laps, musicStep: step, focus: 4, open: false, suspended: false, rivals: [], onChange: null, onStart: null, onLab: null, _timer: 0 };
+  const m = { root, theme, highScores: {}, laps, musicStep: step, difficulty: diff, focus: 5, open: false, suspended: false, rivals: [], onChange: null, onStart: null, onLab: null, _timer: 0 };
   const $ = (id) => root.querySelector(id);
   const sname = $('#menu_sname'), sdesc = $('#menu_sdesc'), sw = $('#menu_sw'), sub = $('#menu_sub'), best = $('#menu_best');
   for (let i = 0; i < 5; i++) sw.appendChild(document.createElement('i'));
   const lapsEl = $('#menu_laps'), barEl = $('#menu_bar'), mtxt = $('#menu_mtxt');
   for (let i = 0; i < 10; i++) barEl.appendChild(document.createElement('i'));
-  const rows = [$('[data-row="0"]'), $('[data-row="1"]'), $('[data-row="2"]'), $('[data-row="3"]'), $('#menu_start')];
+  const rows = [$('[data-row="0"]'), $('[data-row="1"]'), $('[data-row="2"]'), $('[data-row="3"]'), $('[data-row="4"]'), $('#menu_start')];
+  const diffEl = $('#menu_diff'), dtxt = $('#menu_dtxt');
   const chipsEl = $('#menu_chips');
 
-  function settings() { return { theme: m.theme, laps: m.laps, musicVolume: m.musicStep / 10 }; }
+  function settings() { return { theme: m.theme, laps: m.laps, musicVolume: m.musicStep / 10, difficulty: m.difficulty }; }
   function render() {
     const sc = MENU_SCENES.find((x) => x.id === m.theme) || MENU_SCENES[0];
     sname.textContent = sc.name; sdesc.textContent = sc.desc;
     [...sw.children].forEach((el, i) => { el.style.background = sc.sw[i]; });
     sub.textContent = sc.name + ' · 6 racers';
-    const hs = m.highScores && m.highScores[m.theme + '-' + m.laps];
+    const hs = m.highScores && m.highScores[m.theme + '-' + m.laps + (m.difficulty === 'standard' ? '' : '-' + m.difficulty)];
+    const dd = MENU_DIFFS.find((x) => x.id === m.difficulty) || MENU_DIFFS[1];
+    diffEl.textContent = dd.name; dtxt.textContent = dd.desc;
+    diffEl.style.color = m.difficulty === 'easy' ? '#5dff8a' : m.difficulty === 'hard' ? '#ff5a5a' : '#38e8ff';
     best.textContent = 'BEST: ' + (typeof hs === 'number' && isFinite(hs) ? Math.round(hs).toLocaleString('en-US') : 'none');
     lapsEl.textContent = m.laps;
     [...barEl.children].forEach((el, i) => el.classList.toggle('on', i < m.musicStep));
@@ -151,7 +167,7 @@ function createMenu(initial) {
     rows.forEach((r, i) => r.classList.toggle('menu_focus', i === m.focus));
   }
   function save() {
-    try { localStorage.setItem(MENU_KEY, JSON.stringify({ theme: m.theme, laps: m.laps, musicStep: m.musicStep })); } catch (e) {}
+    try { localStorage.setItem(MENU_KEY, JSON.stringify({ theme: m.theme, laps: m.laps, musicStep: m.musicStep, difficulty: m.difficulty })); } catch (e) {}
   }
   function change(which, d) {
     if (which === 0) {
@@ -165,6 +181,11 @@ function createMenu(initial) {
       const v = menu_clamp(m.musicStep + d, 0, 10, m.musicStep);
       if (v === m.musicStep) return;
       m.musicStep = v;
+    } else if (which === 3) {
+      const i = MENU_DIFFS.findIndex((x) => x.id === m.difficulty);
+      const j = Math.max(0, Math.min(MENU_DIFFS.length - 1, i + d));
+      if (j === i) return;
+      m.difficulty = MENU_DIFFS[j].id;
     } else return;
     render(); save();
     if (typeof m.onChange === 'function') m.onChange(settings());
@@ -186,6 +207,7 @@ function createMenu(initial) {
       if (a === 'sc-') change(0, -1); else if (a === 'sc+') change(0, 1);
       else if (a === 'laps-') change(1, -1); else if (a === 'laps+') change(1, 1);
       else if (a === 'mus-') change(2, -1); else if (a === 'mus+') change(2, 1);
+      else if (a === 'dif-') change(3, -1); else if (a === 'dif+') change(3, 1);
       else if (a === 'lab') { render(); openLab(); return; }
     } else if (e.target.closest('#menu_start')) { render(); start(); return; }
     render();
@@ -198,11 +220,11 @@ function createMenu(initial) {
     if (map[k]) k = map[k];
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (k === 'ArrowUp' || k === 'ArrowDown') {
-      m.focus = (m.focus + (k === 'ArrowUp' ? 4 : 1)) % 5; render();
+      m.focus = (m.focus + (k === 'ArrowUp' ? 5 : 1)) % 6; render();
     } else if (k === 'ArrowLeft' || k === 'ArrowRight') {
       change(m.focus, k === 'ArrowLeft' ? -1 : 1);
     } else if (k === 'Enter' || k === ' ' || k === 'Spacebar') {
-      if (m.focus === 3) openLab(); else start();
+      if (m.focus === 4) openLab(); else start();
     } else return;
     e.preventDefault(); e.stopImmediatePropagation();
   }, true);
@@ -214,7 +236,7 @@ function createMenu(initial) {
 function menuShow(menu) {
   clearTimeout(menu._timer);
   menu.open = true;
-  menu.focus = 4;
+  menu.focus = 5;
   menu.root.style.display = 'flex';
   void menu.root.offsetWidth;
   menu.root.classList.add('menu_vis');
@@ -236,7 +258,7 @@ function menuIsOpen(menu) {
 }
 
 function menuGetSettings(menu) {
-  return { theme: menu.theme, laps: menu.laps, musicVolume: menu.musicStep / 10 };
+  return { theme: menu.theme, laps: menu.laps, musicVolume: menu.musicStep / 10, difficulty: menu.difficulty || 'standard' };
 }
 
 function menuSetRivals(menu, rivals) {

@@ -295,7 +295,7 @@ function updateCar(car, input, dt, obstacles) {
       f = Math.abs(f) <= d ? 0 : f - Math.sign(f) * d;
     } else {
       if ((inp.up || nitroOn) && !(inp.down && f > 0)) { // [QA] brake overrides a nitro burst
-        const a = f < 0 ? VEH_BRAKE : (nitroOn ? VEH_NITRO_ACCEL : VEH_ACCEL * accelMul);
+        const a = (f < 0 ? VEH_BRAKE : (nitroOn ? VEH_NITRO_ACCEL : VEH_ACCEL * accelMul)) * (f < 0 ? 1 : (car.capScale || 1)); // [orchestrator v5.5] difficulty scales acceleration with top speed
         if (f < cap || f < 0) f += a * dt;
       } else if (inp.down) {
         f -= (f > 0 ? VEH_BRAKE : VEH_ACCEL * 0.6 * accelMul) * dt;
@@ -304,11 +304,12 @@ function updateCar(car, input, dt, obstacles) {
         f = Math.abs(f) <= fr ? 0 : f - Math.sign(f) * fr;
       }
     }
-    f -= VEH_G * slope * dt;
+    const ks = car.capScale || 1; // [orchestrator v5.5] difficulty: the whole speed profile scales (slope pull, bleed, ceiling)
+    f -= VEH_G * slope * dt * ks;
     // gradual bleed down to the surface cap (no snapping)
-    if (f > cap) f = Math.max(cap, f - drag * dt);
+    if (f > cap) f = Math.max(cap, f - drag * dt * ks);
     if (f < -revCap) f = Math.min(-revCap, f + drag * dt);
-    if (f > VEH_MAX_NITRO + 8) f = VEH_MAX_NITRO + 8;
+    if (f > (VEH_MAX_NITRO + 8) * ks) f = (VEH_MAX_NITRO + 8) * ks;
 
     // apply forward change, then blend the velocity toward the heading (grip)
     const df = f - f0;

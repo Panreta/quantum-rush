@@ -19,6 +19,7 @@ No install. Runs in any modern desktop browser.
 ## Features
 - **4 scenes, each with its own track:** Alien Pass, Moscow (snow and ice), Arabian Desert, Great Wall
 - Hills, jumps and hidden sections. Ice, snow, water, fire and nitro pads change how the car drives
+- Difficulty: Easy (your car 1.5× faster) / Standard / Hard (your car 0.8× speed)
 - 5 AI rivals, choose 1–10 laps, original procedural music in four styles (synthwave, Chinese, Arabic, Russian folk)
 - **AI Lab:** pick a driving method for each rival (rules, multi-armed bandit, Q-learning, SARSA, cross-entropy evolution,
   REINFORCE, PPO, Double DQN), train them in your browser, and compare learning curves, benchmark laps and race results

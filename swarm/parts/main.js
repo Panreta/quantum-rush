@@ -123,6 +123,8 @@ function main_updateBest() {
   race.bestModel = bestId ? { name: main_algoDef(bestId).name, color: main_algoDef(bestId).color || '#ffd24a', lap: bestLap } : null;
   for (const c of rivals) { const on = c.rlAlgo === bestId; if (on !== !!c.isBest) { c.isBest = on; if (c._tag) main_drawTag(c); } }
 }
+const MAIN_DIFF_SCALE = { easy: 1.5, standard: 0, hard: 0.8 };
+function main_diffName() { return (race.difficulty || 'standard').toUpperCase(); }
 function main_learnersInSlots() { return [...new Set(rivals.map((c) => c.rlAlgo))].filter((id) => id !== 'classic'); }
 
 const race = { state: 'MENU', laps: main_initial.laps, prevNitroT: 0, time: 0, countdown: 3.5, lapStart: 0, best: null, lastLap: null,
@@ -202,7 +204,7 @@ function main_buildResult(order) {
 function main_finishScore() {
   const bonus = MAIN_FINISH_BONUS[player.place - 1] || 0;
   race.score += bonus; race.pts.finish = bonus;
-  const key = `${world.theme}-${race.laps}`;
+  const key = `${world.theme}-${race.laps}${race.difficulty && race.difficulty !== 'standard' ? '-' + race.difficulty : ''}`; // best scores per difficulty
   const prev = main_best[key];
   const isNewBest = prev === undefined || race.score > prev;
   if (isNewBest) { main_best[key] = race.score; main_saveBest(main_best); menuSetHighScores(menu, main_best); }
@@ -322,13 +324,16 @@ function resetRace() {
   musicSetIntensity(music, race.laps === 1 ? 1 : 0);
   race.state = 'COUNTDOWN'; race.time = 0; race.countdown = 3.5; race.lapStart = 0;
   race.lastLap = null; race.wrongWayT = 0; race.offMsg = null; race.goShownT = 0;
-  hudShowMessage(hud, `QUANTUM RUSH: MOUNTAIN PASS\n${race.laps} lap${race.laps === 1 ? '' : 's'} · 6 racers\n↑↓←→ drive · SHIFT nitro`);
+  hudShowMessage(hud, `QUANTUM RUSH: MOUNTAIN PASS\n${race.laps} lap${race.laps === 1 ? '' : 's'} · 6 racers · ${main_diffName()}\n↑↓←→ drive · SHIFT nitro`);
 }
 
 function startRace(settings) {
   clearTimeout(main_themeTimer);
   main_setTheme(settings.theme);
   race.laps = settings.laps;
+  race.difficulty = settings.difficulty || 'standard';
+  // v5.5 (user request): difficulty = YOUR car's speed. Easy 1.5×, Standard 1×, Hard 0.8× (top speeds + acceleration).
+  player.capScale = MAIN_DIFF_SCALE[race.difficulty] || 0;
   musicSetVolume(music, settings.musicVolume);
   musicStart(music);
   menuHide(menu);
@@ -575,7 +580,7 @@ function step(dt) {
 openMenu();
 updateCamera(camera, player, 1 / 60);
 
-window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, _test: { main_checkOvertakes, main_grade } };
+window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, _test: { main_checkOvertakes, main_grade, trackSample, trackQuery } };
 
 // Menu camera: slow orbit around the starting grid, kept above the terrain
 function main_menuCamera(time) {

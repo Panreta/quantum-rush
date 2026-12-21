@@ -164,3 +164,14 @@ lines (~1 s) and downhills (0.5–1.5 s), all of which the player's car can do t
 The first version (lift off the gas above the limit) barely worked, because pads and downhills still pushed rivals to ~70, so it
 was replaced by scaling the caps. The guide `RL_MODELS.md` explains all 8 models and these findings.
 **Check:** at 80%, rival top speeds fell from ≈69–74 to ≈56–61 and every rival covered less track in 25 s (DQN 0.60 → 0.47 laps). No errors.
+
+## Follow-up 6 (same day): Easy / Standard / Hard
+**Request:** "Easy: my speed 1.5 times faster than any car. Standard: no change. Hard: my car 0.8 speed."
+**Shape:** orchestrator alone: a menu row (`menu.js`), one factor in `main.js`, and the physics hook in `vehicles.js` → test → deploy.
+**Change:** a DIFFICULTY row in the main menu. It scales only YOUR car: top speeds, acceleration, downhill pull and the speed ceiling.
+Easy ×1.5, Hard ×0.8. Best scores are kept separately per difficulty.
+**What went wrong:** the first version scaled only the speed caps and acceleration. Testing showed Easy stuck at 88, because there
+was a separate absolute speed ceiling, and downhill gravity was not scaled. Both now scale. A test that held the gas without
+steering also gave misleading numbers (the faster car left the road sooner). It was re-run with automatic lane-keeping.
+**Check (20 s of driving with simple automatic steering):** Hard average speed 32.7 vs Standard 41.6 (0.79×). Easy top speed
+90 vs 69 and average 49.3 (≈1.2×, limited by how fast the simple steering can take corners). No errors. The menu fits at 1280×720.
