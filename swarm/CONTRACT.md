@@ -469,3 +469,10 @@ Menu row DIFFICULTY (Easy / Standard / Hard, saved in `quantumRushSettings.diffi
 `player.capScale` = 1.5 / unset / 0.8. In `updateCar`, `car.capScale` (also used by the Lab's Rival top speed) scales the speed
 caps, acceleration, slope pull, the bleed above the cap and the absolute ceiling, so the whole speed profile scales. Rivals are
 unchanged by difficulty. Best scores are kept per difficulty (key suffix `-easy` / `-hard`; Standard keeps the old key).
+
+### v5.6 (user request, orchestrator alone): more nitro on Alien Pass + nitro takedowns
+- world.js alien layout: 8 nitro pads (was 4) and 16 canisters (was 8), on clean road between hazards.
+- main.js `main_checkRams` (before `resolveCarCollisions`): a car with nitro burning that drives INTO another car with closing speed
+  ≥ 6 makes it crash: `stun` 1.4 s (spin-out, no control), speed ×0.3 plus a knock away, its nitro cancelled. The player's rams always
+  work (+150 "takedown"); a rival's ram crashes its victim (including the player) with probability 0.5. Victim cooldown 2 s (one
+  hit = one roll). Being rear-ended while on nitro is not a ram. Results breakdown gains "Nitro takedowns ×n".

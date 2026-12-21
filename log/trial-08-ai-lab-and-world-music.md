@@ -175,3 +175,15 @@ was a separate absolute speed ceiling, and downhill gravity was not scaled. Both
 steering also gave misleading numbers (the faster car left the road sooner). It was re-run with automatic lane-keeping.
 **Check (20 s of driving with simple automatic steering):** Hard average speed 32.7 vs Standard 41.6 (0.79×). Easy top speed
 90 vs 69 and average 49.3 (≈1.2×, limited by how fast the simple steering can take corners). No errors. The menu fits at 1280×720.
+
+## Follow-up 7 (same day): more nitro on Alien Pass + nitro takedowns
+**Request:** "More nitro on the Alien map. If I have nitro acceleration I can crash other cars. Other cars have a probability to
+crash me."
+**Shape:** orchestrator alone: layout numbers in `world.js` and a ram check in `main.js` → targeted test → deploy.
+**Change:** Alien Pass now has 8 nitro pads (was 4) and 16 canisters (was 8). A car on nitro that rams another (closing speed ≥ 6)
+spins it out for 1.4 s and knocks most of its speed away. Your rams always work (+150 TAKEDOWN). A rival's ram crashes you with a
+50% chance, and you get a "DODGED" message otherwise.
+**What went wrong:** the first test showed the PLAYER crashing when rear-ending a rival that happened to be on a nitro pad. The
+check only looked at closing speed, which is the same from both sides. Fix: the rammer must itself be driving into the victim.
+**Check:** pads 8 / canisters 16 ✅. Player rams rival → rival spins, +150 ✅. 30 rival rams on the player → 12 crashes (≈ the 50% roll) ✅.
+No errors.

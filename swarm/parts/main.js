@@ -125,14 +125,51 @@ function main_updateBest() {
 }
 const MAIN_DIFF_SCALE = { easy: 1.5, standard: 0, hard: 0.8 };
 function main_diffName() { return (race.difficulty || 'standard').toUpperCase(); }
+// ---- v5.6 (user request): NITRO TAKEDOWNS. A car with nitro burning that rams another car hard enough makes it crash
+// (spin-out: 1.4 s without control, most speed lost, knocked away). Your nitro rams always work; a rival's nitro ram
+// crashes you (or another rival) with probability MAIN_CRASH_P. Each victim gets a short cooldown so one hit = one roll.
+const MAIN_RAM_SPEED = 6, MAIN_CRASH_P = 0.5, MAIN_CRASH_STUN = 1.4, MAIN_TAKEDOWN_PTS = 150;
+function main_crash(vic, att, nx, nz, rel) {
+  vic.stun = MAIN_CRASH_STUN;
+  vic.vx = vic.vx * 0.3 + nx * rel * 0.6; vic.vz = vic.vz * 0.3 + nz * rel * 0.6;
+  vic.speed = vic.vx * Math.sin(vic.angle) + vic.vz * Math.cos(vic.angle);
+  vic.nitroT = 0;
+  if (att.isPlayer) {
+    race.nTakedowns++; main_addScore(MAIN_TAKEDOWN_PTS, 'takedown', `TAKEDOWN ${vic.name}`, '#ff9a3d');
+    hudToast(hud, 'TAKEDOWN!', '#ff9a3d'); musicCue(music, 'go');
+  } else if (vic.isPlayer) {
+    hudToast(hud, `CRASHED BY ${att.name}!`, '#ff4d4d');
+  }
+}
+function main_checkRams() {
+  for (let i = 0; i < cars.length; i++) {
+    const a = cars[i];
+    for (let j = i + 1; j < cars.length; j++) {
+      const b = cars[j];
+      if (a.ghostT > 0 || b.ghostT > 0 || a.penaltyT > 0 || b.penaltyT > 0 || Math.abs(a.y - b.y) >= 3) continue;
+      const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+      if (d > VEH_CARCAR_R * 2 + 0.4 || d < 1e-4) continue;
+      for (const [att, vic, s] of [[a, b, 1], [b, a, -1]]) {
+        if (!(att.nitroT > 0) || vic.crashCD > 0 || vic.stun > 0 || vic.finished) continue;
+        const nx = s * dx / d, nz = s * dz / d; // attacker → victim
+        const va = att.vx * nx + att.vz * nz;              // the rammer must be driving INTO the victim
+        const rel = va - (vic.vx * nx + vic.vz * nz);      // closing speed
+        if (va <= 0 || rel < MAIN_RAM_SPEED) continue;      // (being rear-ended while on nitro is not a ram)
+        vic.crashCD = 2.0;
+        if (att.isPlayer || Math.random() < MAIN_CRASH_P) main_crash(vic, att, nx, nz, rel);
+        else if (vic.isPlayer) hudToast(hud, `DODGED ${att.name}'S RAM`, '#9fe8ff');
+      }
+    }
+  }
+}
 function main_learnersInSlots() { return [...new Set(rivals.map((c) => c.rlAlgo))].filter((id) => id !== 'classic'); }
 
 const race = { state: 'MENU', laps: main_initial.laps, prevNitroT: 0, time: 0, countdown: 3.5, lapStart: 0, best: null, lastLap: null,
                wrongWayT: 0, resultsTimer: 0, goShownT: 0, offMsg: null, warmMsgT: 0, recorded: false,
                // score
                score: 0, combo: 1, comboT: 0, lapResets: 0, result: null,
-               pts: { overtakes: 0, lapping: 0, overtaken: 0, nitro: 0, clean: 0, resets: 0, finish: 0 },
-               nOvertakes: 0, nLapped: 0, nOvertaken: 0, nNitro: 0, nClean: 0, nResets: 0 };
+               pts: { overtakes: 0, lapping: 0, takedown: 0, overtaken: 0, nitro: 0, clean: 0, resets: 0, finish: 0 },
+               nOvertakes: 0, nLapped: 0, nTakedowns: 0, nOvertaken: 0, nNitro: 0, nClean: 0, nResets: 0 };
 
 // ---- Score ----
 const MAIN_FINISH_BONUS = [1000, 700, 500, 300, 150, 50];
@@ -147,7 +184,7 @@ function main_addScore(points, bucket, label, color) {
 function main_resetScore() {
   race.score = 0; race.combo = 1; race.comboT = 0; race.lapResets = 0; race.result = null;
   for (const k in race.pts) race.pts[k] = 0;
-  race.nOvertakes = race.nLapped = race.nOvertaken = race.nNitro = race.nClean = race.nResets = 0;
+  race.nOvertakes = race.nLapped = race.nTakedowns = race.nOvertaken = race.nNitro = race.nClean = race.nResets = 0;
 }
 const MAIN_REGAIN_WINDOW = 5;     // s: [QA] retaking a place you just lost to the same car only refunds the −50 (no farming)
 // v5 (user request): passing a car you are already x FULL laps ahead of is worth b + k·x (×combo).
@@ -213,6 +250,7 @@ function main_finishScore() {
     breakdown: [
       { label: `Overtakes ×${race.nOvertakes}`, points: race.pts.overtakes },
       { label: `Lapping bonus ×${race.nLapped} (150 × laps ahead)`, points: race.pts.lapping },
+      { label: `Nitro takedowns ×${race.nTakedowns}`, points: race.pts.takedown },
       { label: `Overtaken ×${race.nOvertaken}`, points: race.pts.overtaken },
       { label: `Nitro canisters ×${race.nNitro}`, points: race.pts.nitro },
       { label: `Clean laps ×${race.nClean}`, points: race.pts.clean },
@@ -308,7 +346,7 @@ function main_placeGrid() {
     car.prog = t > 0.5 ? t - 1 : t;
     car.lap = 1; car.finished = false; car.finishTime = null; car.place = i + 1;
     car.lastGoodT = t; car.penaltyT = 0; car.ghostT = 0; car.offT = 0; main_setGhost(car, false);
-    car.lapStartT = 0; car.bestLap = null; car.resets = 0; car.stuckT = 0; car._rl = null;
+    car.lapStartT = 0; car.bestLap = null; car.resets = 0; car.stuckT = 0; car._rl = null; car.crashCD = 0;
   });
 }
 
@@ -539,6 +577,8 @@ function step(dt) {
     }
     if (car.isPlayer && car.wallHit > 22 && !(race.wallToastT > 0)) { hudToast(hud, 'WALL!', '#ffb24d'); race.wallToastT = 1.0; }
   }
+  for (const c of cars) if (c.crashCD > 0) c.crashCD -= dt;
+  main_checkRams(); // v5.6: before the bounce, so the closing speed is the real impact speed
   resolveCarCollisions(cars.filter((c) => !(c.ghostT > 0)));
   collectNitros();
 
