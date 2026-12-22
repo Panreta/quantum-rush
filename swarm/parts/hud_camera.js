@@ -131,7 +131,7 @@ function hud_renderMap(h, world) {
   g.shadowBlur = 0;
   const nitros = (world && world.nitros) || [];
   g.fillStyle = '#fff'; g.shadowColor = '#9fe8ff'; g.shadowBlur = 5;
-  for (const n of nitros) { g.beginPath(); g.arc(mx(n.x), my(n.z), 2, 0, Math.PI * 2); g.fill(); }
+  for (const n of nitros) { if (n.active === false) continue; g.beginPath(); g.arc(mx(n.x), my(n.z), 2, 0, Math.PI * 2); g.fill(); }
   g.shadowBlur = 0;
   const s0 = pts[0];
   g.strokeStyle = '#fff'; g.lineWidth = 2;

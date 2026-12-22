@@ -11,7 +11,7 @@ No install. Runs in any modern desktop browser.
 | Key | Action |
 |---|---|
 | ↑ ↓ ← → (or WASD) | Drive |
-| Shift / N | Nitro (collect canisters on hilltops) |
+| Shift / N | Nitro (collect canisters; a taken one re-appears at a random spot, usually just ahead of a car chasing whoever took it) |
 | R | Restart race |
 | Esc | Settings menu (scene, laps, music) |
 | M | Mute music |

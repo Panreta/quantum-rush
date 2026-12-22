@@ -354,6 +354,7 @@ function resetRace() {
   if (race.state === 'WARMUP') rlTrainStop(rl);
   race.recorded = false;
   main_placeGrid();
+  if (world.resetNitros) world.resetNitros(); // [v5.7] random canisters: each race starts from the layout spots
   main_resetScore();
   main_initPassState();
   hudHideResults(hud);
@@ -504,7 +505,7 @@ function rankCars() {
 
 function collectNitros() {
   for (const car of cars) {
-    if (car.nitro < 3 && world.collectNitro(car)) {
+    if (car.nitro < 3 && world.collectNitro(car, cars)) {
       car.nitro++;
       if (car.isPlayer) { hudToast(hud, `+NITRO (${car.nitro}/3)`, '#9fe8ff'); race.nNitro++; main_addScore(25, 'nitro', 'NITRO', '#9fe8ff'); }
     }

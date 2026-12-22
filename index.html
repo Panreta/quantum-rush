@@ -875,9 +875,13 @@ function createWorld(scene, themeId) {
   const capMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xaadfff, emissiveIntensity: 0.8, roughness: 0.3 });
   const glowMap = world_glowTex('rgba(170,230,255,0.9)', 'rgba(80,160,255,0)');
   const cdefs = LAY.cans;
-  cdefs.forEach((d, i) => {
-    const s = trackSample(d[0]);
-    const x = s.x - s.dz * d[1], z = s.z + s.dx * d[1], y = s.y + 2.2;
+  // [orchestrator v5.7] user: "the first car always gets the nitro, the car right behind never gets a chance".
+  // Canisters still start at the layout spots, but a canister that is picked up re-appears 1.5 s later at a RANDOM
+  // clean spot: 65% of the time 50–160 m AHEAD of a random car that was behind the taker (a chaser gets the next one),
+  // otherwise anywhere on the lap. (First try spawned it behind the pickup point: close followers had passed it already.)
+  // The chaser is usually (60%) the car right behind the taker, and the taker cannot re-grab that canister for 8 s.
+  const NIT_RESPAWN = 1.5, NIT_CHASER_P = 0.65, NIT_NEAREST_P = 0.6, NIT_EXCL = 8;
+  const nitMakeMesh = () => {
     const g = new THREE.Group();
     const body = new THREE.Mesh(canGeo, canMat);
     const c1 = new THREE.Mesh(capGeo, capMat); c1.position.y = 1.05;
@@ -885,30 +889,77 @@ function createWorld(scene, themeId) {
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
     glow.scale.set(6, 6, 1);
     g.add(body, c1, c2, glow);
-    g.position.set(x, y, z);
     root.add(g);
-    nitros.push({ x, y, z, mesh: g, active: true, timer: 0, ph: i * 1.7 });
+    return g;
+  };
+  const nitPlace = (n, t, lat) => {
+    const s = trackSample(t);
+    n.t = t - Math.floor(t); n.lat = lat;
+    n.x = s.x - s.dz * lat; n.z = s.z + s.dx * lat; n.y = s.y + 2.2;
+    n.mesh.position.set(n.x, n.y, n.z);
+  };
+  const nitClean = (n, t, lat) => { // not in fire/water, not next to an obstacle or another canister
+    const u = t - Math.floor(t);
+    for (const d of world_ZDEF) {
+      if ((d.type === 'fire' || d.type === 'water') && u >= d.t0 - 0.01 && u <= d.t1 + 0.01 && lat >= d.l0 - 2 && lat <= d.l1 + 2) return false;
+    }
+    const s = trackSample(u), x = s.x - s.dz * lat, z = s.z + s.dx * lat;
+    for (const o of obstacles) if (Math.hypot(o.x - x, o.z - z) < (o.radius || 2) + 5) return false;
+    for (const m of nitros) if (m !== n && m.active && Math.hypot(m.x - x, m.z - z) < 25) return false;
+    return true;
+  };
+  const nitRelocate = (n) => {
+    const L = TRACK.length || 1;
+    const ch = n.chasers ? n.chasers.filter(c => !c.finished) : [];
+    let tgt = null;
+    if (ch.length && Math.random() < NIT_CHASER_P) {
+      tgt = Math.random() < NIT_NEAREST_P ? ch.reduce((a, c) => ((c.prog || 0) > (a.prog || 0) ? c : a)) : ch[Math.floor(Math.random() * ch.length)];
+    }
+    const tq = tgt ? trackQuery(tgt.x, tgt.z).t : 0;
+    for (let k = 0; k < 24; k++) {
+      const t = tgt ? tq + (50 + 110 * Math.random()) / L : Math.random();
+      const lat = (Math.random() * 2 - 1) * 3; // near the middle: rivals do not steer for canisters
+      if (nitClean(n, t, lat)) { nitPlace(n, t, lat); return; }
+    }
+    nitPlace(n, n.home[0], n.home[1]); // fallback: its original spot
+  };
+  cdefs.forEach((d, i) => {
+    const n = { x: 0, y: 0, z: 0, t: 0, lat: 0, mesh: nitMakeMesh(), active: true, timer: 0, ph: i * 1.7, home: d, chasers: null, pop: 1 };
+    nitPlace(n, d[0], d[1]);
+    nitros.push(n);
   });
   upd.push((dt, time) => {
     for (const n of nitros) {
+      if (n.exclT > 0) n.exclT -= dt;
       if (!n.active) {
         n.timer -= dt;
-        if (n.timer <= 0) { n.active = true; n.mesh.visible = true; }
+        if (n.timer <= 0) { nitRelocate(n); n.active = true; n.mesh.visible = true; n.pop = 0; }
         continue;
       }
+      if (n.pop < 1) { n.pop = Math.min(1, n.pop + dt * 2.5); const k = 0.2 + 0.8 * n.pop; n.mesh.scale.set(k, k, k); }
       n.mesh.rotation.y += dt * 2.2;
       n.mesh.position.y = n.y + 0.35 * Math.sin(time * 2.2 + n.ph);
     }
   });
-  function collectNitro(car) {
+  function collectNitro(car, cars) { // cars (optional): the field, to find who is chasing the taker
     for (const n of nitros) {
       if (!n.active) continue;
+      if (n.excl === car && n.exclT > 0) continue; // the car that took this canister's last copy
       if (Math.hypot(car.x - n.x, car.z - n.z) < 3.5 && Math.abs(car.y - n.y) < 5) {
-        n.active = false; n.timer = 8; n.mesh.visible = false;
+        n.active = false; n.timer = NIT_RESPAWN; n.mesh.visible = false;
+        n.excl = car; n.exclT = NIT_EXCL + NIT_RESPAWN;
+        n.chasers = cars ? cars.filter(c => c !== car && (c.prog || 0) < (car.prog || 0)) : null;
         return true;
       }
     }
     return false;
+  }
+  function resetNitros() { // every race starts with the layout's canisters
+    for (const n of nitros) {
+      n.active = true; n.timer = 0; n.chasers = null; n.excl = null; n.exclT = 0; n.pop = 1;
+      n.mesh.visible = true; n.mesh.scale.set(1, 1, 1);
+      nitPlace(n, n.home[0], n.home[1]);
+    }
   }
 
   // ---- landmarks (defined in landmarks.js) ----
@@ -939,7 +990,7 @@ function createWorld(scene, themeId) {
   }
 
   return {
-    obstacles, zones, nitros, collectNitro, theme: themeId, root, dispose,
+    obstacles, zones, nitros, collectNitro, resetNitros, theme: themeId, root, dispose,
     update(dt, time, focus) { for (const u of upd) u(dt, time, focus); if (lm && lm.update) lm.update(dt, time); }
   };
 }
@@ -2979,7 +3030,7 @@ function hud_renderMap(h, world) {
   g.shadowBlur = 0;
   const nitros = (world && world.nitros) || [];
   g.fillStyle = '#fff'; g.shadowColor = '#9fe8ff'; g.shadowBlur = 5;
-  for (const n of nitros) { g.beginPath(); g.arc(mx(n.x), my(n.z), 2, 0, Math.PI * 2); g.fill(); }
+  for (const n of nitros) { if (n.active === false) continue; g.beginPath(); g.arc(mx(n.x), my(n.z), 2, 0, Math.PI * 2); g.fill(); }
   g.shadowBlur = 0;
   const s0 = pts[0];
   g.strokeStyle = '#fff'; g.lineWidth = 2;
@@ -6777,6 +6828,7 @@ function resetRace() {
   if (race.state === 'WARMUP') rlTrainStop(rl);
   race.recorded = false;
   main_placeGrid();
+  if (world.resetNitros) world.resetNitros(); // [v5.7] random canisters: each race starts from the layout spots
   main_resetScore();
   main_initPassState();
   hudHideResults(hud);
@@ -6927,7 +6979,7 @@ function rankCars() {
 
 function collectNitros() {
   for (const car of cars) {
-    if (car.nitro < 3 && world.collectNitro(car)) {
+    if (car.nitro < 3 && world.collectNitro(car, cars)) {
       car.nitro++;
       if (car.isPlayer) { hudToast(hud, `+NITRO (${car.nitro}/3)`, '#9fe8ff'); race.nNitro++; main_addScore(25, 'nitro', 'NITRO', '#9fe8ff'); }
     }

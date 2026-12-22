@@ -187,3 +187,23 @@ spins it out for 1.4 s and knocks most of its speed away. Your rams always work 
 check only looked at closing speed, which is the same from both sides. Fix: the rammer must itself be driving into the victim.
 **Check:** pads 8 / canisters 16 ✅. Player rams rival → rival spins, +150 ✅. 30 rival rams on the player → 12 crashes (≈ the 50% roll) ✅.
 No errors.
+
+## Follow-up 8 (same day): random nitro canisters on every map
+**Request:** "On the desert map, if I'm first I get all the nitro, and the car right behind never gets a chance to pass. Add
+random nitro. If it's good, use it on every map."
+**Shape:** orchestrator alone: `world.js` canister logic (shared by all four scenes), a reset call and the field passed in from
+`main.js`, the minimap showing only live canisters (`hud_camera.js`) → test old vs new → deploy.
+**Change:** canisters still start each race at the layout spots. A canister that is picked up now comes back after 1.5 s (was 8 s,
+same spot) at a random clean spot. 65% of the time it lands 50–160 m ahead of a car that was behind the taker (usually the car
+right behind), otherwise anywhere on the lap. The taker can't grab that canister again for 8 s. Spots avoid fire, water, obstacles
+and other canisters and stay within 3 m of the centre line, because rivals don't steer for canisters.
+**What went wrong:** the first version put the new canister 40–220 m *behind the pickup point*. The test showed almost no gain. By
+the time it appeared (1.5 s later), a close follower had already driven past that stretch. A second fix placed it ahead of a random
+chaser, but the leader often drove through that spot too, so the taker is now excluded for 8 s and the car right behind is preferred.
+**Check:**
+- Controlled test (desert, leader takes a canister, you 20 m behind, 200 trials): the new canister appeared just ahead of the close
+  follower in 91/200 (old rule: never, since it came back at the spot you had just passed). The leader re-grabbed it 0/200 within
+  8 s, and 200/200 after.
+- 70 s races (Classic rivals): desert pickups 18 → 24 (non-leaders 13 → 20); Alien 24 → 24. Rival gains are small because rivals
+  don't aim for canisters; the player, who can, gains most.
+- All four maps race with no errors.

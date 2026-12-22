@@ -476,3 +476,12 @@ unchanged by difficulty. Best scores are kept per difficulty (key suffix `-easy`
   ≥ 6 makes it crash: `stun` 1.4 s (spin-out, no control), speed ×0.3 plus a knock away, its nitro cancelled. The player's rams always
   work (+150 "takedown"); a rival's ram crashes its victim (including the player) with probability 0.5. Victim cooldown 2 s (one
   hit = one roll). Being rear-ended while on nitro is not a ram. Results breakdown gains "Nitro takedowns ×n".
+
+### v5.7 (user request, orchestrator alone): random nitro canisters (all scenes)
+- world.js: canisters start at the layout's `cans` spots. A picked-up canister re-appears after 1.5 s (was 8 s, same spot) at a
+  random clean spot: with probability 0.65, 50–160 m ahead of a random car that was behind the taker (a chaser gets the next one), otherwise anywhere on the lap. main passes the field: `collectNitro(car, cars)`. The chaser is the car right behind the taker 60% of the time (else a random chaser), and the taker cannot
+  collect that canister for 8 s after it re-appears.
+  Lateral ±3 m (rivals do not steer for canisters). "Clean" = not in fire/water (±2 m), ≥ 5 m from an obstacle's edge, ≥ 25 m from another live canister; after 24
+  failed tries it goes back to its layout spot. New canisters pop in (scale-up).
+- world API gains `resetNitros()` (all canisters back to the layout spots); main `resetRace` calls it. Each `nitros[i]` also carries
+  `t`, `lat`, `active`. The minimap shows only live canisters.
