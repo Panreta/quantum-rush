@@ -7,9 +7,11 @@
 
 const scDeep_PTS = [[-205, 64, 70], [-200, 62, -45], [-151, 52, -189], [-74, 40, -216], [64, 26, -245], [126, 14, -172], [87, 6, -30], [120, 4, 43], [191, 10, 96], [200, 22, 174], [57, 36, 225], [-21, 48, 208], [-98, 58, 224], [-198, 62, 174]];
 const scDeep_U = { value: 0 };                       // shared shader clock (all animated materials)
+const scDeep_HW = 12.5;                                  // road half-width (v6.1 layout.halfWidth; wider than the default 11)
 const scDeep_SITES = [0.125, 0.285, 0.535, 0.74];    // tentacle strike sites (t of the near end of the hit area; root 30 m further)
 const scDeep_CTH = { x: -55, z: -5 };
-const scDeep_SHIP = [0.27, -62];                    // wreck (t, lateral)                 // where the colossus sits (infield, 140–225 m from the road)
+const scDeep_SHIP = [0.27, -62];
+const scDeep_TUNNELS = [[0.316, 0.432, 'arcade'], [0.600, 0.668, 'bones'], [0.862, 0.915, 'arcade']]; // r2 (t0, t1, roof)                    // wreck (t, lateral)                 // where the colossus sits (infield, 140–225 m from the road)
 const scDeep_V = new THREE.Vector3(), scDeep_V2 = new THREE.Vector3(), scDeep_Q = new THREE.Quaternion(), scDeep_E = new THREE.Euler();
 const scDeep_M4 = new THREE.Matrix4(), scDeep_S3 = new THREE.Vector3(), scDeep_P3 = new THREE.Vector3();
 
@@ -252,17 +254,17 @@ function scDeep_dotTex(api, ring) {
   g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
   return new THREE.CanvasTexture(c);
 }
-function scDeep_runeTex(api) { // glowing summoning circle (additive: black = transparent)
+function scDeep_runeTex(api, col, glow) { // glowing summoning circle (additive: black = transparent)
   const [c, g] = scDeep_cv(api, 256, 256), r = scDeep_rng(77);
   g.fillStyle = '#000'; g.fillRect(0, 0, 256, 256);
-  g.translate(128, 128); g.strokeStyle = '#9dffd0'; g.shadowColor = '#40ff9a'; g.shadowBlur = 10;
+  g.translate(128, 128); g.strokeStyle = col || '#9dffd0'; g.shadowColor = glow || '#40ff9a'; g.shadowBlur = 10;
   g.lineWidth = 7; g.beginPath(); g.arc(0, 0, 118, 0, 6.283); g.stroke();
   g.lineWidth = 3; g.beginPath(); g.arc(0, 0, 100, 0, 6.283); g.stroke();
   g.beginPath(); g.arc(0, 0, 52, 0, 6.283); g.stroke();
   g.lineWidth = 4; g.beginPath(); // seven-pointed star (odd count: never quite symmetric)
   for (let k = 0; k <= 7; k++) { const a = k * 6.283 * 3 / 7 - 1.57; const x = Math.cos(a) * 100, y = Math.sin(a) * 100; k ? g.lineTo(x, y) : g.moveTo(x, y); }
   g.stroke();
-  g.lineWidth = 3; g.fillStyle = '#c8ffe6';
+  g.lineWidth = 3; g.fillStyle = col || '#c8ffe6';
   for (let k = 0; k < 21; k++) { // glyph ring between the circles
     const a = k / 21 * 6.283; g.save(); g.rotate(a); g.translate(0, -109);
     g.beginPath(); const t = Math.floor(r() * 4);
@@ -285,7 +287,8 @@ function scDeep_bandTex(api) {
 
 // ---------- track / layout / theme ----------
 const scDeep_LAYOUT = {
-  crests: [[0.10, 0.012, 3], [0.345, 0.012, 3], [0.62, 0.012, 2.5], [0.90, 0.012, 3]],
+  crests: [[0.10, 0.012, 2], [0.975, 0.010, 2]],   // r2: no crests before bends (cars flew off at 0.345)
+  halfWidth: scDeep_HW,
   zones: [
     { type: 'nitro', t0: 0.040, t1: 0.055, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.205, t1: 0.220, l0: -5, l1: 5 },
@@ -293,9 +296,9 @@ const scDeep_LAYOUT = {
     { type: 'nitro', t0: 0.575, t1: 0.590, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.815, t1: 0.830, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.955, t1: 0.968, l0: -5, l1: 5 },
-    { type: 'water', t0: 0.165, t1: 0.195, l0: -11, l1: 11 },   // strong currents
-    { type: 'water', t0: 0.445, t1: 0.470, l0: -11, l1: 2 },
-    { type: 'water', t0: 0.665, t1: 0.695, l0: -2, l1: 11 }
+    { type: 'water', t0: 0.165, t1: 0.195, l0: -scDeep_HW, l1: scDeep_HW },   // strong currents
+    { type: 'water', t0: 0.445, t1: 0.470, l0: -scDeep_HW, l1: 2 },
+    { type: 'water', t0: 0.665, t1: 0.695, l0: -2, l1: scDeep_HW }
   ],
   obst: [[0.070, 6, 0], [0.152, -6, 1], [0.235, 5.5, 2], [0.262, -6, 0], [0.320, 6, 1], [0.362, -5.5, 2], [0.420, 6, 0],
     [0.482, -6, 1], [0.505, 6, 2], [0.600, -6, 0], [0.640, 5.5, 1], [0.712, -6, 2], [0.790, 6, 0], [0.850, -6, 1], [0.930, 5.5, 2]],
@@ -303,7 +306,7 @@ const scDeep_LAYOUT = {
   peaks: null, hs: 0.12, baseK: 0.55
 };
 const scDeep_THEME = {
-  sky: 0x07303a, fog: [0x0b3d48, 8, 300], road: 'stone', edge: 'custom', edgeColors: [0x2affd0, 0x8a7bff],
+  sky: 0x07303a, fog: [0x0b3d48, 8, 300], road: 'stone', edge: 'custom', edgeColors: [0x5affe6, 0xc0a4ff],
   skyDome: [0x2a95a2, 0x0b3d48], sunGlow: [0x9ff6ff, 0.55],
   hemi: [0x7fdce0, 0x10302a, 1.05], amb: [0x2a6a70, 0.55], sun: [0xa8f0ff, 1.0, [60, 420, -60]],
   ramp: { grass: 0x4f6a5a, grass2: 0x3f5a52, rock: 0x2b4042, rock2: 0x223234, snow: 0x5a7a70, rockH: [24, 70], rockHK: 0.8, rockSlope: [0.4, 0.9], snowH: [999, 1000], snowKill: 0 },
@@ -318,7 +321,8 @@ function scDeep_build(root, api) {
   const rnd = scDeep_rng(1234);
   const colliders = [], upd = [], glows = [];
   const F = (t, lat) => { const s = ts(t); return { x: s.x - s.dz * lat, z: s.z + s.dx * lat, y: s.y, dx: s.dx, dz: s.dz, rx: -s.dz, rz: s.dx, a: Math.atan2(s.dx, s.dz) }; };
-  const clear = (x, z, r) => tq(x, z).dist > r + 14;
+  const HW = api.TRACK.halfWidth || 11;
+  const clear = (x, z, r) => tq(x, z).dist > r + HW + 3;
   const focus = { x: 0, y: 20, z: 0, has: false };
   const dotTex = scDeep_dotTex(api, false), bubTex = scDeep_dotTex(api, true);
   const glowTex = api.glowTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)');
@@ -351,7 +355,7 @@ function scDeep_build(root, api) {
     // light shafts from the surface (crossed quads, merged)
     const parts = [], sg = new THREE.PlaneGeometry(1, 1); sg.translate(0, 0.5, 0);
     for (let i = 0; i < 22; i++) {
-      const t = (i + rnd() * 0.6) / 22, lat = (rnd() < 0.5 ? -1 : 1) * (18 + rnd() * 80), p = F(t, lat);
+      const t = (i + rnd() * 0.6) / 22, lat = (rnd() < 0.5 ? -1 : 1) * (HW + 7 + rnd() * 80), p = F(t, lat);
       const y0 = gh(p.x, p.z) - 2, h = 262 - y0, w = 9 + rnd() * 16, tilt = 0.14 + rnd() * 0.06;
       for (const ry of [0.3, 0.3 + Math.PI / 2]) parts.push({ g: sg, m: scDeep_mat(p.x, y0, p.z, 0, ry, tilt, w, h, 1), c: 0xffffff });
     }
@@ -391,7 +395,7 @@ function scDeep_build(root, api) {
     // rocks
     const rk = [], rkc = [], tc = new THREE.Color();
     for (let i = 0; i < 280; i++) {
-      const t = rnd(), lat = (rnd() < 0.5 ? -1 : 1) * (15 + Math.pow(rnd(), 1.5) * 110), p = F(t, lat), s = 0.8 + Math.pow(rnd(), 2) * 6;
+      const t = rnd(), lat = (rnd() < 0.5 ? -1 : 1) * (HW + 4 + Math.pow(rnd(), 1.5) * 110), p = F(t, lat), s = 0.8 + Math.pow(rnd(), 2) * 6;
       if (!clear(p.x, p.z, s)) continue;
       rk.push(scDeep_mat(p.x, gh(p.x, p.z) - s * 0.3, p.z, rnd() * 3, rnd() * 6, rnd() * 3, s * (0.8 + rnd() * 0.6), s * (0.5 + rnd() * 0.4), s * (0.8 + rnd() * 0.6)));
       rkc.push(tc.setHSL(0.38 + rnd() * 0.12, 0.12 + rnd() * 0.15, 0.22 + rnd() * 0.12).clone());
@@ -400,7 +404,7 @@ function scDeep_build(root, api) {
     // basalt columns: the trench walls outside the loop (+ a few beyond the infield)
     const bc = [], bcc = [];
     for (let i = 0; i < 230; i++) {
-      const t = rnd(), lat = -(58 + rnd() * 130), p = F(t, lat), r = 4 + rnd() * 7;
+      const t = rnd(), lat = -(HW + 47 + rnd() * 130), p = F(t, lat), r = 4 + rnd() * 7;
       if (!clear(p.x, p.z, r + 30)) continue;
       const depth = Math.max(0, 1 - Math.abs(t - 0.5) * 2.2); // taller walls deeper in the trench
       const h = 30 + rnd() * 50 + depth * 70;
@@ -418,10 +422,10 @@ function scDeep_build(root, api) {
       void pa;
       return scDeep_merge([{ g: a, c: 0xffffff }, { g: b, c: 0xffffff }]);
     })();
-    const kl = [], klc = [], ship = F(scDeep_SHIP[0], scDeep_SHIP[1]);
+    const kl = [], klc = [], ship = F(scDeep_SHIP[0], scDeep_SHIP[1] - (HW - 11));
     for (let c = 0; c < 46; c++) {
       const r0 = rnd(), t = r0 < 0.45 ? (0.86 + rnd() * 0.38) % 1 : r0 < 0.75 ? 0.2 + rnd() * 0.16 : 0.62 + rnd() * 0.16;
-      const lat = (rnd() < 0.5 ? -1 : 1) * (19 + rnd() * 55), p = F(t, lat);
+      const lat = (rnd() < 0.5 ? -1 : 1) * (HW + 8 + rnd() * 55), p = F(t, lat);
       for (let k = 0; k < 14; k++) {
         const x = p.x + (rnd() - 0.5) * 18, z = p.z + (rnd() - 0.5) * 18;
         if (!clear(x, z, 1.5) || Math.hypot(x - ship.x, z - ship.z) < 38) continue;
@@ -453,7 +457,7 @@ function scDeep_build(root, api) {
     const fan = new THREE.CircleGeometry(1, 12, 0, Math.PI); fan.translate(0, 0.08, 0);
     const lists = [[], [], []], cols = [[], [], []];
     for (let i = 0; i < 360; i++) {
-      const t = rnd() < 0.5 ? 0.17 + rnd() * 0.24 : 0.58 + rnd() * 0.3, lat = (rnd() < 0.5 ? -1 : 1) * (14.5 + Math.pow(rnd(), 1.4) * 45), p = F(t, lat);
+      const t = rnd() < 0.5 ? 0.17 + rnd() * 0.24 : 0.58 + rnd() * 0.3, lat = (rnd() < 0.5 ? -1 : 1) * (HW + 3.5 + Math.pow(rnd(), 1.4) * 45), p = F(t, lat);
       const kind = i % 3, s = kind === 0 ? 1.2 + rnd() * 1.8 : kind === 1 ? 0.8 + rnd() * 1.6 : 1.4 + rnd() * 2.2;
       if (!clear(p.x, p.z, s * 0.5)) continue;
       lists[kind].push(scDeep_mat(p.x, gh(p.x, p.z) - 0.2, p.z, 0, rnd() * 6, 0, s, s, s));
@@ -472,23 +476,25 @@ function scDeep_build(root, api) {
     })();
     const an = [], anc = [], aCols = [0xff6ad8, 0x6affe0, 0xffb060, 0x9a7bff];
     for (let i = 0; i < 220; i++) {
-      const t = rnd(), lat = (rnd() < 0.5 ? -1 : 1) * (14.5 + rnd() * 16), p = F(t, lat), s = 0.9 + rnd() * 1.4;
+      const t = rnd(), lat = (rnd() < 0.5 ? -1 : 1) * (HW + 3.5 + rnd() * 16), p = F(t, lat), s = 0.9 + rnd() * 1.4;
       if (!clear(p.x, p.z, 0)) continue;
       an.push(scDeep_mat(p.x, gh(p.x, p.z) - 0.1, p.z, 0, rnd() * 6, 0, s, s, s));
       anc.push(new THREE.Color(aCols[Math.floor(rnd() * aCols.length)]));
     }
     IM(anem, scDeep_hook(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }), 'anem', sway.replace('SWX', '0.08').replace('SWZ', '0.08')), an, anc);
     // roadside glow bulbs (bioluminescent stalks every ~22 m, both sides)
-    const nB = Math.floor(L / 22), stalks = [], bulbs = [], bc2 = [];
+    const nB = Math.floor(L / 12), stalks = [], bulbs = [], bc2 = [];
     for (let i = 0; i < nB; i++) for (let sd = -1; sd <= 1; sd += 2) {
-      const p = F((i + (sd > 0 ? 0.5 : 0)) / nB, sd * 13.6), y = p.y;
+      const p = F((i + (sd > 0 ? 0.5 : 0)) / nB, sd * (HW + 2.4)), y = p.y;
       stalks.push(scDeep_mat(p.x, y, p.z, 0, 0, (sd) * 0.08, 1, 1, 1));
       bulbs.push(scDeep_mat(p.x - p.rx * sd * 0.18, y + 2.3, p.z - p.rz * sd * 0.18, 0, 0, 0, 1, 1, 1));
       bc2.push(new THREE.Color(sd < 0 ? 0x2affd0 : 0x8a7bff));
     }
     const stG = new THREE.CylinderGeometry(0.08, 0.16, 2.2, 5); stG.translate(0, 1.1, 0);
     IM(stG, new THREE.MeshLambertMaterial({ color: 0x2a3a34 }), stalks);
-    IM(new THREE.SphereGeometry(0.42, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), bulbs, bc2);
+    IM(new THREE.SphereGeometry(0.55, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), bulbs, bc2);
+    // r2: soft glowing bands just outside both road edges, so the edge reads in the dark
+    for (const [l0, l1, c] of [[-HW - 2.6, -HW - 0.8, 0x2affd0], [HW + 0.8, HW + 2.6, 0xa58aff]]) root.add(new THREE.Mesh(api.strip(0, 1, l0, l1, 0.1, 1600, 10), api.polyOff(new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }), 2)));
   }
 
   // ===== the sunken city: slimy green stone at wrong angles (one merged mesh + one glowing glyph mesh) =====
@@ -514,14 +520,14 @@ function scDeep_build(root, api) {
   const gate = (t) => { // trapezoid gateway across the road; posts lean differently, lintel tilted
     const p = F(t, 0), y = p.y, M = scDeep_mat(p.x, y, p.z, 0, p.a, 0);
     const lean = [(rnd() * 0.12 + 0.05), -(rnd() * 0.08)];
-    [-16.5, 16.5].forEach((lx, i) => {
+    [-(HW + 5.5), HW + 5.5].forEach((lx, i) => {
       const pm = M.clone().multiply(scDeep_mat(lx, -1, 0, 0, 0, 0, 1, 1, 1, (lx < 0 ? 1 : -1) * lean[i], 0));
       stone.push({ g: BOX, m: pm.clone().multiply(scDeep_mat(0, 0, 0, 0, 0, 0, 3.6, 18, 3.6)), c: sc(), uv: 1.5 });
       addGlyphs(pm, 3.6, 16, 3.6, 3);
       colliders.push({ kind: 'circle', x: p.x + p.rx * lx, z: p.z + p.rz * lx, r: 2.7, top: y + 17 });
     });
     const tilt = (rnd() - 0.5) * 0.14;
-    stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 15.5, 0, 0, 0, tilt, 40, 3.2, 4.4)), c: sc(), uv: 3 });
+    stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 15.5, 0, 0, 0, tilt, 2 * HW + 18, 3.2, 4.4)), c: sc(), uv: 3 });
     stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat((rnd() - 0.5) * 10, 18.5, 0, 0, 0.15, -tilt * 2, 12, 4, 3.6)), c: sc() });
     glyph.push({ g: new THREE.TorusGeometry(2.2, 0.25, 6, 18), m: M.clone().multiply(scDeep_mat(0, 17, 2.3, 0, 0, 0)), c: 0xffffff });
   };
@@ -568,37 +574,37 @@ function scDeep_build(root, api) {
   };
   {
     // gateways over the road through the city
-    for (const t of [0.415, 0.452, 0.522, 0.572, 0.0]) gate(t);
+    for (const t of [0.452, 0.522, 0.572, 0.0]) gate(t);
     // monoliths, leaning towers
     let placed = 0;
     for (let i = 0; i < 260 && placed < 52; i++) {
-      const city = rnd() < 0.75, t = city ? 0.39 + rnd() * 0.24 : rnd(), lat = (rnd() < 0.5 ? -1 : 1) * (20 + Math.pow(rnd(), 1.2) * (city ? 90 : 70));
+      const city = rnd() < 0.75, t = city ? 0.39 + rnd() * 0.24 : rnd(), lat = (rnd() < 0.5 ? -1 : 1) * (HW + 9 + Math.pow(rnd(), 1.2) * (city ? 90 : 70));
       const p = F(t, lat), w = 5 + rnd() * 8, d = 5 + rnd() * 8, h = city ? 16 + rnd() * 42 : 10 + rnd() * 18;
       if (!clear(p.x, p.z, Math.max(w, d) * 0.75 + h * 0.2)) continue;
       const m = monolith(p.x, p.z, w, h, d, rnd() * 6); placed++;
-      if (Math.abs(lat) < 40) colliders.push({ kind: 'circle', x: p.x, z: p.z, r: Math.max(w, d) * 0.6, top: m.top });
+      if (Math.abs(lat) < HW + 29) colliders.push({ kind: 'circle', x: p.x, z: p.z, r: Math.max(w, d) * 0.6, top: m.top });
     }
     // stepped, twisting ziggurats; spiral stairs; balanced octahedra; columns; arcs; walls
     for (const [t, lat, s] of [[0.44, 62, 34], [0.56, -70, 40], [0.29, 55, 26], [0.75, 60, 28]]) {
-      const p = F(t, lat); if (clear(p.x, p.z, s * 0.75)) ziggurat(p.x, p.z, s, p.a + 0.4);
+      const p = F(t, lat + Math.sign(lat) * (HW - 11)); if (clear(p.x, p.z, s * 0.75)) ziggurat(p.x, p.z, s, p.a + 0.4);
     }
-    for (const [t, lat] of [[0.47, -34], [0.53, 38], [0.60, 30], [0.31, -30]]) { const p = F(t, lat); if (clear(p.x, p.z, 8)) stairs(p.x, p.z, rnd() * 6); }
-    for (let i = 0; i < 10; i++) { const p = F(0.38 + rnd() * 0.28, (rnd() < 0.5 ? -1 : 1) * (26 + rnd() * 60)); if (clear(p.x, p.z, 7)) balanced(p.x, p.z); }
-    for (let i = 0; i < 46; i++) { const p = F(rnd() < 0.7 ? 0.38 + rnd() * 0.28 : rnd(), (rnd() < 0.5 ? -1 : 1) * (17 + rnd() * 60)); if (clear(p.x, p.z, 3)) column(p.x, p.z, rnd() < 0.45); }
-    for (let i = 0; i < 9; i++) { const p = F(0.36 + rnd() * 0.32, (rnd() < 0.5 ? -1 : 1) * (30 + rnd() * 60)); if (clear(p.x, p.z, 12)) arcFrag(p.x, p.z, rnd() * 6); }
-    for (let i = 0; i < 26; i++) wall(0.39 + rnd() * 0.24, (rnd() < 0.5 ? -1 : 1) * (24 + rnd() * 16));
+    for (const [t, lat] of [[0.47, -34], [0.53, 38], [0.60, 30], [0.31, -30]]) { const p = F(t, lat + Math.sign(lat) * (HW - 11)); if (clear(p.x, p.z, 8)) stairs(p.x, p.z, rnd() * 6); }
+    for (let i = 0; i < 10; i++) { const p = F(0.38 + rnd() * 0.28, (rnd() < 0.5 ? -1 : 1) * (HW + 15 + rnd() * 60)); if (clear(p.x, p.z, 7)) balanced(p.x, p.z); }
+    for (let i = 0; i < 46; i++) { const p = F(rnd() < 0.7 ? 0.38 + rnd() * 0.28 : rnd(), (rnd() < 0.5 ? -1 : 1) * (HW + 6 + rnd() * 60)); if (clear(p.x, p.z, 3)) column(p.x, p.z, rnd() < 0.45); }
+    for (let i = 0; i < 9; i++) { const p = F(0.36 + rnd() * 0.32, (rnd() < 0.5 ? -1 : 1) * (HW + 19 + rnd() * 60)); if (clear(p.x, p.z, 12)) arcFrag(p.x, p.z, rnd() * 6); }
+    for (let i = 0; i < 26; i++) wall(0.39 + rnd() * 0.24, (rnd() < 0.5 ? -1 : 1) * (HW + 13 + rnd() * 16));
     // a ring of leaning monoliths around the colossus' throne
     for (let k = 0; k < 11; k++) {
       const a = k / 11 * 6.283 + 0.2, x = scDeep_CTH.x + Math.cos(a) * 72, z = scDeep_CTH.z + Math.sin(a) * 72;
       if (clear(x, z, 10)) monolith(x, z, 7, 26 + rnd() * 26, 6, a + 1.57);
     }
     // a broken dome in the infield
-    { const p = F(0.50, 75); if (clear(p.x, p.z, 22)) stone.push({ g: new THREE.SphereGeometry(20, 16, 8, 0, Math.PI * 1.55, 0, Math.PI / 2.2), m: scDeep_mat(p.x, gh(p.x, p.z) - 4, p.z, 0.12, 1, 0.2), c: 0x50645a, uv: 3 }); }
+    { const p = F(0.50, 75 + HW - 11); if (clear(p.x, p.z, 22)) stone.push({ g: new THREE.SphereGeometry(20, 16, 8, 0, Math.PI * 1.55, 0, Math.PI / 2.2), m: scDeep_mat(p.x, gh(p.x, p.z) - 4, p.z, 0.12, 1, 0.2), c: 0x50645a, uv: 3 }); }
   }
 
   // ===== sunken ship (outside, north) with a kraken wrapped round it =====
   {
-    const sp = F(scDeep_SHIP[0], scDeep_SHIP[1]), sy = gh(sp.x, sp.z);
+    const sp = F(scDeep_SHIP[0], scDeep_SHIP[1] - (HW - 11)), sy = gh(sp.x, sp.z);
     const ship = new THREE.Group(); ship.position.set(sp.x, sy - 2.5, sp.z); ship.rotation.set(0.06, sp.a + 0.5, 0.32, 'YXZ'); root.add(ship);
     const hull = (len, beam, depth, n, m) => {
       const pos = [], idx = [];
@@ -716,7 +722,7 @@ function scDeep_build(root, api) {
   }
   // --- anglerfish with a glowing lure, hovering among the ruins ---
   {
-    const p = F(0.49, 34), grp = new THREE.Group(), y0 = gh(p.x, p.z) + 13; grp.position.set(p.x, y0, p.z); root.add(grp);
+    const p = F(0.49, HW + 23), grp = new THREE.Group(), y0 = gh(p.x, p.z) + 13; grp.position.set(p.x, y0, p.z); root.add(grp);
     const parts = [];
     parts.push({ g: scDeep_sphere(1, 16, 12), m: scDeep_mat(0, 0, 0, 0, 0, 0, 5, 4.4, 6), c: 0x2e2622 });
     parts.push({ g: new THREE.ConeGeometry(3.2, 7, 8), m: scDeep_mat(0, 0.4, -7, -Math.PI / 2, 0, 0), c: 0x2a221e });
@@ -789,7 +795,8 @@ function scDeep_build(root, api) {
     const bodyG = scDeep_merge(parts), legG = scDeep_merge(legs, true);
     const bMat = new THREE.MeshLambertMaterial({ vertexColors: true }), lMat = scDeep_waveMat('isoLeg', 0, 5.5, {});
     const isos = [];
-    for (const [t, lat, sp] of [[0.37, -24, 1.4], [0.585, 26, 1.1], [0.205, 22, 1.2]]) {
+    for (const [t, lat0, sp] of [[0.37, -24, 1.4], [0.585, 26, 1.1], [0.205, 22, 1.2]]) {
+      const lat = lat0 + Math.sign(lat0) * (HW - 11);
       const grp = new THREE.Group(); grp.add(new THREE.Mesh(bodyG, bMat), new THREE.Mesh(legG, lMat)); grp.scale.setScalar(1.3); root.add(grp);
       isos.push({ grp, t, lat, sp, u: rnd() * 6 });
     }
@@ -808,7 +815,7 @@ function scDeep_build(root, api) {
   {
     const fg = scDeep_merge([{ g: new THREE.OctahedronGeometry(0.5, 0), m: scDeep_mat(0, 0, 0, 0, 0, 0, 0.35, 0.55, 1.3), c: 0xffffff }, { g: new THREE.ConeGeometry(0.35, 0.6, 3), m: scDeep_mat(0, 0, -0.85, -Math.PI / 2, 0, 0, 0.3, 1, 1), c: 0xbbbbbb }]);
     const schools = [], per = 48, sCols = [0x6affe8, 0x9affa0, 0xff8ae0, 0x8ab8ff, 0xffe07a, 0x6affe8];
-    for (let k = 0; k < 6; k++) { const t = (k + 0.5) / 6 + 0.03, lat = (k % 2 ? 1 : -1) * (24 + rnd() * 20), p = F(t, lat); schools.push({ x: p.x, y: p.y + 9 + rnd() * 10, z: p.z, r: 10 + rnd() * 8, sp: 0.35 + rnd() * 0.25, col: sCols[k] }); }
+    for (let k = 0; k < 6; k++) { const t = (k + 0.5) / 6 + 0.03, lat = (k % 2 ? 1 : -1) * (HW + 13 + rnd() * 20), p = F(t, lat); schools.push({ x: p.x, y: p.y + 9 + rnd() * 10, z: p.z, r: 10 + rnd() * 8, sp: 0.35 + rnd() * 0.25, col: sCols[k] }); }
     const im = new THREE.InstancedMesh(fg, new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }), schools.length * per);
     const offs = [], tc = new THREE.Color();
     schools.forEach((s, k) => { for (let i = 0; i < per; i++) { offs.push([rnd() * 6.283, (rnd() - 0.5) * 5, (rnd() - 0.5) * 6, 0.85 + rnd() * 0.3]); im.setColorAt(k * per + i, tc.set(s.col).multiplyScalar(0.7 + rnd() * 0.5)); } });
@@ -924,7 +931,7 @@ function scDeep_build(root, api) {
     // ground tentacles: from the throne across the seabed, arching OVER the road (drive between them)
     const gt = [];
     for (const [t, ph] of [[0.463, 0.0], [0.482, 1.7], [0.499, 3.1]]) {
-      const ins = F(t, 30), in2 = F(t, 16), mid = F(t, 0), out = F(t, -16), out2 = F(t, -27), ry = mid.y;
+      const ins = F(t, HW + 19), in2 = F(t, HW + 5), mid = F(t, 0), out = F(t, -(HW + 5)), out2 = F(t, -(HW + 16)), ry = mid.y;
       const pts = [];
       // start under the throne, snake across the seabed toward the road (local coords of cth group)
       const toL = (x, y, z) => { const dx = x - cx, dz = z - cz, c = Math.cos(-yaw), s = Math.sin(-yaw); return [dx * c + dz * s, y - by, -dx * s + dz * c]; };
@@ -942,7 +949,7 @@ function scDeep_build(root, api) {
       pts.push(toL(out.x, ry + 3, out.z));
       pts.push(toL(out2.x, ry - 4, out2.z));
       gt.push({ g: scDeep_limb(pts, (u) => 4.6 * (1 - u * 0.62), { c: 0x2c4234, c2: 0x6a7a5a, n: 70, rad: 9, ref: [0, 1, 0] }) });
-      for (const lat of [16, -16]) { const p = F(t, lat); colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 3.2, top: ry + 6 }); }
+      for (const lat of [HW + 5, -(HW + 5)]) { const p = F(t, lat); colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 3.2, top: ry + 6 }); }
     }
     cth.add(new THREE.Mesh(scDeep_merge(gt), scDeep_hook(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x05100c }), 'cthGT', '')));
     let lift = 0;
@@ -983,15 +990,15 @@ function scDeep_build(root, api) {
   let puffNext = 0;
   const puff = (x, y, z) => { const p = puffs[puffNext]; puffNext = (puffNext + 1) % puffs.length; p.s.position.set(x, y, z); p.life = 1.6; p.s.visible = true; };
 
-  const TN = 30, TR = 10, TLEN = 36;
-  const tRad = []; for (let i = 0; i <= TN; i++) tRad.push(2.6 * Math.pow(1 - i / TN, 0.55) + 0.25);
+  const TN = 32, TR = 10, TLEN = 41, S1 = 15; // S1: length of the arc from the root onto the road half
+  const tRad = []; for (let i = 0; i <= TN; i++) tRad.push(3.1 * Math.pow(1 - i / TN, 0.55) + 0.28);
   scDeep_SITES.forEach((t0, si) => {
     const site = { t0, tents: [], timer: 0, state: 'idle', side: 1, period: 7, hitDone: false, impact: false };
     const fdMax = 31, s0 = ts(t0), roadY = []; // road heights along the hit area (per metre)
     for (let m = 0; m <= 40; m++) roadY.push(ts(t0 + (m - 4) / L).y);
     site.roadY = roadY; site.y = s0.y;
     for (const side of [-1, 1]) {
-      const rootP = F(t0 + 30 / L, side * 15.5), ry = gh(rootP.x, rootP.z) - 1.2;
+      const rootP = F(t0 + 30 / L, side * (HW + 4.5)), ry = gh(rootP.x, rootP.z) - 1.2;
       const g = scDeep_tubeGeo(TN, TR);
       const col = new Float32Array((TN + 1) * (TR + 1) * 3), cA = new THREE.Color(0x4f7a52), cB = new THREE.Color(0xb8d8a0), cT = new THREE.Color(0x6aff9a);
       for (let i = 0; i <= TN; i++) for (let j = 0; j <= TR; j++) {
@@ -1002,9 +1009,9 @@ function scDeep_build(root, api) {
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       const mesh = new THREE.Mesh(g, tentMat); mesh.frustumCulled = false; root.add(mesh);
       // telegraph: faint glyph band over the half + rune circle in its middle
-      const l0 = side < 0 ? -11.3 : 0.3, l1 = side < 0 ? -0.3 : 11.3;
+      const l0 = side < 0 ? -(HW - 0.3) : 0.3, l1 = side < 0 ? -0.3 : HW - 0.3, cw = HW - 0.6;
       const band = new THREE.Mesh(api.strip(t0 + 1 / L, t0 + fdMax / L, l0, l1, 0.13, 24, 8), api.polyOff(new THREE.MeshBasicMaterial({ map: bandTex, color: 0x7dffb0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 5));
-      const circ = new THREE.Mesh(api.strip(t0 + 10.5 / L, t0 + 21.5 / L, l0, l1, 0.16, 12, 11), api.polyOff(new THREE.MeshBasicMaterial({ map: runeTex, color: 0x9dffd0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 6));
+      const circ = new THREE.Mesh(api.strip(t0 + (16 - cw / 2) / L, t0 + (16 + cw / 2) / L, l0, l1, 0.16, 12, cw), api.polyOff(new THREE.MeshBasicMaterial({ map: runeTex, color: 0x9dffd0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 6));
       band.visible = circ.visible = false; root.add(band, circ);
       colliders.push({ kind: 'circle', x: rootP.x, z: rootP.z, r: 2.3, top: ry + 20 });
       // slam pose: arc up out of the root, over onto the half, then lying along it (follows the road)
@@ -1012,12 +1019,12 @@ function scDeep_build(root, api) {
       for (let i = 0; i <= TN; i++) {
         const s = i / TN * TLEN;
         let lat, fd, y;
-        if (s < 11) {
-          const u = s / 11; lat = side * (15.5 - 9.5 * scDeep_ss(0, 1, u)); fd = 30 - 3.5 * u * u;
+        if (s < S1) {
+          const u = s / S1; lat = side * (HW + 4.5 - (HW * 0.5 + 4.5) * scDeep_ss(0, 1, u)); fd = 30 - 3.5 * u * u;
           const p = F(t0 + fd / L, lat); y = ry + (p.y + tRad[i] * 0.85 - ry) * u + Math.sin(Math.PI * u) * 2.5;
           slam[i * 3] = p.x; slam[i * 3 + 1] = y; slam[i * 3 + 2] = p.z;
         } else {
-          fd = 26.5 - (s - 11); lat = side * (6 + Math.sin(s * 0.5) * 0.8);
+          fd = 26.5 - (s - S1); lat = side * (HW * 0.5 + Math.sin((s - S1) * 0.33) * HW * 0.17);
           const p = F(t0 + fd / L, lat);
           slam[i * 3] = p.x; slam[i * 3 + 1] = p.y + tRad[i] * 0.85; slam[i * 3 + 2] = p.z;
         }
@@ -1069,11 +1076,11 @@ function scDeep_build(root, api) {
   let lastStep = -1, clock = 0;
   const hitCheck = (s, cars, fx) => {
     const te = s.tents[s.side < 0 ? 0 : 1];
-    const mid = F(s.t0 + 15 / L, s.side * 6);
+    const mid = F(s.t0 + 15 / L, s.side * HW * 0.5);
     for (const car of cars) {
       if (!car || car.finished) continue;
       const dx = car.x - mid.x, dz = car.z - mid.z;
-      if (dx * dx + dz * dz > 34 * 34 || Math.abs(car.y - mid.y) > 7) continue;
+      if (dx * dx + dz * dz > 40 * 40 || Math.abs(car.y - mid.y) > 7) continue;
       const q = tq(car.x, car.z);
       let fd = (q.t - s.t0) * L; if (fd < -L / 2) fd += L; if (fd > L / 2) fd -= L;
       if (fd < 0.5 || fd > 31) continue;
@@ -1088,11 +1095,11 @@ function scDeep_build(root, api) {
       siteAdvance(s, dt, fx);
       if (s.state === 'tel') {
         s.burstT -= dt;
-        if (s.burstT <= 0) { s.burstT = 0.06; const p = F(s.t0 + (2 + Math.random() * 28) / L, s.side * (1 + Math.random() * 10)); emit(p.x, p.y + 0.3, p.z, s.timer > TEL - 0.1 ? 26 : 4, 5); }
+        if (s.burstT <= 0) { s.burstT = 0.06; const p = F(s.t0 + (2 + Math.random() * 28) / L, s.side * (1 + Math.random() * (HW - 1.5))); emit(p.x, p.y + 0.3, p.z, s.timer > TEL - 0.1 ? 26 : 4, 5); }
       }
       if (s.impact) {
         s.impact = false;
-        for (let k = 0; k < 4; k++) { const p = F(s.t0 + (5 + k * 7) / L, s.side * 6); puff(p.x, p.y + 1.5, p.z); emit(p.x, p.y + 0.5, p.z, 22, 6); }
+        for (let k = 0; k < 4; k++) { const p = F(s.t0 + (5 + k * 7) / L, s.side * HW * 0.5); puff(p.x, p.y + 1.5, p.z); emit(p.x, p.y + 0.5, p.z, 22, 6); }
         if (fx && fx.player) { const P = fx.player, m = F(s.t0 + 15 / L, 0); if (Math.hypot(P.x - m.x, P.z - m.z) < 140) fx.cue('tentacle'); }
       }
       if (cars && fx && (s.state === 'hold' || (s.state === 'slam' && s.timer < SLAM * 0.3))) hitCheck(s, cars, fx);
@@ -1138,6 +1145,333 @@ function scDeep_build(root, api) {
     }
   });
 
+  // ===== r2: tunnels (solid side walls + roof), guard rails on the dangerous outside edges =====
+  const inTunnel = (t, pad) => { t -= Math.floor(t); for (const u of scDeep_TUNNELS) if (t >= u[0] - (pad || 0) && t <= u[1] + (pad || 0)) return true; return false; };
+  {
+    const bones = [];
+    for (const [ta, tb, kind] of scDeep_TUNNELS) {
+      const len = (tb - ta) * L, n = Math.max(4, Math.round(len / 6));
+      for (const sd of [-1, 1]) { // walls: seg colliders along the edge + stone wall boxes + a glowing glyph band inside
+        let prev = F(ta, sd * (HW + 1));
+        for (let i = 1; i <= n; i++) {
+          const p = F(ta + (tb - ta) * i / n, sd * (HW + 1));
+          colliders.push({ kind: 'seg', ax: prev.x, az: prev.z, bx: p.x, bz: p.z, r: 0.9, top: Math.max(prev.y, p.y) + 7 });
+          const mx = (prev.x + p.x) / 2, mz = (prev.z + p.z) / 2, my = Math.min(prev.y, p.y), sl = Math.hypot(p.x - prev.x, p.z - prev.z) + 0.5;
+          const ya = Math.atan2(p.x - prev.x, p.z - prev.z), ox = p.rx * sd * 0.7, oz = p.rz * sd * 0.7;
+          stone.push({ g: BOX, m: scDeep_mat(mx + ox, my - 0.6, mz + oz, 0, ya, 0, 1.6, 6.8 + (i % 3 === 0 ? 1.2 : 0), sl), c: sc(), uv: 0.8 });
+          glyph.push({ g: GLY, m: scDeep_mat(mx - ox * 0.08, my + 2.2, mz - oz * 0.08, 0, ya, 0, 0.12, 0.35, sl * 0.8), c: 0xffffff });
+          if (i % 2 === 0) glyph.push({ g: GLY, m: scDeep_mat(mx - ox * 0.08, my + 3.4, mz - oz * 0.08, 0, ya, 0.6, 0.12, 0.9, 0.9), c: 0xffffff });
+          prev = p;
+        }
+      }
+      if (kind === 'arcade') { // ribbed stone arches, partly roofed with fallen slabs
+        const na = Math.max(3, Math.round(len / 9));
+        for (let i = 0; i <= na; i++) {
+          const t = ta + (tb - ta) * i / na, p = F(t, 0), R = HW + 1.8;
+          for (const sd of [-1, 1]) { const q = F(t, sd * R); stone.push({ g: BOX, m: scDeep_mat(q.x, q.y - 0.6, q.z, 0, p.a, sd * 0.04, 2.6, 8.4, 2.6), c: sc() }); }
+          const lean = (rnd() - 0.5) * 0.12;
+          stone.push({ g: new THREE.TorusGeometry(R, 1.25, 6, 18, Math.PI), m: scDeep_mat(p.x, p.y + 7.6, p.z, lean, p.a + Math.PI / 2, 0).multiply(scDeep_mat(0, 0, 0, 0, Math.PI / 2, 0)), c: sc() });
+          glyph.push({ g: new THREE.TorusGeometry(1.6, 0.22, 6, 14), m: scDeep_mat(p.x, p.y + 7.6 + R - 0.4, p.z, lean, p.a, 0), c: 0xffffff });
+          if (i < na && rnd() < 0.55) { // a roof slab between this arch and the next (ruined: some missing, some tilted)
+            const q = F(t + (tb - ta) / na * 0.5, (rnd() - 0.5) * 8);
+            stone.push({ g: BOX, m: scDeep_mat(q.x, q.y + 7.6 + R * 0.93, q.z, (rnd() - 0.5) * 0.2, q.a, (rnd() - 0.5) * 0.3, 7 + rnd() * 5, 1.2, (tb - ta) / na * L * 0.95), c: sc() });
+          }
+        }
+      } else { // the ribcage of some leviathan, spine overhead
+        const nr = Math.max(4, Math.round(len / 6)), spine = [];
+        for (let i = 0; i <= nr; i++) {
+          const t = ta + (tb - ta) * i / nr, h = HW + 9 + Math.sin(i * 0.7) * 1.2, pts = [];
+          for (const [lat, y] of [[-(HW + 2.2), -1.5], [-(HW + 3.4), 7], [-(HW * 0.6), h - 2.5], [0, h], [HW * 0.6, h - 2.5], [HW + 3.4, 7], [HW + 2.2, -1.5]]) {
+            const q = F(t + (Math.abs(lat) < 1 ? 0 : 0.002 * Math.abs(lat) / HW), lat); pts.push([q.x, q.y + y, q.z]);
+          }
+          bones.push({ g: scDeep_limb(pts, (u) => 0.75 + 0.45 * Math.abs(u - 0.5) * 2, { c: 0xc9c7a6, c2: 0xa8a68a, n: 22, rad: 6 }) });
+          const top = F(t, 0); spine.push([top.x, top.y + h + 0.6, top.z]);
+          bones.push({ g: new THREE.CylinderGeometry(1.5, 1.5, 1.4, 8), m: scDeep_mat(top.x, top.y + h + 0.8, top.z, Math.PI / 2, top.a, 0), c: 0xb8b698 });
+        }
+        bones.push({ g: scDeep_limb(spine, () => 0.8, { c: 0xb0ae90, n: spine.length * 3, rad: 6 }) });
+        // a jaw/skull at the entrance (tusks either side of the road)
+        for (const sd of [-1, 1]) { const q = F(ta - 0.004, sd * (HW + 3)); bones.push({ g: new THREE.ConeGeometry(1.3, 13, 7), m: scDeep_mat(q.x, q.y + 5, q.z, 0.25, q.a, -sd * 0.35), c: 0xd8d6b8 }); }
+      }
+    }
+    if (bones.length) root.add(new THREE.Mesh(scDeep_merge(bones), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x141a12 })));
+    // guard rails: low glowing parapets on the OUTSIDE of tight bends (and none inside the tunnels)
+    const N = Math.floor(L / 5);
+    let run = null;
+    const flush = () => {
+      if (!run || run.length < 3) { run = null; return; }
+      for (let i = 1; i < run.length; i++) {
+        const a = run[i - 1], b = run[i];
+        colliders.push({ kind: 'seg', ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.6, top: Math.max(a.y, b.y) + 1.5 });
+        const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, my = Math.min(a.y, b.y), sl = Math.hypot(b.x - a.x, b.z - a.z) + 0.3, ya = Math.atan2(b.x - a.x, b.z - a.z);
+        stone.push({ g: BOX, m: scDeep_mat(mx, my - 0.4, mz, 0, ya, 0, 1.1, 1.9, sl), c: 0x60746a });
+        glyph.push({ g: GLY, m: scDeep_mat(mx, my + 1.55, mz, 0, ya, 0, 0.5, 0.12, sl * 0.92), c: 0xffffff });
+      }
+      run = null;
+    };
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, a = ts(t - 12 / L), b = ts(t + 12 / L);
+      let dh = Math.atan2(b.dx, b.dz) - Math.atan2(a.dx, a.dz); dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      const R = 24 / Math.max(1e-4, Math.abs(dh)), grade = Math.abs(b.y - a.y) / 24;
+      const danger = (R < 85 || (R < 130 && grade > 0.12)) && !inTunnel(t, 0.006) && t > 0.03 && t < 0.97;
+      if (!danger) { flush(); continue; }
+      const side = dh > 0 ? 1 : -1; // heading angle increasing = turning left, so the outside is +lateral (right)
+      const p = F(t, side * (HW + 1.3)); p.side = side;
+      if (run && run[0].side !== side) flush();
+      (run || (run = [])).push(p);
+    }
+    flush();
+  }
+
+  // ===== r2: Cthulhu's warning drop: a head rises beside the road AHEAD of the player, then drops an idol =====
+  const drop = { state: 'wait', timer: 14, tz: 0, zl: 0, R: HW * 0.45, zy: 0, top: 0, hx: 0, hy: 0, hz: 0, sinkT: 0 };
+  const WARN = 3.0, FALL = 0.55, SINK = 3.6, RISE = 0.9;
+  const headG = new THREE.Group(); headG.visible = false; headG.scale.setScalar(0.85); root.add(headG);
+  const headEyes = [];
+  {
+    const S = 0x26382e, D = 0x1a281f, B = 0x34463a, hp = [], tp = [];
+    hp.push({ g: scDeep_sphere(1, 18, 12), m: scDeep_mat(0, 14, -6, -0.55, 0, 0, 12, 15, 17), c: S });
+    hp.push({ g: scDeep_sphere(1, 14, 10), m: scDeep_mat(0, 6, 5, 0, 0, 0, 10, 8.5, 8.5), c: B });
+    for (const sx of [-1, 1]) {
+      hp.push({ g: BOX, m: scDeep_mat(sx * 4.6, 10.2, 11, 0.2, sx * -0.25, sx * -0.35, 6, 1.6, 3), c: D });
+      hp.push({ g: scDeep_sphere(1, 10, 8), m: scDeep_mat(sx * 4.4, 8.6, 12.4, 0, 0, 0, 1.6, 1.1, 0.8), c: 0x050505 });
+    }
+    for (let k = 0; k < 5; k++) hp.push({ g: new THREE.ConeGeometry(1.2, 4, 4), m: scDeep_mat(0, 20 + k * 2.5, -6 - k * 3.8, -1.2, 0, 0), c: D });
+    headG.add(new THREE.Mesh(scDeep_merge(hp), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x0a1a12 })));
+    for (let k = 0; k < 9; k++) {
+      const u = k / 8, x = (u - 0.5) * 14, z0 = 11 - Math.abs(u - 0.5) * 7, len = 24 + (1 - Math.abs(u - 0.5) * 2) * 8;
+      tp.push({ g: scDeep_limb([[x, 3.5, z0], [x * 1.05, -len * 0.3, z0 + 3], [x * 1.1, -len * 0.65, z0 + 2 + Math.sin(k) * 2], [x * 1.15, -len, z0 + 1 + (k % 3)]], (v) => 2.1 * (1 - v * 0.85), { c: 0x2c4234, c2: 0x5a6a50, n: 16, rad: 7, ref: [0, 0, -1], wave: { dir: [1, 0, 0.5], ph: k * 0.9, amp: 2.8, pw: 1.4 } }) });
+    }
+    headG.add(new THREE.Mesh(scDeep_merge(tp, true), scDeep_waveMat('cthTent2', 0.13, 1.6, { emissive: 0x0a1a12 })));
+    for (const sx of [-1, 1]) {
+      const m = new THREE.Mesh(scDeep_sphere(0.9, 8, 6), new THREE.MeshBasicMaterial({ color: 0xf0ff90, fog: false })); m.position.set(sx * 4.4, 8.6, 12.9); headG.add(m);
+      const e = addGlow(headG, sx * 4.4, 8.6, 13.4, 12, 0xd8ff50, 1.0); e.far = true; headEyes.push(e);
+    }
+  }
+  const idol = new THREE.Group(); idol.visible = false; root.add(idol);
+  {
+    const ip = [];
+    ip.push({ g: new THREE.CylinderGeometry(3.0, 3.5, 6.5, 8).translate(0, 3.25, 0), c: 0x4a5c4e, uv: 1 });
+    ip.push({ g: scDeep_sphere(2.6, 12, 8), m: scDeep_mat(0, 8.4, 0, 0, 0, 0, 1, 1.15, 1), c: 0x3e5244 });
+    for (let k = 0; k < 7; k++) { const a = k / 7 * 6.283; ip.push({ g: new THREE.ConeGeometry(0.5, 3.2, 5), m: scDeep_mat(Math.cos(a) * 1.4, 6.6, Math.sin(a) * 1.4 + 0.6, Math.PI - 0.3, a, 0), c: 0x2e3e32 }); }
+    for (const sx of [-1, 1]) ip.push({ g: BOX, m: scDeep_mat(sx * 2.6, 6, 0, 0, 0, sx * 0.5, 3.2, 1.2, 1.4), c: 0x3e5244 }); // stubby wings
+    idol.add(new THREE.Mesh(scDeep_merge(ip), new THREE.MeshLambertMaterial({ map: scDeep_stoneTex(api), vertexColors: true, emissive: 0x0a140e })));
+    const band = new THREE.Mesh(new THREE.TorusGeometry(3.35, 0.22, 6, 24), new THREE.MeshBasicMaterial({ color: 0xff7a40 })); band.rotation.x = Math.PI / 2; band.position.y = 3.3; idol.add(band);
+    for (const sx of [-1, 1]) { const e = new THREE.Mesh(scDeep_sphere(0.4, 6, 4), new THREE.MeshBasicMaterial({ color: 0xff8a40 })); e.position.set(sx * 0.9, 8.9, 2.3); idol.add(e); }
+  }
+  const tether = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, 1, 6, 1, true), new THREE.MeshBasicMaterial({ color: 0xc8ff70, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  tether.visible = false; root.add(tether);
+  const zoneTex = scDeep_runeTex(api, '#ffd0a0', '#ff5020'); zoneTex.center.set(0.5, 0.5);
+  const zoneM = new THREE.Mesh(new THREE.BufferGeometry(), api.polyOff(new THREE.MeshBasicMaterial({ map: zoneTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 7));
+  zoneM.visible = false; zoneM.frustumCulled = false; root.add(zoneM);
+  const idolCol = { kind: 'circle', x: 99999, z: 99999, r: 3.4, top: -999, moving: true }; colliders.push(idolCol);
+  const dropReset = () => { drop.state = 'wait'; drop.timer = 12 + Math.random() * 6; headG.visible = idol.visible = tether.visible = zoneM.visible = false; idolCol.x = idolCol.z = 99999; idolCol.top = -999; };
+  const dropBegin = (fx) => {
+    const P = fx.player; if (!P || P.finished) { drop.timer = 3; return; }
+    const sp = Math.max(18, Math.hypot(P.vx || 0, P.vz || 0));
+    let tz = tq(P.x, P.z).t + Math.max(70, Math.min(230, sp * (WARN + FALL) + 15)) / L;
+    for (let k = 0; k < 12 && inTunnel(tz, 30 / L); k++) tz += 25 / L; // never under a tunnel roof
+    drop.tz = tz - Math.floor(tz); drop.zl = (Math.random() < 0.5 ? -1 : 1) * HW * (0.25 + Math.random() * 0.3);
+    const z = F(drop.tz, drop.zl); drop.zx = z.x; drop.zz = z.z; drop.zy = z.y; drop.top = z.y + 34;
+    const hs = Math.sign(drop.zl), h = F(drop.tz + 8 / L, hs * (HW + 17));
+    drop.hx = h.x; drop.hz = h.z; drop.hy = gh(h.x, h.z) + 23;
+    const look = F(drop.tz - 50 / L, 0); headG.rotation.set(0.12, Math.atan2(look.x - h.x, look.z - h.z), 0, 'YXZ');
+    zoneM.geometry.dispose(); const R = drop.R;
+    zoneM.geometry = api.strip(drop.tz - R / L, drop.tz + R / L, drop.zl - R, drop.zl + R, 0.2, 10, 2 * R);
+    drop.state = 'warn'; drop.timer = WARN;
+    headG.visible = idol.visible = tether.visible = zoneM.visible = true;
+    fx.toast(P, 'CTHULHU! DODGE THE FALLING IDOL', '#d8ff50'); fx.cue('cthulhu');
+  };
+  const dropStep = (dt, cars, fx) => {
+    drop.timer -= dt;
+    if (drop.state === 'wait') { if (drop.timer <= 0) dropBegin(fx); return; }
+    if (drop.timer > 0) return;
+    if (drop.state === 'warn') { drop.state = 'fall'; drop.timer = FALL; tether.visible = false; return; }
+    if (drop.state === 'fall') { // impact
+      drop.state = 'sink'; drop.timer = SINK;
+      idolCol.x = drop.zx; idolCol.z = drop.zz; idolCol.top = drop.zy + 9;
+      for (const car of cars) {
+        if (!car || car.finished) continue;
+        const dx = car.x - drop.zx, dz = car.z - drop.zz, d = Math.hypot(dx, dz);
+        if (d > drop.R + 1.2 || Math.abs(car.y - drop.zy) > 6) continue;
+        const s = ts(drop.tz), nx = d > 0.1 ? dx / d : -s.dz * Math.sign(-drop.zl), nz = d > 0.1 ? dz / d : s.dx * Math.sign(-drop.zl);
+        fx.hit(car, { stun: 1.0, push: 7, nx, nz, label: 'CRUSHED BY CTHULHU!', color: '#d8ff50' });
+      }
+      for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283; puff(drop.zx + Math.cos(a) * 4, drop.zy + 1.5, drop.zz + Math.sin(a) * 4); }
+      emit(drop.zx, drop.zy + 0.5, drop.zz, 70, 7);
+      fx.cue('impact');
+      return;
+    }
+    if (drop.state === 'sink') dropReset();
+  };
+  const dropDraw = (dt, time) => {
+    if (drop.state === 'wait') return;
+    const T = drop.timer;
+    let hy = drop.hy;
+    if (drop.state === 'warn') hy = drop.hy - 55 * Math.pow(1 - Math.min(1, (WARN - T) / RISE), 2);
+    if (drop.state === 'sink') hy = drop.hy - 60 * Math.min(1, Math.max(0, (SINK - T - 0.6) / 1.8));
+    headG.position.set(drop.hx + Math.sin(time * 0.8) * 0.8, hy, drop.hz);
+    headG.visible = hy > drop.hy - 58;
+    for (const e of headEyes) e.k = 0.7 + 0.3 * Math.abs(Math.sin(time * 6));
+    let iy = drop.top;
+    if (drop.state === 'warn') { iy = drop.top + Math.sin(time * 2) * 0.8; idol.rotation.y += dt * 0.8; }
+    else if (drop.state === 'fall') { const k = 1 - T / FALL; iy = drop.top + (drop.zy - drop.top) * k * k; }
+    else { const k = Math.max(0, (SINK - T - 1.0) / (SINK - 1.0)); iy = drop.zy - 10 * k * k; idol.rotation.z = 0.12 * k; idolCol.top = iy + 9; }
+    idol.position.set(drop.zx, iy, drop.zz);
+    if (tether.visible) { // a glowing strand from the head's face to the idol
+      const ax = headG.position.x, ay = headG.position.y + 2, az = headG.position.z, bx = idol.position.x, by = iy + 9, bz = idol.position.z;
+      scDeep_V.set(bx - ax, by - ay, bz - az); const l = scDeep_V.length(); scDeep_V.multiplyScalar(1 / l);
+      tether.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2); tether.quaternion.setFromUnitVectors(scDeep_V2.set(0, 1, 0), scDeep_V); tether.scale.set(1, l, 1);
+      tether.material.opacity = 0.3 + 0.2 * Math.sin(time * 9);
+    }
+    zoneM.visible = drop.state === 'warn' || drop.state === 'fall';
+    zoneM.material.opacity = 0.55 + 0.45 * Math.abs(Math.sin(time * (drop.state === 'fall' ? 16 : 6)));
+    zoneTex.rotation = -time * 1.2;
+  };
+
+  // ===== r2: giant crabs and prawns on the road (nitro crushes them, otherwise they block you) =====
+  const crit = [];
+  const crabG = (() => {
+    const parts = [], legs = [], cC = 0xd8582a, cU = 0xf0a070;
+    parts.push({ g: scDeep_sphere(1, 14, 8), m: scDeep_mat(0, 1.35, 0, 0, 0, 0, 1.9, 0.75, 1.4), c: cC });
+    for (let k = 0; k < 8; k++) { const a = (k / 7 - 0.5) * 2.4; parts.push({ g: new THREE.ConeGeometry(0.22, 0.7, 4), m: scDeep_mat(Math.sin(a) * 1.85, 1.45, Math.cos(a) * 1.3, Math.cos(a) * 1.2, 0, -Math.sin(a) * 1.2), c: 0xb84020 }); }
+    for (const sx of [-1, 1]) {
+      parts.push({ g: new THREE.CylinderGeometry(0.09, 0.09, 0.8, 4), m: scDeep_mat(sx * 0.45, 2.1, 1.15), c: cC });
+      parts.push({ g: scDeep_sphere(0.2, 6, 4), m: scDeep_mat(sx * 0.45, 2.5, 1.15), c: 0x101010 });
+      parts.push({ g: scDeep_limb([[sx * 1.3, 1.2, 0.9], [sx * 2.0, 1.5, 1.6], [sx * 2.2, 1.4, 2.3]], (u) => 0.32 - u * 0.08, { c: cC, n: 6, rad: 5 }) });
+      parts.push({ g: scDeep_sphere(1, 10, 6), m: scDeep_mat(sx * 2.25, 1.45, 2.85, 0, sx * 0.3, 0, 0.75, 0.55, 1.0), c: cC });
+      parts.push({ g: new THREE.ConeGeometry(0.22, 1.2, 5), m: scDeep_mat(sx * 2.15, 1.65, 3.9, Math.PI / 2 - 0.2, 0, 0), c: 0x3a1a10 });
+      parts.push({ g: new THREE.ConeGeometry(0.18, 1.0, 5), m: scDeep_mat(sx * 2.35, 1.2, 3.8, Math.PI / 2 + 0.25, 0, 0), c: 0x3a1a10 });
+      for (let k = 0; k < 4; k++) {
+        const z = 0.75 - k * 0.55;
+        legs.push({ g: scDeep_limb([[sx * 1.5, 1.15, z], [sx * 2.7, 1.9, z * 1.25], [sx * 3.4, 0.05, z * 1.45]], (u) => 0.2 - u * 0.1, { c: k % 2 ? cC : cU, n: 6, rad: 4, wave: { dir: [0, 0.5, 0.5], ph: k * 1.6 + (sx > 0 ? Math.PI : 0), amp: 0.5, pw: 1 } }) });
+      }
+    }
+    const g = scDeep_merge(parts.map((p) => Object.assign(p, {}))), lg = scDeep_merge(legs, true);
+    return { body: g, legs: lg };
+  })();
+  const shrG = (() => {
+    const parts = [], legs = [], cS = 0xff7a62, cL = 0xffc0a8;
+    parts.push({ g: scDeep_limb([[0, 1.3, 2.6], [0, 1.75, 1.0], [0, 1.65, -0.8], [0, 1.15, -2.4], [0, 0.7, -3.3]], (u) => 0.95 * (1 - u * 0.62), { c: cS, c2: cL, n: 16, rad: 9, ref: [0, -1, 0] }) });
+    parts.push({ g: new THREE.ConeGeometry(0.18, 1.8, 5), m: scDeep_mat(0, 1.55, 3.7, Math.PI / 2 - 0.15, 0, 0), c: cS });
+    for (const sx of [-1, 1]) {
+      parts.push({ g: new THREE.BoxGeometry(0.9, 0.08, 1.2), m: scDeep_mat(sx * 0.45, 0.65, -3.8, 0.4, sx * 0.4, 0), c: cS }); // tail fan
+      parts.push({ g: scDeep_sphere(0.22, 6, 4), m: scDeep_mat(sx * 0.5, 1.85, 2.6), c: 0x101010 });
+      parts.push({ g: scDeep_limb([[sx * 0.3, 1.6, 3.0], [sx * 1.2, 2.6, 2.2], [sx * 2.0, 3.0, -0.5], [sx * 2.4, 2.6, -3.5]], () => 0.05, { c: cL, n: 10, rad: 3 }) });
+      for (let k = 0; k < 5; k++) { const z = 1.6 - k * 0.6; legs.push({ g: scDeep_limb([[sx * 0.35, 1.1, z], [sx * 0.8, 0.5, z + 0.2], [sx * 0.9, 0.0, z + 0.35]], () => 0.09, { c: cL, n: 4, rad: 3, wave: { dir: [0, 0.2, 1], ph: k * 1.2, amp: 0.3, pw: 1 } }) }); }
+    }
+    return { body: scDeep_merge(parts), legs: scDeep_merge(legs, true) };
+  })();
+  const CR_N = 12, SH_N = 8;
+  const instBody = 'vec4 ip4 = vec4(0.0);\n#ifdef USE_INSTANCING\n ip4 = instanceMatrix[3];\n#endif\n';
+  const legMat = (key, w) => scDeep_hook(new THREE.MeshLambertMaterial({ vertexColors: true }), key, instBody + 'transformed += aWave.xyz * aS.y * sin(-uT * ' + w.toFixed(2) + ' + aWave.w + ip4.x * 0.9 + ip4.z * 0.7);\n', 0, true);
+  const mkIM = (g, mat, n) => { const im = new THREE.InstancedMesh(g, mat, n); im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); root.add(im); return im; };
+  const crabBody = mkIM(crabG.body, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x200804 }), CR_N), crabLegs = mkIM(crabG.legs, legMat('crabLeg', 9), CR_N);
+  const shrBody = mkIM(shrG.body, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x200a08 }), SH_N), shrLegs = mkIM(shrG.legs, legMat('shrLeg', 12), SH_N);
+  { const tint = [0xffffff, 0xffd0c0, 0xe0c0ff, 0xffe0a0]; for (let i = 0; i < CR_N; i++) { const c = new THREE.Color(tint[i % 4]); crabBody.setColorAt(i, c); crabLegs.setColorAt(i, c); } }
+  const critPlace = (c, first) => { // somewhere on the lap, away from the cars (focus) unless it is the race start
+    for (let k = 0; k < 30; k++) {
+      const t = Math.random(); const p = F(t, 0);
+      if (!first && Math.hypot(p.x - focus.x, p.z - focus.z) < 90) continue;
+      if (scDeep_SITES.some((s0) => { const d = t - s0; return d > -0.005 && d < 0.03; })) continue;
+      c.t = t; break;
+    }
+    const sd = Math.random() < 0.5 ? -1 : 1;
+    if (c.kind === 0) {
+      if (c.cross) { c.lat0 = -(HW - 1.5); c.lat1 = HW - 1.5; } else { c.lat0 = sd * HW * 0.55; c.lat1 = sd * (HW + 6); }
+      c.lat = c.lat0 + (c.lat1 - c.lat0) * Math.random(); c.dir = Math.random() < 0.5 ? -1 : 1; c.sp = 0.8 + Math.random() * 0.7;
+    } else { c.lat = sd * HW * (0.55 + Math.random() * 0.35); c.u = 0; c.dir = Math.random() < 0.5 ? -1 : 1; c.sp = 2.2 + Math.random() * 1.2; c.t0 = c.t; }
+    c.active = true; c.respawn = 0; c.pause = 0;
+  };
+  for (let i = 0; i < CR_N; i++) crit.push({ kind: 0, idx: i, cross: i < 3, R: 2.0, ph: Math.random() * 6 });
+  for (let i = 0; i < SH_N; i++) crit.push({ kind: 1, idx: i, R: 1.5, ph: Math.random() * 6 });
+  const critReset = () => crit.forEach((c) => critPlace(c, true));
+  critReset();
+  // shell fragments (pooled)
+  const FR_N = 180, frIM = mkIM(new THREE.TetrahedronGeometry(0.45, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x301008 }), FR_N);
+  const frag = []; for (let i = 0; i < FR_N; i++) { frag.push({ x: 0, y: -9999, z: 0, vx: 0, vy: 0, vz: 0, life: 0, rx: 0, ry: 0, s: 1 }); frIM.setColorAt(i, new THREE.Color(i % 3 ? 0xe86a3a : 0xffc090)); }
+  let frNext = 0;
+  const crushFx = (c) => {
+    for (let k = 0; k < 22; k++) { const f = frag[frNext]; frNext = (frNext + 1) % FR_N; f.x = c.x; f.y = c.y + 1.2; f.z = c.z; f.vx = (Math.random() - 0.5) * 12; f.vz = (Math.random() - 0.5) * 12; f.vy = 4 + Math.random() * 7; f.life = 1.4 + Math.random() * 0.8; f.s = 0.6 + Math.random() * 1.2; }
+    emit(c.x, c.y + 0.5, c.z, 18, 4); puff(c.x, c.y + 1, c.z);
+  };
+  const blk = new Map(); let blkToast = 0;
+  const critStep = (dt, cars, fx) => {
+    blkToast -= dt;
+    const P = fx.player;
+    for (const c of crit) {
+      if (!c.active) continue;
+      for (const car of cars) {
+        if (!car || car.finished || car.ghostT > 0 || car.penaltyT > 0) continue;
+        const dx = car.x - c.x, dz = car.z - c.z, R = c.R + 1.5;
+        if (dx * dx + dz * dz > R * R || Math.abs(car.y - c.y) > 3) continue;
+        if (car.nitroT > 0) { // CRUSH
+          c.active = false; c.respawn = 8; crushFx(c);
+          if (car.isPlayer || (P && Math.hypot(P.x - c.x, P.z - c.z) < 40)) fx.cue('crunch');
+          if (car.isPlayer) fx.score(car, 50, c.kind ? 'CRUSHED SHRIMP' : 'CRUSHED CRAB', '#ffb070');
+          break;
+        }
+        // BLOCKED: solid like a rock, strong slow-down (once per 0.6 s), no stun
+        const d = Math.sqrt(dx * dx + dz * dz) || 0.01, nx = dx / d, nz = dz / d;
+        car.x = c.x + nx * R; car.z = c.z + nz * R;
+        const vn = car.vx * nx + car.vz * nz;
+        if (vn < 0) { car.vx -= vn * nx; car.vz -= vn * nz; }
+        const now = clock, last = blk.get(car) || -9;
+        if (now - last > 0.6) {
+          blk.set(car, now);
+          // glance off sideways (toward the side the car is already on) so nobody stays pinned behind a crab
+          let px = Math.cos(car.angle), pz = -Math.sin(car.angle); if (px * nx + pz * nz < 0) { px = -px; pz = -pz; }
+          car.vx = car.vx * 0.4 + nx * 2.5 + px * 4; car.vz = car.vz * 0.4 + nz * 2.5 + pz * 4;
+        }
+        car.speed = car.vx * Math.sin(car.angle) + car.vz * Math.cos(car.angle);
+        if (car.isPlayer && blkToast <= 0) { blkToast = 2.5; fx.toast(car, c.kind ? 'BLOCKED BY A PRAWN - use nitro to crush it!' : 'BLOCKED BY A CRAB - use nitro to crush it!', '#ffb070'); }
+      }
+    }
+  };
+  const critDraw = (dt, time) => {
+    const m4 = scDeep_M4, q = scDeep_Q, ps = scDeep_P3, sc3 = scDeep_S3;
+    for (const c of crit) {
+      const im = c.kind ? shrBody : crabBody, il = c.kind ? shrLegs : crabLegs;
+      if (!c.active) {
+        c.respawn -= dt;
+        if (c.respawn <= 0) critPlace(c, false);
+        m4.makeScale(0, 0, 0); im.setMatrixAt(c.idx, m4); il.setMatrixAt(c.idx, m4); continue;
+      }
+      let p, yaw, hop = 0;
+      if (c.kind === 0) { // crab: walks sideways across its band, pausing at the ends
+        if (c.pause > 0) c.pause -= dt;
+        else {
+          c.lat += c.dir * c.sp * dt;
+          const lo = Math.min(c.lat0, c.lat1), hi = Math.max(c.lat0, c.lat1);
+          if (c.lat < lo || c.lat > hi) { c.lat = Math.max(lo, Math.min(hi, c.lat)); c.dir = -c.dir; c.pause = 1 + Math.random() * 2.5; }
+        }
+        p = F(c.t, c.lat); yaw = p.a + Math.sin(time * 0.7 + c.ph) * 0.25;
+      } else { // prawn: hops along the road edge, back and forth over ~30 m
+        c.u += c.dir * c.sp * dt;
+        if (Math.abs(c.u) > 15) { c.u = Math.sign(c.u) * 15; c.dir = -c.dir; }
+        c.t = c.t0 + c.u / L;
+        p = F(c.t, c.lat); yaw = p.a + (c.dir > 0 ? 0 : Math.PI);
+        hop = Math.abs(Math.sin(time * 4 + c.ph)) * 1.3;
+      }
+      const onRoad = Math.abs(c.lat) <= HW + 0.5;
+      c.x = p.x; c.z = p.z; c.y = onRoad ? p.y : gh(p.x, p.z);
+      q.setFromAxisAngle(scDeep_V.set(0, 1, 0), yaw);
+      m4.compose(ps.set(c.x, c.y + hop + 0.05, c.z), q, sc3.set(1.2, 1.2, 1.2));
+      im.setMatrixAt(c.idx, m4); il.setMatrixAt(c.idx, m4);
+    }
+    for (const im of [crabBody, crabLegs, shrBody, shrLegs]) im.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < FR_N; i++) {
+      const f = frag[i];
+      if (f.life <= 0) { scDeep_M4.makeScale(0, 0, 0); frIM.setMatrixAt(i, scDeep_M4); continue; }
+      f.life -= dt; f.vy -= 9 * dt; f.vx *= 0.97; f.vz *= 0.97;
+      f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt; f.rx += dt * 7; f.ry += dt * 5;
+      scDeep_E.set(f.rx, f.ry, 0); scDeep_Q.setFromEuler(scDeep_E);
+      const k = f.life > 0 ? f.s * Math.min(1, f.life * 2) : 0;
+      scDeep_M4.compose(scDeep_P3.set(f.x, f.y, f.z), scDeep_Q, scDeep_S3.set(k, k, k)); frIM.setMatrixAt(i, scDeep_M4);
+    }
+    frIM.instanceMatrix.needsUpdate = true;
+  };
+  upd.push((dt, time) => { critDraw(dt, time); dropDraw(dt, time); });
+
   // ===== merged ruins meshes =====
   if (stone.length) {
     const sm = new THREE.Mesh(scDeep_merge(stone), new THREE.MeshLambertMaterial({ map: scDeep_stoneTex(api), vertexColors: true }));
@@ -1164,9 +1498,11 @@ function scDeep_build(root, api) {
     step(dt, cars, fx) {
       lastStep = clock;
       sitesUpdate(dt, clock, fx, cars);
+      dropStep(dt, cars, fx);
+      critStep(dt, cars, fx);
     },
-    reset() { resetSites(); for (let i = 0; i < BN; i++) { bLife[i] = 0; bPos[i * 3 + 1] = -9999; } },
-    _sites: sites, // (for tests)
+    reset() { resetSites(); dropReset(); critReset(); blk.clear(); for (let i = 0; i < BN; i++) { bLife[i] = 0; bPos[i * 3 + 1] = -9999; } },
+    _sites: sites, _drop: drop, _crit: crit, // (for tests)
     buildInfo: { ms: performance.now() - T0 }
   };
 }

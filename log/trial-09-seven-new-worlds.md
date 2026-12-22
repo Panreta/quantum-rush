@@ -103,3 +103,128 @@ Every music style was loudness-matched to the Arabic style by offline rendering 
 - **Screenshots find bugs nobody measured** (the giant name tag). The orchestrator should look at the pictures, not just the numbers.
 - **Parallel width has a hardware cost.** Seven browsers at once made timing measurements useless. Use counts (draw calls,
   objects, voices) as the budget when the machine is shared.
+
+---
+
+## Follow-up 1 (2026-12-22): Deep Sea round 2, "falling off the road", and vanishing music
+
+### 1. The requests (in the order they arrived)
+1. **Deep Sea:** "The track is too narrow, it's really easy to jump out of it. Make a tunnel for some parts and build the road
+   wider. A Cthulhu head should appear in front of us randomly for 3 s as a warning, then drop something. Bring crabs and
+   shrimps: with nitro I crush them (with a crack sound), without nitro they block me."
+2. "Heaven and Hell also have this problem." Then: "Also this part on Mars" (a screenshot from the top of a hill), and: "for
+   Mars it's because we have a really high hill, and when we jump from it there is also a turn. Mention in the log how you
+   examine which part is easy to fall out."
+3. "For Japan, even when I push the turning button to the end, it still drifts out."
+4. "I found I actually used Easy mode, which makes the speed faster. When testing, use Standard." Then: "Don't change that
+   much, the road doesn't need to be really wide."
+5. "Sometimes when I change the map, the music just disappears."
+
+### 2. The team (all builders RESUMED, so each kept the context of its own file)
+| Agent | Job |
+|---|---|
+| Orchestrator | Shared changes (per-scene road width, scene score, physics test hook), the hotspot tool, the music investigation and fix, integration, deploy |
+| Deep Sea builder | Width, 3 tunnels, edge walls, Cthulhu warning drop, crabs and prawns, new sound cues |
+| Heaven, Hell, Mars, Japan builders | Find and fix where cars leave the road, measured with the shared tool |
+| Seashore, Savanna | Measured by the orchestrator, and no change needed |
+
+### 3. Experiment: how we find where cars fall off the road
+The question "where is it easy to fall off?" was answered with one shared tool, `swarm/tools/hotspots.js`, used by every
+builder before and after their fix. It looks at each map in two independent ways.
+
+**A. Geometry (from the track itself).** For every point of the lap it checks whether the road climbs and then falls (a
+crest), how sharp the crest is, and how much the road turns in the 80 m after it. Risk = sharpness × turn. This is exactly
+the user's Mars diagnosis: a high hill launches the car into the air, and if the road bends while the car is airborne, it
+lands outside the bend.
+
+**B. Driving (what actually happens).** An aggressive automatic driver (full throttle, nitro whenever it has some) laps the
+map for 90 s of game time. Every take-off, landing and moment off the road is logged by track position. Each off-road moment
+is tagged "after a jump" if the car was in the air in the previous 1.5 s. Repeated off-road moments at the same place form a
+**hotspot**.
+
+**Why both views are needed:** geometry alone over-warns. The Desert has a crest with risk 172 and nobody ever leaves the
+road there, because its bend is gentle enough. Driving alone can't explain *why*. A hotspot that sits right after a
+high-risk crest and is tagged "after a jump" is the hill-jump-turn pattern. A hotspot at a hairpin exit with no jump is a
+bend that is simply too tight for the car's grip (Japan).
+
+**Two corrections to the experiment along the way:**
+1. **It first drove in real time inside a rendered browser.** Under the load of 4–5 builders (load average 50–70), runs
+   crashed or took longer than 30 minutes. The orchestrator added a test hook, `window.__game._test.sim(n, dt, cb)`, which
+   steps the physics without drawing anything. A 90 s run now takes about a minute and can't be crashed by the renderer.
+2. **It first drove on Easy** (1.3× speed, 1.6× nitro, the same grip). The user then pointed out they had been playing on
+   Easy themselves, and asked us to test on Standard. Standard is now the pass/fail test and Easy is reported as a stress
+   test. The road width was then brought back to a moderate 12.5 m half-width (from 11), instead of the 15–16 first tried.
+
+**Results (off-road moments in 90 s of aggressive driving; hotspots = places where it repeats):**
+| Map | Before: Standard | Before: Easy (stress) | Cause found | Fix | After: Standard | After: Easy |
+|---|---|---|---|---|---|---|
+| Mars | (not measured) | 7, all right after the jump (crest risk 278) | crest → bend 48° within 80 m | 90 m straight after the crest, lower crest, frost patch moved, berms on fast bends | 0 | 0 |
+| Japan | 3 (hairpin 1 exit) | 3 + 1 reset (both hairpins) | 26.6 m hairpins too tight for the grip | radius ≥ 37 m, longer braking straights, stone walls outside every bend < 130 m | 0 | 0 |
+| Heaven | 0 | 10 + 2 resets | floating road, no edges; chicane and S-bend | balustrade along both edges, eased bends, softer crest | 0 | 0 |
+| Hell | 0 | 6 + 1 reset (4 at hairpin A) | hairpins over lava | edge walls t 0.19–0.95, 8 m bone railing on the jump bridge | 0 | 0 |
+| Deep Sea | 0 | 3, at the user's screenshot spot | crests just before bends (risk 215, 187), dark edges | crests removed, 3 tunnels with walls, glowing edges and markers | 0 | 0 |
+| Seashore | 0 | 5, after the cliff jump | jump into the beach bend | none (the user didn't report it; fine on Standard) | 0 | 5 |
+| Savanna / Desert | 0 | (not run) | none | none | 0 | (not run) |
+
+Extra checks the builders wrote using the same hook:
+- **Heaven:** 160 cars steered hard into the railings at about 216 km/h with nitro. 0 left the road; on the old layout, 154 did.
+- **Hell:** cars steered at 45 m/s into the edge at 10 spots all bounced back.
+
+**Final check (all 11 maps in one build, Standard):** no repeat hotspot anywhere. Moscow and Great Wall had one isolated
+slip each.
+
+### 4. Deep Sea round 2: what was built
+- **Road and tunnels:** half-width 12.5. Three tunnels with solid walls: a stone arcade over the downhill bend from the user's
+  screenshot, a leviathan ribcage, and a second arcade. Glowing glyph bands light the inside. The edges outside the tunnels
+  are brighter, with glowing bands, bulbs every 12 m and low glowing walls on tight bends.
+- **Cthulhu's warning drop:** every 15–25 s of race time a head with glowing eyes rises beside the road, about 3.5 s ahead of
+  you. You get a "CTHULHU!" warning, a groan, and a rune circle on half the road. Then a stone idol drops there
+  ("CRUSHED BY CTHULHU!") and sinks away.
+- **Crabs and prawns:** 12 crabs and 8 prawns, and only 3 crabs cross the whole road. With nitro you crush them (shell burst,
+  a "crunch" sound and +50, shown in the results as "Scene bonus"). Without nitro you are blocked and glance off, with a hint.
+  Rivals get the same treatment.
+- **Shared changes for it:**
+  - `layout.halfWidth`: each scene can now set its own road width.
+  - `fx.score`: scene hazards can award points.
+  - A scene's music style can define its own sound cues ('crunch', 'cthulhu', 'impact').
+
+### 5. Investigation: "sometimes when I change the map, the music just disappears"
+A first test played every map in menu and race, with an instrumented copy that records errors the music scheduler normally
+swallows. Every map played and there were zero errors, so the problem wasn't a crash. Three real causes were then measured:
+1. **The scheduler only queued 0.12 s of music ahead.** It runs on the main thread, and after a map switch the browser
+   freezes while it prepares the new map's graphics (several seconds in the headless test, less on a real GPU). During AI
+   warm-up the music timer stalled for up to 133 ms. Each stall longer than 0.12 s left nothing queued, so the music went
+   silent. **Fix:** a 0.5 s look-ahead.
+2. **Every switch briefly played two full styles at once.** The old style kept writing new notes for 1.6 s while it faded,
+   reaching 234 simultaneous sounds after quick switching, which can overload a laptop's audio engine. **Fix:** a fading
+   style stops writing new notes after 0.6 s, and new notes are skipped above 280 live sounds.
+3. **Some new styles were nearly inaudible on laptop speakers.** Rendering every style offline and measuring only what laptop
+   speakers can reproduce (above 150 Hz) showed the Hell and Deep Sea menu music at about 0.04 RMS against 0.10–0.15 for the
+   others. They are built on deep drones (Hell's sits at 41 Hz). Mars and the Deep Sea and Heaven race music were also low.
+   **Fix:** per-style mixer trims. Results (RMS, above 150 Hz):
+
+   | Style | Before | After |
+   |---|---|---|
+   | Hell menu | 0.039 | 0.090 |
+   | Deep Sea menu | 0.040 | 0.081 |
+   | Mars menu | 0.053 | 0.090 |
+   | Mars race | 0.069 | 0.107 |
+   | Deep Sea race | 0.085 | 0.112 |
+   | Heaven race | 0.084 | 0.122 |
+
+   Peaks stay ≤ 0.86, so nothing clips.
+
+**A trap in the measurement itself:** the first offline render showed five styles going completely silent after 4–6 s.
+Offline, no sound "ends" until the render finishes, so the live-sound counter only rose until it hit the new 280 cap. The
+renderer now emulates sounds ending. Before trusting the cap, the orchestrator checked that every place a sound is counted
+also stops it, so the live game can't leak into permanent silence.
+
+### 6. Lessons
+- **Ask how the player plays before measuring.** Half of the "falls off" reports came from Easy, which the user found
+  themselves. Tests now pass/fail on Standard, and Easy is a labelled stress test.
+- **Two views beat one.** Geometry gives candidates and causes; driving gives the truth. A crest risk score alone flagged the
+  Desert, which is fine.
+- **A physics-only test hook pays for itself** on a loaded machine: runs went from over 30 minutes (or crashing) to about a minute.
+- **Measure what the user perceives.** "The music is running" was true. "The music is audible on a laptop" was false for two
+  styles.
+- **Resume the builders.** Each of the five fixed its own map in one round, with the context of its own file intact.

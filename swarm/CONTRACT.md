@@ -592,3 +592,20 @@ audRegisterStyle('jp_', {
 main sets `player.capScale` = 1.3 and `player.nitroScale` = 1.6 on Easy. In `updateCar`, `kScale` = nitroScale while a nitro burst
 is on (if set), otherwise capScale; it scales caps, acceleration, slope pull, bleed, ceiling and now also the hard velocity clamp
 (was a fixed 90 m/s, which silently capped Easy).
+
+### v6.1 (user request on Deep Sea): per-scene road width + scene score
+- `layout.halfWidth` (optional, default 11) sets the road half-width for that scene. world_setTrack sets `TRACK.halfWidth` and
+  the terrain flattening (`WORLD_FLAT`) from it. Everything else already reads `TRACK.halfWidth` live (road, edges, off-track
+  rule, AI, RL observations, landmarks). Scene builders must read `api.TRACK.halfWidth`, never hard-code 11.
+- `fx.score(car, pts, label, color)`: points for the player only (bucket `scene`, shown as "Scene bonus" in the results when
+  non-zero). `fx.cue(name)` passes any name to the scene's music style `cue()` first, so a style can add its own sounds
+  (e.g. 'crunch').
+
+### v6.2 (user: "sometimes when I change the map, the music just disappears"): audio robustness + mixer trims
+- `AUD_LOOK` 0.12 → 0.5 s look-ahead (main-thread stalls after a map switch / during AI warm-up starved the scheduler).
+- A fading-out style keeps scheduling for `AUD_FADE_SCHED` = 0.6 s (was 1.6 s, so two full styles overlapped on every switch).
+- `AUD_VOICE_CAP` = 280 live voices: new notes are skipped above it (audio-thread overload valve).
+- `AUD_TRIM[prefix + mode]` multiplies that bus's active gain (0.85 × trim). Set from offline renders measured above 150 Hz
+  (what laptop speakers reproduce): hel_menu 2.3, deep_menu 2.2, mars_menu 1.7, mars_race 1.8, deep_race 1.5, hvn_race 1.5.
+- Style authors: make the music audible in the 150 Hz+ band from its first second; a sub-bass drone alone is silence on a laptop.
+- Test hook `window.__game._test.sim(n, dt, cb)` runs n physics steps without rendering. `swarm/tools/hotspots.js` uses it.

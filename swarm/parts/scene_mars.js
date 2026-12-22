@@ -2,8 +2,8 @@
 // habitat domes, solar fields, a landed rocket, a roving rover, dust devils, CO2 frost and a vented methane flare.
 // Everything top-level is scMars_-prefixed (except the worldRegisterScene call).
 
-const scMars_PTS = [[-205, 6, 150], [-205, 8, 0], [-195, 12, -110], [-140, 22, -200], [-50, 36, -235], [30, 44, -205], [110, 30, -235], [195, 14, -180], [225, 4, -70], [205, 2, 40], [150, 6, 140], [50, 14, 200], [-60, 10, 230], [-175, 6, 228]];
-const scMars_CRESTS = [[0.355, 0.011, 4]];
+const scMars_PTS = [[-205, 6, 150], [-205, 8, 0], [-195, 12, -110], [-140, 22, -200], [-60, 34, -226], [20, 44, -226], [110, 32, -226], [196, 14, -170], [225, 4, -70], [205, 2, 40], [150, 6, 140], [50, 14, 200], [-60, 10, 230], [-175, 6, 228]];
+const scMars_CRESTS = [[0.350, 0.013, 3]];
 const scMars_CANYON = [0.486, 0.730];          // t-range of the canyon run (walls on both sides)
 const scMars_DEVIL_T = 0.826;                   // the dust devil that wanders across the south flat
 const scMars_SUN = [-240, 120, -380];
@@ -109,7 +109,7 @@ function scMars_panelTex() {
 
 // ---------- canyon walls (Valles Marineris run) ----------
 function scMars_canyon(root, api, col) {
-  const hw = 13.4, rows = 150, [C0, C1] = scMars_CANYON;
+  const hw = api.TRACK.halfWidth + 2.4, rows = 150, [C0, C1] = scMars_CANYON;
   // profile: [lateral offset from the wall foot, height fraction of H, lateral jitter]
   const PROF = [[0, -0.06, 0], [1.0, 0.16, 0.6], [2.6, 0.38, 1.2], [5.5, 0.46, 1.4], [8.0, 0.52, 1.2], [10.0, 0.78, 1.4], [12.5, 1.0, 1.0], [17, 1.04, 2], [30, 1.0, 3], [44, 0.9, 3], [62, -1, 0]];
   const NC = PROF.length, pos = [], colr = [], idx = [];
@@ -136,7 +136,7 @@ function scMars_canyon(root, api, col) {
           y = (s.y + hv) * env + (gy - 1.2) * (1 - env);
           if (j >= 7) { // plateau: never cover another part of the track
             const q = api.trackQuery(x, z); let dt = Math.abs(q.t - t); dt = Math.min(dt, 1 - dt);
-            if (dt > 0.04 && q.dist < 45) y = gy - 1.5;
+            if (dt > 0.04 && q.dist < api.TRACK.halfWidth + 34) y = gy - 1.5;
           }
         }
         pos.push(x, y, z);
@@ -168,6 +168,7 @@ function scMars_canyon(root, api, col) {
 
 // ---------- craters (merged, vertex coloured) ----------
 function scMars_craters(root, api, rnd) {
+  const hw = api.TRACK.halfWidth;
   // [x, z, R, rim crater?]: the first one's rim carries the road over the crest (its rim rises to the road there)
   const cs = api.trackSample(scMars_CRESTS[0][0]), cn = [cs.dz, -cs.dx]; // left normal of the crest (outside the lap)
   const list = [[cs.x + cn[0] * 86, cs.z + cn[1] * 86, 80, true], [30, -20, 46], [-345, -110, 42], [320, 260, 52], [-90, 345, 36], [390, -310, 62], [-310, 330, 46],
@@ -180,12 +181,12 @@ function scMars_craters(root, api, rnd) {
     const hR = R * (rim ? 0.17 : 0.15), peak = R > 40;
     for (let j = 0; j < PR.length; j++) for (let k = 0; k <= SEG; k++) {
       const a = k / SEG * Math.PI * 2, r = PR[j][0] * R * (1 + 0.05 * Math.sin(a * 5 + cx)), x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
-      const q = api.trackQuery(x, z), att = scMars_ss(16, 34, q.dist), gh = api.groundHeight(x, z);
+      const q = api.trackQuery(x, z), att = scMars_ss(hw + 5, hw + 23, q.dist), gh = api.groundHeight(x, z);
       let h = PR[j][1] * hR * (j === 0 ? 1 : 0.85 + 0.3 * scMars_hash(k, cx)); if (j === 0 && !peak) h = 0;
       let y = gh + 0.25 * att + h * att;
       const rs = rim ? api.trackSample(q.t) : null;
-      if (rim && j >= 3 && j <= 6 && q.dist > 14 && r < Math.hypot(rs.x - cx, rs.z - cz)) { // rim ridge climbs to the road crest
-        const lift = q.y - 1.2 - 0.32 * Math.max(0, q.dist - 16);
+      if (rim && j >= 3 && j <= 6 && q.dist > hw + 3 && r < Math.hypot(rs.x - cx, rs.z - cz)) { // rim ridge climbs to the road crest
+        const lift = q.y - 1.2 - 0.32 * Math.max(0, q.dist - hw - 5);
         y = Math.max(y, gh + (lift - gh) * PR[j][1] * 1.0);
       }
       pos.push(x, y, z); vd.push(q.dist);
@@ -194,9 +195,9 @@ function scMars_craters(root, api, rnd) {
     for (let j = 0; j < PR.length - 1; j++) for (let k = 0; k < SEG; k++) {
       const a = base + j * (SEG + 1) + k, b = a + SEG + 1;
       for (const tri of [[a, a + 1, b], [a + 1, b + 1, b]]) { // never cover the road
-        if (Math.min(vd[tri[0]], vd[tri[1]], vd[tri[2]]) < 12.5) continue;
+        if (Math.min(vd[tri[0]], vd[tri[1]], vd[tri[2]]) < hw + 1.5) continue;
         const mx = (pos[tri[0] * 3] + pos[tri[1] * 3] + pos[tri[2] * 3]) / 3, mz = (pos[tri[0] * 3 + 2] + pos[tri[1] * 3 + 2] + pos[tri[2] * 3 + 2]) / 3;
-        if (api.trackQuery(mx, mz).dist < 13) continue;
+        if (api.trackQuery(mx, mz).dist < hw + 2) continue;
         idx.push(tri[0], tri[1], tri[2]);
       }
     }
@@ -265,19 +266,19 @@ function scMars_boulders(root, api, rnd, col, craters) {
     let x, z, s;
     const r = rnd();
     if (r < 0.45) { // near the road edges: speed sensation
-      const t = rnd(), sd = rnd() < 0.5 ? -1 : 1, lat = sd * (17 + rnd() * 30), tr = api.trackSample(t);
+      const t = rnd(), sd = rnd() < 0.5 ? -1 : 1, lat = sd * (api.TRACK.halfWidth + 6 + rnd() * 30), tr = api.trackSample(t);
       x = tr.x - tr.dz * lat; z = tr.z + tr.dx * lat; s = 0.3 + Math.pow(rnd(), 2.5) * 2.6;
     } else if (r < 0.6) { // around crater rims
       const cr = craters[(rnd() * craters.length) | 0], a = rnd() * 6.28, d = cr.R * (0.9 + rnd() * 0.8);
       x = cr.x + Math.cos(a) * d; z = cr.z + Math.sin(a) * d; s = 0.4 + Math.pow(rnd(), 2) * 3;
     } else { x = (rnd() - 0.5) * 1100; z = (rnd() - 0.5) * 1100; s = 0.5 + Math.pow(rnd(), 3) * 6; }
     const q = api.trackQuery(x, z);
-    if (q.dist < 16 + s) continue;
-    let tt = q.t; if (tt > scMars_CANYON[0] - 0.01 && tt < scMars_CANYON[1] + 0.01 && q.dist < 60) continue; // inside the canyon walls
+    if (q.dist < api.TRACK.halfWidth + 5 + s) continue;
+    let tt = q.t; if (tt > scMars_CANYON[0] - 0.01 && tt < scMars_CANYON[1] + 0.01 && q.dist < api.TRACK.halfWidth + 50) continue; // inside the canyon walls
     const y = api.groundHeight(x, z) - s * 0.42;
     mesh.setMatrixAt(n, scMars_M(x, y, z, rnd() * 0.4, rnd() * 6.28, rnd() * 0.4, s * (0.8 + rnd() * 0.5), s, s * (0.8 + rnd() * 0.5)));
     mesh.setColorAt(n, c.set(cols[(rnd() * cols.length) | 0]));
-    if (s > 1.3 && q.dist < 45) col.push({ kind: 'circle', x, z, r: s * 0.95, top: y + s * 1.4 });
+    if (s > 1.3 && q.dist < api.TRACK.halfWidth + 34) col.push({ kind: 'circle', x, z, r: s * 0.95, top: y + s * 1.4 });
     n++;
   }
   mesh.count = n; mesh.castShadow = true; mesh.receiveShadow = true;
@@ -337,7 +338,7 @@ function scMars_colony(root, api, rnd, col, S) {
   for (const [fx, fz] of fields) for (let r = 0; r < 6; r++) for (let k = 0; k < 8; k++) {
     const lx = (k - 3.5) * 4.8, lz = (r - 2.5) * 4.6, cs = Math.cos(sunYaw), sn = Math.sin(sunYaw);
     const x = fx + lx * cs + lz * sn, z = fz - lx * sn + lz * cs, y = api.groundHeight(x, z);
-    if (api.trackQuery(x, z).dist < 18) continue;
+    if (api.trackQuery(x, z).dist < api.TRACK.halfWidth + 7) continue;
     pan.setMatrixAt(np++, scMars_M(x, y + 1.7, z, -0.55, sunYaw + Math.PI, 0));
     P.push({ g: new THREE.CylinderGeometry(0.1, 0.12, 1.8, 5), m: scMars_M(x, y + 0.8, z), c: GREY });
   }
@@ -402,20 +403,20 @@ function scMars_colony(root, api, rnd, col, S) {
   }
   // --- start gantry over the grid ---
   {
-    const s = api.trackSample(0.004), ang = Math.atan2(s.dx, s.dz), rx = -s.dz, rz = s.dx, H = 10;
+    const s = api.trackSample(0.004), ang = Math.atan2(s.dx, s.dz), rx = -s.dz, rz = s.dx, H = 10, GW = api.TRACK.halfWidth + 4;
     for (const sd of [-1, 1]) {
-      const x = s.x + rx * 15 * sd, z = s.z + rz * 15 * sd;
+      const x = s.x + rx * GW * sd, z = s.z + rz * GW * sd;
       P.push({ g: new THREE.BoxGeometry(1.4, H, 1.4), m: scMars_M(x, s.y + H / 2, z, 0, ang, 0), c: WHITE });
       P.push({ g: new THREE.BoxGeometry(2.4, 1.2, 2.4), m: scMars_M(x, s.y + 0.6, z, 0, ang, 0), c: DARK });
       col.push({ kind: 'circle', x, z, r: 1.2, top: s.y + H });
     }
-    P.push({ g: new THREE.BoxGeometry(32, 1.6, 1.6), m: scMars_M(s.x, s.y + H, s.z, 0, ang, 0), c: WHITE });
-    P.push({ g: new THREE.BoxGeometry(32.2, 0.35, 1.7), m: scMars_M(s.x, s.y + H - 0.4, s.z, 0, ang, 0), c: ORANGE });
+    P.push({ g: new THREE.BoxGeometry(GW * 2 + 2, 1.6, 1.6), m: scMars_M(s.x, s.y + H, s.z, 0, ang, 0), c: WHITE });
+    P.push({ g: new THREE.BoxGeometry(GW * 2 + 2.2, 0.35, 1.7), m: scMars_M(s.x, s.y + H - 0.4, s.z, 0, ang, 0), c: ORANGE });
     for (let k = 0; k < 5; k++) G.push({ g: new THREE.BoxGeometry(1.6, 0.8, 0.2), m: scMars_M(s.x + rx * (k - 2) * 3.2, s.y + H + 0.2, s.z + rz * (k - 2) * 3.2, 0, ang, 0).multiply(new THREE.Matrix4().makeTranslation(0, 0, -0.85)), c: k === 2 ? 0x8ad4ff : 0xffb050 });
   }
   // --- colony lamp posts along the access road ---
   for (let k = 0; k < 8; k++) {
-    const s = api.trackSample(0.03 + k * 0.012), lat = 16, x = s.x - s.dz * lat, z = s.z + s.dx * lat, y = api.groundHeight(x, z);
+    const s = api.trackSample(0.03 + k * 0.012), lat = api.TRACK.halfWidth + 5, x = s.x - s.dz * lat, z = s.z + s.dx * lat, y = api.groundHeight(x, z);
     P.push({ g: new THREE.CylinderGeometry(0.15, 0.2, 6, 5), m: scMars_M(x, y + 3, z), c: GREY });
     beacons.push([x, y + 6.2, z, 0xffd090]);
   }
@@ -479,20 +480,20 @@ function scMars_rover(root, api, S, col) {
 function scMars_flare(root, api, col) {
   const fz = api.zones.find(z => z.type === 'fire'); if (!fz) return null;
   const tm = (fz.t0 + fz.t1) / 2, s = api.trackSample(tm), rx = -s.dz, rz = s.dx, side = fz.l0 < 0 ? -1 : 1;
-  const P = [], fl = [];
-  const sx = s.x + rx * 26 * side, sz = s.z + rz * 26 * side, sy = api.groundHeight(sx, sz), H = 22;
+  const P = [], fl = [], hw = api.TRACK.halfWidth;
+  const sx = s.x + rx * (hw + 15) * side, sz = s.z + rz * (hw + 15) * side, sy = api.groundHeight(sx, sz), H = 22;
   P.push({ g: new THREE.CylinderGeometry(0.7, 1.0, H, 10), m: scMars_M(sx, sy + H / 2, sz), c: 0x9a948c });
   for (let q = 4; q < H; q += 5) P.push({ g: new THREE.CylinderGeometry(1.15, 1.15, 0.6, 10), m: scMars_M(sx, sy + q, sz), c: 0xd06a20 });
   fl.push({ x: sx, y: sy + H, z: sz, k: 2.6 });
   for (let k = 0; k < 3; k++) { // spherical tanks
-    const ox = s.x + rx * (40 + k * 11) * side + s.dx * (k - 1) * 9, oz = s.z + rz * (40 + k * 11) * side + s.dz * (k - 1) * 9, oy = api.groundHeight(ox, oz);
+    const ox = s.x + rx * (hw + 29 + k * 11) * side + s.dx * (k - 1) * 9, oz = s.z + rz * (hw + 29 + k * 11) * side + s.dz * (k - 1) * 9, oy = api.groundHeight(ox, oz);
     P.push({ g: new THREE.SphereGeometry(5, 16, 10), m: scMars_M(ox, oy + 7, oz), c: 0xe6e1d6 });
     for (let j = 0; j < 4; j++) P.push({ g: new THREE.CylinderGeometry(0.25, 0.25, 5, 4), m: scMars_M(ox + Math.cos(j * 1.57) * 3.6, oy + 2.5, oz + Math.sin(j * 1.57) * 3.6), c: 0x7a746c });
     col.push({ kind: 'circle', x: ox, z: oz, r: 5.2, top: oy + 12 });
   }
   col.push({ kind: 'circle', x: sx, z: sz, r: 1.4, top: sy + H });
   for (let k = 0; k < 5; k++) { // small vent pipes along the road edge
-    const t = fz.t0 + (fz.t1 - fz.t0) * (k + 0.5) / 5, v = api.trackSample(t), L = 13.8 * side;
+    const t = fz.t0 + (fz.t1 - fz.t0) * (k + 0.5) / 5, v = api.trackSample(t), L = (hw + 2.8) * side;
     const x = v.x - v.dz * L, z = v.z + v.dx * L, y = api.groundHeight(x, z);
     P.push({ g: new THREE.CylinderGeometry(0.35, 0.45, 2.2, 8), m: scMars_M(x, y + 1.1, z), c: 0x6f6a64 });
     fl.push({ x, y: y + 2.2, z, k: 0.8 });
@@ -530,7 +531,7 @@ function scMars_frost(root, api) {
   for (const z of api.zones) {
     if (z.type !== 'ice') continue;
     const len = (z.t1 - z.t0) * api.TRACK.length, pad = 6 / api.TRACK.length;
-    root.add(new THREE.Mesh(api.strip(z.t0 - pad, z.t1 + pad, -17, 17, 0.09, Math.ceil(len / 2) + 6, 17), mat));
+    root.add(new THREE.Mesh(api.strip(z.t0 - pad, z.t1 + pad, -api.TRACK.halfWidth - 6, api.TRACK.halfWidth + 6, 0.09, Math.ceil(len / 2) + 6, 17), mat));
   }
 }
 
@@ -545,7 +546,7 @@ function scMars_dust(root, api, rnd) {
   // devil paths: [cx, cz, ax, az, speed, height, phase]; devil 0 wanders across the south flat (a hazard)
   const s = api.trackSample(scMars_DEVIL_T);
   const devils = [
-    { cx: s.x, cz: s.z, ax: -s.dz * 42, az: s.dx * 42, bx: s.dx * 10, bz: s.dz * 10, sp: 0.21, H: 46, ph: 0.4, hz: true },
+    { cx: s.x, cz: s.z, ax: -s.dz * (api.TRACK.halfWidth + 31), az: s.dx * (api.TRACK.halfWidth + 31), bx: s.dx * 10, bz: s.dz * 10, sp: 0.21, H: 46, ph: 0.4, hz: true },
     { cx: 60, cz: 20, ax: 60, az: 30, bx: -20, bz: 40, sp: 0.07, H: 70, ph: 1 },
     { cx: -330, cz: 40, ax: 40, az: 90, bx: 30, bz: -20, sp: 0.06, H: 60, ph: 2 },
     { cx: 340, cz: -80, ax: 30, az: 80, bx: 40, bz: 10, sp: 0.05, H: 80, ph: 3 },
@@ -628,6 +629,53 @@ function scMars_sky(root, api, rnd) {
   return function (time, f) { if (f) grp.position.set(f.x, 0, f.z); phobos.rotation.y = time * 0.02; };
 }
 
+// ---------- safety barriers on the outside of fast bends and around the crest landing ----------
+function scMars_safety(root, api, col) {
+  const hw = api.TRACK.halfWidth, L = api.TRACK.length, ST = 3, N = Math.floor(L / ST), K = 4;
+  const S = []; for (let i = 0; i < N; i++) S.push(api.trackSample(i / N));
+  const mark = [new Uint8Array(N), new Uint8Array(N)]; // [left, right]
+  const [C0, C1] = scMars_CANYON, cr = scMars_CRESTS[0];
+  for (let i = 0; i < N; i++) {
+    const a = S[(i - K + N) % N], c = S[(i + K) % N], cross = c.dz * a.dx - c.dx * a.dz;
+    const ang = Math.asin(Math.max(-1, Math.min(1, cross))), R = (2 * K * ST) / Math.max(Math.abs(ang), 1e-6);
+    const t = i / N;
+    if (R < 150) for (let k = -5; k <= 5; k++) mark[cross > 0 ? 0 : 1][(i + k + N) % N] = 1;
+    if (t > cr[0] - 0.015 && t < cr[0] + 0.08) { mark[0][i] = 1; mark[1][i] = 1; } // crest jump + landing
+  }
+  for (let i = 0; i < N; i++) { const t = i / N; if (t > C0 - 0.004 && t < C1 + 0.004) { mark[0][i] = 0; mark[1][i] = 0; } } // canyon walls already
+  const PRO = [[0.4, -0.3], [0.7, 0.85], [1.9, 1.0], [2.3, -0.3]];
+  const pos = [], colr = [], idx = [], cW = new THREE.Color(0xf2efe8), cO = new THREE.Color(0xe0661c);
+  for (let sd = 0; sd < 2; sd++) {
+    const sg = sd ? 1 : -1;
+    let i = 0;
+    while (i < N) {
+      if (!mark[sd][i]) { i++; continue; }
+      let j = i; while (j < N && mark[sd][j]) j++;
+      const base = pos.length / 3;
+      for (let k = i; k <= Math.min(j, N - 1); k++) {
+        const s = S[k], rx = -s.dz, rz = s.dx, c = ((k >> 1) & 1) ? cO : cW;
+        for (const [o, h] of PRO) { const l = sg * (hw + o); pos.push(s.x + rx * l, s.y + h, s.z + rz * l); colr.push(c.r, c.g, c.b); }
+        if (k > i && (k - i) % 2 === 0) { // collider chain
+          const p = S[k - 2], l = sg * (hw + 1.3);
+          col.push({ kind: 'seg', ax: p.x - p.dz * l, az: p.z + p.dx * l, bx: s.x - s.dz * l, bz: s.z + s.dx * l, r: 0.6, top: Math.max(p.y, s.y) + 1.6 });
+        }
+      }
+      const rows = Math.min(j, N - 1) - i;
+      for (let r = 0; r < rows; r++) for (let q = 0; q < 3; q++) {
+        const a = base + r * 4 + q, b = a + 4, c = a + 1, d = b + 1;
+        if (sg > 0) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c);
+      }
+      i = j;
+    }
+  }
+  if (!idx.length) return;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
+  g.setIndex(idx); const ng = g.toNonIndexed(); g.dispose(); ng.computeVertexNormals();
+  const m = new THREE.Mesh(ng, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, flatShading: true, emissive: 0x2a2420 }));
+  m.receiveShadow = true; root.add(m);
+}
+
 // ---------- registration ----------
 worldRegisterScene({
   id: 'mars', name: 'Mars', desc: 'Rust canyons, craters and a domed colony at dusk', sw: ['#b5603a', '#e3b27e', '#6f9cff', '#ece6da', '#5a2a1a'],
@@ -635,28 +683,29 @@ worldRegisterScene({
   layout: {
     crests: scMars_CRESTS,
     zones: [
-      { type: 'nitro', t0: 0.050, t1: 0.064, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.205, t1: 0.219, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.322, t1: 0.334, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.545, t1: 0.559, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.690, t1: 0.704, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.790, t1: 0.804, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.930, t1: 0.944, l0: -5, l1: 5 },
-      { type: 'ice', t0: 0.398, t1: 0.424, l0: -4, l1: 11 },
-      { type: 'ice', t0: 0.612, t1: 0.642, l0: -11, l1: 3 },
-      { type: 'fire', t0: 0.850, t1: 0.875, l0: -11, l1: 2 }
+      { type: 'nitro', t0: 0.050, t1: 0.064, l0: -6, l1: 6 },
+      { type: 'nitro', t0: 0.205, t1: 0.219, l0: -6, l1: 6 },
+      { type: 'nitro', t0: 0.320, t1: 0.332, l0: -6, l1: 6 },
+      { type: 'nitro', t0: 0.545, t1: 0.559, l0: -6, l1: 6 },
+      { type: 'nitro', t0: 0.690, t1: 0.704, l0: -6, l1: 6 },
+      { type: 'nitro', t0: 0.790, t1: 0.804, l0: -6, l1: 6 },
+      { type: 'nitro', t0: 0.900, t1: 0.912, l0: -6, l1: 6 },
+      { type: 'ice', t0: 0.286, t1: 0.308, l0: -3, l1: 12.5 },
+      { type: 'ice', t0: 0.612, t1: 0.642, l0: -12.5, l1: 4 },
+      { type: 'fire', t0: 0.850, t1: 0.875, l0: -12.5, l1: 2 }
     ],
-    obst: [[0.085, 6, 0], [0.130, -6, 1], [0.175, 5, 2], [0.250, -6, 0], [0.290, 6, 1], [0.440, 6, 0], [0.470, -5, 1],
-      [0.530, 6, 2], [0.590, -6, 0], [0.665, 6, 1], [0.750, -6, 2], [0.890, 6, 0], [0.960, -6, 1]],
-    cans: [[0.100, -4], [0.100, 4], [0.240, 0], [0.355, 0], [0.411, -7], [0.500, 0], [0.580, -4], [0.580, 4], [0.680, 0],
-      [0.770, 0], [0.862, 6], [0.915, 0], [0.980, -3]],
+    obst: [[0.085, 7, 0], [0.130, -7, 1], [0.175, 6, 2], [0.250, -7, 0], [0.296, -7.5, 1], [0.440, 7, 0], [0.470, -6, 1],
+      [0.530, 7, 2], [0.590, -7, 0], [0.665, 7, 1], [0.750, -7, 2], [0.890, 7, 0], [0.960, -7, 1]],
+    cans: [[0.100, -5], [0.100, 5], [0.240, 0], [0.350, 0], [0.400, 0], [0.500, 0], [0.580, -5], [0.580, 5], [0.680, 0],
+      [0.770, 0], [0.862, 6], [0.925, 0], [0.980, -4]],
+    halfWidth: 12.5,
     peaks: null, hs: 0.3, baseK: 0.55
   },
   theme: {
     sky: 0xc79a78, fog: [0xc48c66, 70, 620],
     hemi: [0xffd6b4, 0x5a2a18, 0.95], amb: [0xb47a5a, 0.32], sun: [0xffe2c2, 1.9, scMars_SUN],
     ramp: { grass: 0xa4532e, grass2: 0xbb6c3d, rock: 0x7a3a22, rock2: 0x5c2b1a, snow: 0xeae2da, rockH: [30, 70], rockHK: 0.8, rockSlope: [0.4, 0.85], snowH: [999, 1000], snowKill: 0 },
-    road: 'mars', roadTex: scMars_roadTex, roadVS: 22, edge: 'custom', edgeColors: [0xd8b088, 0xd8b088],
+    road: 'mars', roadTex: scMars_roadTex, roadVS: 22, edge: 'custom', edgeColors: [0xffffff, 0xffffff],
     skyDome: [0x4a3640, 0xdca878], sunGlow: [0xfff0e0, 0.22],
     roadRough: 0.92, roadMetal: 0.02,
     skin: { body: 0xe6e2d8, metal: 0.25, tip: 0xff6a1a, ring: 0x2a2a2a, crate: 0xcac2b2, band: 0xff7a20, beam: 0xff8a30, post: 0xb0b0b0, cap: 0xe8e8e8 }
@@ -664,7 +713,7 @@ worldRegisterScene({
   build(root, api) {
     const rnd = scMars_rng(20261221), col = [];
     // site plan (all in the big infield, well away from the road)
-    const S = { colony: [-92, 165], pad: [-155, 118], solar: [[165, 214], [-28, 178]], masts: [[-118, 108, 24], [-55, 202, 30], [-178, 178, 20]], dishes: [[-85, 98], [-55, 104]], roverR: [52, 36] };
+    const S = { colony: [-86, 160], pad: [-146, 116], solar: [[165, 214], [-28, 178]], masts: [[-118, 108, 24], [-55, 202, 30], [-178, 178, 20]], dishes: [[-85, 98], [-55, 104]], roverR: [50, 32] };
     scMars_canyon(root, api, col);
     const craters = scMars_craters(root, api, rnd);
     scMars_mesas(root, api, rnd, [[S.colony[0], S.colony[1], 120], [S.pad[0], S.pad[1], 60]]);
@@ -673,6 +722,7 @@ worldRegisterScene({
     const roverStep = scMars_rover(root, api, S, col);
     const flareStep = scMars_flare(root, api, col);
     scMars_frost(root, api);
+    scMars_safety(root, api, col);
     const dust = scMars_dust(root, api, rnd);
     const skyStep = scMars_sky(root, api, rnd);
     let clock = 0;

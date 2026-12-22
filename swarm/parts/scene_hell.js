@@ -2,8 +2,9 @@
 // Gate of hell over the start, a plunge from the crater rim into a caldera, switchbacks over lava fields, a rib-cage bone
 // bridge with a jump over a lava chasm. Fire geysers erupt on the road (telegraphed by glowing cracks and a rumble).
 // Every top-level name uses the private prefix scHel_ / SCHEL_.
-const SCHEL_PTS = [[-180, 38, 110], [-165, 46, -80], [-80, 44, -178], [39, 20, -204], [206, 3, -174], [219, 4, -129], [188, 7, -97],
-  [42, 13, -111], [15, 17, -85], [26, 21, -35], [158, 29, 38], [154, 34, 130], [10, 22, 160], [-125, 30, 170]];
+const SCHEL_PTS = [[-180, 38, 110], [-165, 46, -80], [-84, 44, -176], [51, 20, -214], [206, 3, -174], [217, 4, -129], [187, 7, -97],
+  [47, 13, -112], [17, 17, -83], [21, 21, -39], [161, 29, 48], [156, 34, 129], [17, 22, 160], [-124, 30, 170]];
+const SCHEL_HW = 12.5; // v6.1: a slightly wider road (half-width in m)
 const SCHEL_LAYOUT = {
   crests: [[0.190, 0.011, 3], [0.845, 0.012, 4]],
   zones: [
@@ -14,21 +15,21 @@ const SCHEL_LAYOUT = {
     { type: 'nitro', t0: 0.660, t1: 0.674, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.790, t1: 0.804, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.955, t1: 0.968, l0: -5, l1: 5 },
-    { type: 'fire', t0: 0.282, t1: 0.305, l0: -11, l1: 1 },    // plunge into the caldera: left half burns
-    { type: 'fire', t0: 0.405, t1: 0.440, l0: 3, l1: 11 },     // hairpin A: lava on the inside
-    { type: 'fire', t0: 0.565, t1: 0.600, l0: -11, l1: -3 },   // hairpin B: lava on the inside
-    { type: 'fire', t0: 0.848, t1: 0.862, l0: -11, l1: 7 },    // lava chasm after the jump (right edge stays clear)
-    { type: 'fire', t0: 0.900, t1: 0.925, l0: 1, l1: 11 }
+    { type: 'fire', t0: 0.282, t1: 0.305, l0: -12.5, l1: 0 },    // plunge into the caldera: left half burns
+    { type: 'fire', t0: 0.405, t1: 0.440, l0: 4, l1: 12.5 },   // hairpin A: lava on the inside (outer 16 m clear)
+    { type: 'fire', t0: 0.565, t1: 0.600, l0: -12.5, l1: -4 },   // hairpin B: lava on the inside
+    { type: 'fire', t0: 0.848, t1: 0.862, l0: -12.5, l1: 6 },  // lava chasm after the jump (right 6.5 m stay clear)
+    { type: 'fire', t0: 0.900, t1: 0.925, l0: 2, l1: 12.5 }
   ],
-  obst: [[0.085, 6, 0], [0.110, -6, 1], [0.165, 6, 2], [0.215, -6, 0], [0.330, 6, 1], [0.378, -6, 2], [0.462, 6, 0],
-    [0.530, 6, 1], [0.546, -6, 0], [0.645, -6, 2], [0.692, 6, 0], [0.780, -6, 1], [0.815, 6, 2], [0.880, -6, 0], [0.940, 6, 1]],
+  obst: [[0.085, 6.5, 0], [0.110, -6.5, 1], [0.165, 6.5, 2], [0.215, -6.5, 0], [0.330, 6.5, 1], [0.378, -6.5, 2], [0.462, 7, 0],
+    [0.530, 6.5, 1], [0.546, -6.5, 0], [0.645, -6.5, 2], [0.692, 6.5, 0], [0.780, -6.5, 1], [0.815, 7, 2], [0.880, -6.5, 0], [0.940, 6.5, 1]],
   cans: [[0.190, 0], [0.845, 0], [0.100, -3], [0.320, -4], [0.390, -3], [0.520, 0], [0.550, 3], [0.610, 3], [0.700, 4],
     [0.920, -5], [0.985, 0]],
-  peaks: null, hs: 1.0, baseK: 0.6
+  peaks: null, hs: 1.0, baseK: 0.6, halfWidth: SCHEL_HW
 };
 const SCHEL_GEYSER_T = [0.245, 0.475, 0.625, 0.760];
-const SCHEL_GEYSER_LAT = [-5.5, 0, 5.5];
-const SCHEL_GR = 4.4;          // geyser radius (m): covers ~9 of the 22 m road width
+const SCHEL_GEYSER_LANE = [-0.5, 0, 0.5]; // lanes as a fraction of the half-width
+const SCHEL_GR = 4.8;          // geyser radius (m): covers ~10 of the 25 m road width
 const SCHEL_WARN = 1.2, SCHEL_ERUPT = 1.5, SCHEL_HITWIN = 1.25;
 
 // ---------- small helpers ----------
@@ -70,9 +71,9 @@ function scHel_merge(parts) {
   return out;
 }
 const SCHEL_E = new THREE.Euler(), SCHEL_Q = new THREE.Quaternion(), SCHEL_V = new THREE.Vector3(), SCHEL_S = new THREE.Vector3();
-function scHel_m4(x, y, z, rx, ry, rz, sx, sy, sz) {
+function scHel_m4(x, y, z, rx, ry, rz, sx, sy, sz, out) {
   SCHEL_Q.setFromEuler(SCHEL_E.set(rx || 0, ry || 0, rz || 0, 'YXZ'));
-  return new THREE.Matrix4().compose(SCHEL_V.set(x, y, z), SCHEL_Q, SCHEL_S.set(sx || 1, sy == null ? (sx || 1) : sy, sz == null ? (sx || 1) : sz));
+  return (out || new THREE.Matrix4()).compose(SCHEL_V.set(x, y, z), SCHEL_Q, SCHEL_S.set(sx || 1, sy == null ? (sx || 1) : sy, sz == null ? (sx || 1) : sz));
 }
 // matrix that orients a unit Y-axis segment from a to b (for bones, horns, rails)
 function scHel_seg(ax, ay, az, bx, by, bz, r0) {
@@ -319,34 +320,36 @@ function scHel_build(root, api) {
   {
     const out = { p: [], uv: [], c: [] }, CS = 16;
     let seed = 1;
-    const rib = (t0, t1, l0, l1) => scHel_lavaRibbon(api, scHel_trackLine(api, t0, t1, (l0 + l1) / 2, 5), CS, Math.abs(l1 - l0) / 2, 0.35, 13.5, out, seed++ * 2.7);
-    rib(0.015, 0.165, -18, -32);
-    rib(0.065, 0.130, 19, 28);
-    rib(0.215, 0.340, -17, -32);
-    rib(0.235, 0.330, 17, 28);
-    rib(0.340, 0.405, 17, 40);
-    rib(0.455, 0.555, 18, 46);     // between switchback legs 1 and 2
-    rib(0.465, 0.550, -18, -42);   // between legs 2 and 3
-    rib(0.615, 0.700, 17, 30);
-    rib(0.705, 0.790, -17, -29);
-    rib(0.868, 0.935, -17, -30);
-    rib(0.935, 0.995, 17, 28);
+    const LD = hw + 2.5; // lava keeps clear of the road edge + safety wall
+    // side +1/-1, from hw+a to hw+b
+    const rib = (t0, t1, sd, a, b) => scHel_lavaRibbon(api, scHel_trackLine(api, t0, t1, sd * (hw + (a + b) / 2), 5), CS, (b - a) / 2, 0.35, LD, out, seed++ * 2.7);
+    rib(0.015, 0.165, -1, 7, 21);
+    rib(0.065, 0.130, 1, 8, 17);
+    rib(0.215, 0.340, -1, 6, 21);
+    rib(0.235, 0.330, 1, 6, 17);
+    rib(0.340, 0.405, 1, 6, 29);
+    rib(0.455, 0.555, 1, 7, 35);     // between switchback legs 1 and 2
+    rib(0.465, 0.550, -1, 7, 31);    // between legs 2 and 3
+    rib(0.615, 0.700, 1, 6, 19);
+    rib(0.705, 0.790, -1, 6, 18);
+    rib(0.868, 0.935, -1, 6, 19);
+    rib(0.935, 0.995, 1, 6, 17);
     // the lava chasm: a river crossing under the bone bridge, only as far as the ground stays low
     for (const sd of [-1, 1]) {
       const P = [], y0 = api.trackSample(0.8475).y;
       for (let k = 0; k <= 16; k++) {
-        const lat = sd * (11.5 + k * 5), p = scHel_at(api, 0.8475 + 0.0012 * Math.sin(k * 0.7) * sd, lat);
+        const lat = sd * (hw + 0.5 + k * 5), p = scHel_at(api, 0.8475 + 0.0012 * Math.sin(k * 0.7) * sd, lat);
         if (k > 6 && Math.abs(scHel_terrY(p.x, p.z) - y0) > 9) break;
         P.push({ x: p.x, z: p.z });
       }
       if (P.length > 2) {
         P.push({ x: P[P.length - 1].x + (P[P.length - 1].x - P[P.length - 2].x) * 0.5, z: P[P.length - 1].z + (P[P.length - 1].z - P[P.length - 2].z) * 0.5 });
-        scHel_lavaRibbon(api, P, CS, 8, 0.35, 11.6, out, sd * 3, false);
+        scHel_lavaRibbon(api, P, CS, 8, 0.35, hw + 0.6, out, sd * 3, false);
       }
     }
     // lakes inside the hairpins + a few far lakes in low ground
-    scHel_lavaLake(api, 186, -135, 24, 0.35, 13.5, CS, out);
-    scHel_lavaLake(api, 50, -73, 22, 0.35, 13.5, CS, out);
+    scHel_lavaLake(api, 186, -135, 26, 0.35, LD, CS, out);
+    scHel_lavaLake(api, 50, -73, 26, 0.35, LD, CS, out);
     const far = [];
     for (let i = 0; i < 400 && far.length < 7; i++) {
       const x = (R() * 2 - 1) * 560, z = (R() * 2 - 1) * 560, q = api.trackQuery(x, z);
@@ -356,7 +359,7 @@ function scHel_build(root, api) {
       if (!ok || far.some(f => Math.hypot(f[0] - x, f[1] - z) < 140)) continue;
       far.push([x, z]);
     }
-    for (const f of far) { const r = 26 + R() * 22; scHel_lavaLake(api, f[0], f[1], r, 0.45, 13.5, CS, out); reserve.push([f[0], f[1], r]); glowPts.push([f[0], scHel_terrY(f[0], f[1]) + 6, f[1], 90]); }
+    for (const f of far) { const r = 26 + R() * 22; scHel_lavaLake(api, f[0], f[1], r, 0.45, LD, CS, out); reserve.push([f[0], f[1], r]); glowPts.push([f[0], scHel_terrY(f[0], f[1]) + 6, f[1], 90]); }
     reserve.push([186, -135, 24], [50, -73, 22]);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(out.p, 3));
@@ -372,7 +375,7 @@ function scHel_build(root, api) {
 
   // ===== gate of hell over the start (faces the grid) =====
   {
-    const s = scHel_at(api, 0.004, 0), parts = [], gx = 16.5;
+    const s = scHel_at(api, 0.004, 0), parts = [], gx = hw + 5.5;
     const wpos = (lx) => ({ x: s.x + s.dz * lx, z: s.z - s.dx * lx }); // local x (rotation yaw) -> world
     for (const sd of [-1, 1]) {
       const x = sd * gx;
@@ -392,7 +395,8 @@ function scHel_build(root, api) {
     // crossbeam with downward teeth
     parts.push({ g: new THREE.BoxGeometry(2 * gx + 4, 2.6, 3), m: scHel_m4(0, 20, 0), c: 0x1e1418 });
     parts.push({ g: new THREE.BoxGeometry(2 * gx - 4, 1.2, 2.2), m: scHel_m4(0, 18.3, 0), c: 0x2a1e1c });
-    for (let k = 0; k < 11; k++) { const x = (k - 5) * 2.8; parts.push({ g: new THREE.ConeGeometry(0.55, 2.8 + (k % 2) * 1.5, 5), m: scHel_m4(x, 16.4 - (k % 2) * 0.75, 0, Math.PI, 0, 0), c: 0xcab890 }); }
+    const nT = Math.floor((gx - 2.5) / 2.8);
+    for (let k = -nT; k <= nT; k++) { const x = k * 2.8; parts.push({ g: new THREE.ConeGeometry(0.55, 2.8 + (Math.abs(k) % 2) * 1.5, 5), m: scHel_m4(x, 16.4 - (Math.abs(k) % 2) * 0.75, 0, Math.PI, 0, 0), c: 0xcab890 }); }
     const sk = [];
     scHel_skullParts(sk, 2.1, 0xcdbb94, 0x0a0505);
     const up = new THREE.Matrix4().makeTranslation(0, 24.6, 0.4);
@@ -412,7 +416,7 @@ function scHel_build(root, api) {
       eyeMat.color.setRGB(1, 0.2 + 0.1 * Math.sin(time * 4), 0.05);
     });
     // chains hanging from the beam (posed with the other chains below)
-    gateChains = [-12.5, -7, 7, 12.5].map(lx => { const w = wpos(lx); return { x: w.x, z: w.z, y: s.y + 17.6, n: 9 }; });
+    gateChains = [-(gx - 4), -(gx - 10), gx - 10, gx - 4].map(lx => { const w = wpos(lx); return { x: w.x, z: w.z, y: s.y + 17.6, n: 9 }; });
   }
 
   // ===== obsidian spikes (instanced) =====
@@ -427,16 +431,16 @@ function scHel_build(root, api) {
     };
     // clusters near the road (15-40 m) and a wide scatter
     for (let i = 0; i < 2600 && n < 300; i++) {
-      const t = R(), sd = R() < 0.5 ? -1 : 1, lat = sd * (16 + R() * 30), p = scHel_at(api, t, lat);
-      if (!clearOfRoad(p.x, p.z, 15.5) || !free(p.x, p.z, 3)) continue;
+      const t = R(), sd = R() < 0.5 ? -1 : 1, lat = sd * (hw + 5 + R() * 30), p = scHel_at(api, t, lat);
+      if (!clearOfRoad(p.x, p.z, hw + 4.5) || !free(p.x, p.z, 3)) continue;
       const r = 0.6 + R() * 1.6, h = 4 + R() * 12;
       place(p.x, p.z, r, h, 0.5);
-      for (let k = 0; k < 2; k++) { const ax = p.x + (R() - 0.5) * 5, az = p.z + (R() - 0.5) * 5; if (clearOfRoad(ax, az, 15)) place(ax, az, r * 0.5, h * (0.3 + R() * 0.4), 0.9); }
-      const q = api.trackQuery(p.x, p.z); if (q.dist < 22) colliders.push({ kind: 'circle', x: p.x, z: p.z, r: r * 0.9, top: p.y + h });
+      for (let k = 0; k < 2; k++) { const ax = p.x + (R() - 0.5) * 5, az = p.z + (R() - 0.5) * 5; if (clearOfRoad(ax, az, hw + 4)) place(ax, az, r * 0.5, h * (0.3 + R() * 0.4), 0.9); }
+      const q = api.trackQuery(p.x, p.z); if (q.dist < hw + 11) colliders.push({ kind: 'circle', x: p.x, z: p.z, r: r * 0.9, top: p.y + h });
     }
     for (let i = 0; i < 3000 && n < N; i++) {
       const x = (R() * 2 - 1) * 650, z = (R() * 2 - 1) * 650;
-      if (!clearOfRoad(x, z, 45) || !free(x, z, 4)) continue;
+      if (!clearOfRoad(x, z, hw + 34) || !free(x, z, 4)) continue;
       place(x, z, 2 + R() * 5, 12 + R() * 34, 0.35);
     }
     inst.count = n; inst.castShadow = true; inst.receiveShadow = true; root.add(inst);
@@ -449,8 +453,8 @@ function scHel_build(root, api) {
       [0.775, 1, 1.2], [0.880, -1, 1.0], [0.955, 1, 1.15], [0.835, -1, 1.5], [0.835, 1, 1.5]];
     const M = [];
     for (const [t, sd, sc] of spots) {
-      const lat = sd * (21 + sc * 2), p = scHel_at(api, t, lat);
-      if (!clearOfRoad(p.x, p.z, 18) || !free(p.x, p.z, 4)) continue;
+      const lat = sd * (hw + 10 + sc * 2), p = scHel_at(api, t, lat);
+      if (!clearOfRoad(p.x, p.z, hw + 7) || !free(p.x, p.z, 4)) continue;
       const y = Math.min(scHel_terrY(p.x, p.z), p.y + 0.5) - 0.3;
       M.push(scHel_m4(p.x, y, p.z, 0, p.yaw + (sd > 0 ? Math.PI / 2 : -Math.PI / 2), 0, sc));
       colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 2.6 * sc, top: y + 10 * sc });
@@ -473,8 +477,8 @@ function scHel_build(root, api) {
   {
     const spots = [];
     for (let i = 0; i < 26; i++) {
-      const t = 0.02 + i / 26 + (R() - 0.5) * 0.008, sd = i % 2 ? 1 : -1, lat = sd * 16.5, p = scHel_at(api, t, lat);
-      if (!clearOfRoad(p.x, p.z, 15.5) || !free(p.x, p.z, 2.5)) continue;
+      const t = 0.02 + i / 26 + (R() - 0.5) * 0.008, sd = i % 2 ? 1 : -1, lat = sd * (hw + 5.5), p = scHel_at(api, t, lat);
+      if (!clearOfRoad(p.x, p.z, hw + 4.5) || !free(p.x, p.z, 2.5)) continue;
       spots.push([p.x, Math.min(scHel_terrY(p.x, p.z), p.y + 0.3) - 0.2, p.z]); reserve.push([p.x, p.z, 2.5]);
       colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 1.7, top: p.y + 5 });
     }
@@ -492,8 +496,8 @@ function scHel_build(root, api) {
       flames.forEach((f, i) => {
         const w = Math.sin(time * f.sp + f.ph), w2 = Math.sin(time * f.sp * 1.7 + f.ph * 2);
         const h = f.h * (0.8 + 0.25 * w * w2 + 0.1 * w);
-        f1.setMatrixAt(i, m4.copy(scHel_m4(f.x, f.y, f.z, 0, time * 0.7 + f.ph, 0, 1 + 0.12 * w2, h, 1 + 0.12 * w)));
-        f2.setMatrixAt(i, m4.copy(scHel_m4(f.x, f.y, f.z, 0, -time + f.ph, 0, 1, h * 0.7, 1)));
+        f1.setMatrixAt(i, scHel_m4(f.x, f.y, f.z, 0, time * 0.7 + f.ph, 0, 1 + 0.12 * w2, h, 1 + 0.12 * w, m4));
+        f2.setMatrixAt(i, scHel_m4(f.x, f.y, f.z, 0, -time + f.ph, 0, 1, h * 0.7, 1, m4));
       });
       f1.instanceMatrix.needsUpdate = true; f2.instanceMatrix.needsUpdate = true;
     });
@@ -501,7 +505,7 @@ function scHel_build(root, api) {
 
   // ===== rib-cage bone bridge over the lava chasm + bone railings =====
   {
-    const ribG = new THREE.TorusGeometry(15.2, 0.62, 5, 22, Math.PI);
+    const RR = hw + 4.2, ribG = new THREE.TorusGeometry(RR, 0.62, 5, 22, Math.PI);
     const spots = [];
     for (let k = 0; k < 8; k++) spots.push(0.8305 + k * 0.0042);
     const ribs = new THREE.InstancedMesh(ribG, boneMat, spots.length);
@@ -510,27 +514,27 @@ function scHel_build(root, api) {
     const spike = new THREE.InstancedMesh(new THREE.ConeGeometry(0.55, 2.6, 5), boneMat, spots.length);
     spots.forEach((t, i) => {
       const p = scHel_at(api, t, 0);
-      const m = scHel_m4(p.x, p.y - 0.8, p.z, 0, p.yaw, 0, 1, 1.28 - 0.04 * Math.abs(i - 3.5), 1);
+      const m = scHel_m4(p.x, p.y - 0.8, p.z, 0, p.yaw, 0, 1, 1.18 - 0.04 * Math.abs(i - 3.5), 1);
       ribs.setMatrixAt(i, m);
-      const top = (15.2 * (1.28 - 0.04 * Math.abs(i - 3.5))) + p.y - 0.8;
+      const top = (RR * (1.18 - 0.04 * Math.abs(i - 3.5))) + p.y - 0.8;
       vert.setMatrixAt(i * 2, scHel_m4(p.x, top + 0.9, p.z, 0, p.yaw, 0));
       const p2 = scHel_at(api, t + 0.0021, 0);
       vert.setMatrixAt(i * 2 + 1, scHel_m4(p2.x, top + 0.7, p2.z, 0, p2.yaw, 0, 0.7));
       spike.setMatrixAt(i, scHel_m4(p.x, top + 2.4, p.z, -0.5, p.yaw, 0));
-      for (const sd of [-1, 1]) { const f = scHel_at(api, t, sd * 15.2); colliders.push({ kind: 'circle', x: f.x, z: f.z, r: 1.0, top: p.y + 6 }); }
+      for (const sd of [-1, 1]) { const f = scHel_at(api, t, sd * RR); colliders.push({ kind: 'circle', x: f.x, z: f.z, r: 1.0, top: p.y + 6 }); }
     });
     ribs.castShadow = true; root.add(ribs, vert, spike);
     // a horned skull crowning the entrance of the rib cage
     const sp = [];
     scHel_skullParts(sp, 1.6, 0xd6c49c, 0x0a0505);
-    const p0 = scHel_at(api, 0.8285, 0), topY = p0.y - 0.8 + 15.2 * 1.14;
+    const p0 = scHel_at(api, 0.8285, 0), topY = p0.y - 0.8 + RR * 1.04;
     const sk = new THREE.Mesh(scHel_merge(sp), vcMat); sk.position.set(p0.x, topY + 2.2, p0.z); sk.rotation.y = p0.yaw + Math.PI; sk.castShadow = true; root.add(sk);
     for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), eyeMat); e.position.set(sx * 0.55 * 1.6, 0, 1.25 * 1.6); sk.add(e); }
     glowPts.push([p0.x, topY + 2.2, p0.z, 14]);
     // bone balustrade on both edges of the bridge
     const posts = [], rails = [];
     for (let t = 0.8285; t <= 0.8625; t += 2.4 / L) for (const sd of [-1, 1]) {
-      const p = scHel_at(api, t, sd * 12.7), n = scHel_at(api, t + 2.4 / L, sd * 12.7);
+      const p = scHel_at(api, t, sd * (hw + 1.2)), n = scHel_at(api, t + 2.4 / L, sd * (hw + 1.2));
       posts.push(scHel_m4(p.x, p.y + 0.75, p.z, 0, 0, 0, 1));
       if (t + 2.4 / L <= 0.8626) rails.push(scHel_seg(p.x, p.y + 1.45, p.z, n.x, n.y + 1.45, n.z, 1));
     }
@@ -542,9 +546,51 @@ function scHel_build(root, api) {
     rails.forEach((m, i) => rm.setMatrixAt(i, m));
     root.add(pm, knob, rm);
     for (const sd of [-1, 1]) for (let t = 0.8285; t < 0.862; t += 0.006) {
-      const a = scHel_at(api, t, sd * 13.1), b = scHel_at(api, Math.min(0.8625, t + 0.006), sd * 13.1);
-      colliders.push({ kind: 'seg', ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.5, top: a.y + 1.6 });
+      const a = scHel_at(api, t, sd * (hw + 1.3)), b = scHel_at(api, Math.min(0.8625, t + 0.006), sd * (hw + 1.3));
+      colliders.push({ kind: 'seg', ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.55, top: Math.max(a.y, b.y) + 8 }); // tall: holds jumping cars too
     }
+  }
+
+  // ===== safety walls at the road edges (|lateral| = hw + 1.3): low obsidian kerbs with a glowing cap, chained
+  // barriers along the caldera plunge; the bone bridge has its own railing. Everything is instanced (4 draw calls).
+  {
+    const WL = hw + 1.3, step = 5 / L, RAIL_T0 = 0.8285, RAIL_T1 = 0.8625, CH_T0 = 0.195, CH_T1 = 0.405;
+    const OPEN_T0 = 0.950, OPEN_T1 = 1.190; // walls only on the dangerous part: rim, plunge, hairpins, switchbacks, jump
+    const kerb = [], cap = [], posts = [], links = [];
+    const inRange = (t, a, b) => t >= a - 1e-9 && t < b - 1e-9;
+    for (const sd of [-1, 1]) {
+      for (let t = OPEN_T1; t < OPEN_T0 + 1 - 1e-9; t += step) {
+        const u = t % 1, t2 = Math.min(t + step, OPEN_T0 + 1), u2 = t2 % 1;
+        if (inRange(u, RAIL_T0, RAIL_T1)) continue;
+        const a = scHel_at(api, u, sd * WL), b = scHel_at(api, u2, sd * WL);
+        const dx = b.x - a.x, dz = b.z - a.z, dy = b.y - a.y, h = Math.hypot(dx, dz) || 1;
+        colliders.push({ kind: 'seg', ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.55, top: Math.max(a.y, b.y) + 3.5 });
+        const yaw = Math.atan2(dx, dz), pitch = -Math.atan2(dy, h), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, mz = (a.z + b.z) / 2;
+        if (inRange(u, CH_T0, CH_T1)) { // chained barrier: iron posts with two sagging chains
+          posts.push(scHel_m4(a.x, a.y - 0.2, a.z, 0, yaw, 0));
+          for (const hy of [1.25, 0.6]) {
+            const sag = 0.45;
+            links.push(scHel_seg(a.x, a.y + hy, a.z, mx, my + hy - sag, mz, 1), scHel_seg(mx, my + hy - sag, mz, b.x, b.y + hy, b.z, 1));
+          }
+        } else {
+          kerb.push(scHel_m4(mx, my - 0.35, mz, pitch, yaw, 0, 1, 1, h + 0.12));
+          cap.push(scHel_m4(mx, my + 0.86, mz, pitch, yaw, 0, 1, 1, h + 0.12));
+        }
+      }
+    }
+    const kg = new THREE.BoxGeometry(1.1, 2.4, 1), cg = new THREE.BoxGeometry(0.5, 0.12, 1);
+    const km = new THREE.InstancedMesh(kg, obsMat, kerb.length); kerb.forEach((m, i) => km.setMatrixAt(i, m));
+    const capMat = new THREE.MeshBasicMaterial({ color: 0xffb040 });
+    const cm = new THREE.InstancedMesh(cg, capMat, cap.length); cap.forEach((m, i) => cm.setMatrixAt(i, m));
+    km.receiveShadow = true; root.add(km, cm);
+    const pg = new THREE.CylinderGeometry(0.22, 0.3, 3.4, 6);
+    const pm = new THREE.InstancedMesh(pg, ironMat, posts.length); posts.forEach((m, i) => pm.setMatrixAt(i, m));
+    const lg = new THREE.CylinderGeometry(0.09, 0.09, 1, 4);
+    const lm = new THREE.InstancedMesh(lg, ironMat, links.length); links.forEach((m, i) => lm.setMatrixAt(i, m));
+    const tipM = new THREE.InstancedMesh(new THREE.ConeGeometry(0.28, 0.7, 5), capMat, posts.length);
+    posts.forEach((m, i) => tipM.setMatrixAt(i, m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 1.95, 0))));
+    root.add(pm, lm, tipM);
+    upd.push((dt, time) => { const k = 0.85 + 0.15 * Math.sin(time * 3.3); capMat.color.setRGB(1, 0.62 * k + 0.1, 0.2 * k); });
   }
 
   // ===== gallows with hanging chains =====
@@ -553,14 +599,14 @@ function scHel_build(root, api) {
     const spots = [[0.050, 1], [0.160, -1], [0.232, 1], [0.315, -1], [0.480, -1], [0.615, 1], [0.690, -1], [0.785, 1], [0.905, -1], [0.975, -1]];
     const M = [];
     for (const [t, sd] of spots) {
-      const p = scHel_at(api, t, sd * 17.5);
-      if (!clearOfRoad(p.x, p.z, 16) || !free(p.x, p.z, 2)) continue;
+      const p = scHel_at(api, t, sd * (hw + 6.5));
+      if (!clearOfRoad(p.x, p.z, hw + 5) || !free(p.x, p.z, 2)) continue;
       const y = Math.min(scHel_terrY(p.x, p.z), p.y + 0.3) - 0.3;
       // local -x must point at the road: lateral direction toward the road is -sd
       const yaw = p.yaw + (sd > 0 ? Math.PI : 0);
       M.push(scHel_m4(p.x, y, p.z, 0, yaw, 0));
       colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 1.4, top: y + 13 });
-      const tip = scHel_at(api, t, sd * 12.4);
+      const tip = scHel_at(api, t, sd * (hw + 1.4));
       chains.push({ x: tip.x, z: tip.z, y: y + 12.0, n: 7 + (R() * 3 | 0) });
       reserve.push([p.x, p.z, 3]);
     }
@@ -580,10 +626,10 @@ function scHel_build(root, api) {
         const sw = 0.09 * Math.sin(time * 1.3 + c.ph), sw2 = 0.06 * Math.sin(time * 0.9 + c.ph * 1.7);
         for (let j = 0; j < c.n; j++) {
           const d = j * 0.58;
-          inst.setMatrixAt(k++, m4.copy(scHel_m4(c.x + Math.sin(sw) * d, c.y - d, c.z + Math.sin(sw2) * d, 0, j % 2 ? Math.PI / 2 : 0, sw)));
+          inst.setMatrixAt(k++, scHel_m4(c.x + Math.sin(sw) * d, c.y - d, c.z + Math.sin(sw2) * d, 0, j % 2 ? Math.PI / 2 : 0, sw, 1, 1, 1, m4));
         }
         const d = c.n * 0.58 + 0.2;
-        hook.setMatrixAt(ci, m4.copy(scHel_m4(c.x + Math.sin(sw) * d, c.y - d, c.z + Math.sin(sw2) * d, 0, 0, Math.PI)));
+        hook.setMatrixAt(ci, scHel_m4(c.x + Math.sin(sw) * d, c.y - d, c.z + Math.sin(sw2) * d, 0, 0, Math.PI, 1, 1, 1, m4));
       });
       inst.count = k; inst.instanceMatrix.needsUpdate = true; hook.instanceMatrix.needsUpdate = true;
     };
@@ -600,8 +646,8 @@ function scHel_build(root, api) {
     const col = new THREE.Color();
     let n = 0;
     for (let i = 0; i < 400 && vents.length < 16; i++) {
-      const t = R(), sd = R() < 0.5 ? -1 : 1, p = scHel_at(api, t, sd * (19 + R() * 28));
-      if (!clearOfRoad(p.x, p.z, 17) || !free(p.x, p.z, 5)) continue;
+      const t = R(), sd = R() < 0.5 ? -1 : 1, p = scHel_at(api, t, sd * (hw + 8 + R() * 28));
+      if (!clearOfRoad(p.x, p.z, hw + 6) || !free(p.x, p.z, 5)) continue;
       const y0 = scHel_terrY(p.x, p.z);
       vents.push([p.x, y0 + 0.5, p.z]); reserve.push([p.x, p.z, 5]);
       for (let k = 0; k < 10 && n < N; k++) {
@@ -742,7 +788,8 @@ function scHel_build(root, api) {
     sparks.frustumCulled = false; root.add(sparks);
     let sNext = 0;
     SCHEL_GEYSER_T.forEach((t, gi) => {
-      const geos = SCHEL_GEYSER_LAT.map(lat => api.strip(t - (SCHEL_GR + 1.5) / L, t + (SCHEL_GR + 1.5) / L, lat - SCHEL_GR - 1.5, lat + SCHEL_GR + 1.5, 0.1, 6, 2 * (SCHEL_GR + 1.5)));
+      const lanes = SCHEL_GEYSER_LANE.map(k => k * hw);
+      const geos = lanes.map(lat => api.strip(t - (SCHEL_GR + 1.5) / L, t + (SCHEL_GR + 1.5) / L, lat - SCHEL_GR - 1.5, lat + SCHEL_GR + 1.5, 0.1, 6, 2 * (SCHEL_GR + 1.5)));
       const dm = world_polyOff(new THREE.MeshBasicMaterial({ map: decalTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 5);
       const decal = new THREE.Mesh(geos[1], dm); root.add(decal);
       const cm = new THREE.MeshBasicMaterial({ map: colTex, color: 0xff7020, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
@@ -753,7 +800,7 @@ function scHel_build(root, api) {
     });
     const place = (G) => {
       G.li = (R() * 3) | 0;
-      const p = scHel_at(api, G.t, SCHEL_GEYSER_LAT[G.li]);
+      const p = scHel_at(api, G.t, SCHEL_GEYSER_LANE[G.li] * hw);
       G.x = p.x; G.y = p.y; G.z = p.z;
       G.decal.geometry = G.geos[G.li];
       G.col.position.set(p.x, p.y, p.z); G.core.position.set(p.x, p.y, p.z);
@@ -838,11 +885,11 @@ worldRegisterScene({
   pts: SCHEL_PTS,
   layout: SCHEL_LAYOUT,
   theme: {
-    sky: 0x1a0504, fog: [0x4a1208, 50, 520], road: 'stone', edge: 'custom', edgeColors: [0xff4a10, 0xff4a10],
+    sky: 0x1a0504, fog: [0x4a1208, 50, 520], road: 'stone', edge: 'custom', edgeColors: [0xfff0c0, 0xfff0c0], // white-hot edge lines read against the orange lava
     skyDome: [0x0a0203, 0x6a1a08], sunGlow: [0xff4a18, 0.9],
     hemi: [0xff8a60, 0x3a0a04, 0.95], amb: [0x6a2418, 0.55], sun: [0xff7040, 1.35, [-300, 150, -210]],
     ramp: { grass: 0x2a1512, grass2: 0x3d1a10, rock: 0x1b1312, rock2: 0x2e1c18, snow: 0x5a4844, rockH: [30, 70], rockHK: 1, rockSlope: [0.4, 0.8], snowH: [95, 130], snowKill: 0.5 },
-    roadTex: () => scHel_roadTex({ canvas: world_canvas, tex: world_tex }), roadVS: 22,
+    roadTex: () => scHel_roadTex({ canvas: world_canvas, tex: world_tex }), roadVS: 4 * SCHEL_HW,
     roadEmissive: 0xffffff, roadEmissiveK: 0.55,
     roadRough: 0.75, roadMetal: 0.1,
     skin: { body: 0x1a1216, metal: 0.4, tip: 0xff5a18, ring: 0xc9b790, crate: 0x3a1c14, band: 0x8a2a10, beam: 0xff3a10, post: 0x2a1a1a, cap: null }

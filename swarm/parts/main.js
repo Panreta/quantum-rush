@@ -179,6 +179,8 @@ const main_sceneFx = {
     return true;
   },
   toast(car, text, color) { if (car && car.isPlayer) hudToast(hud, text, color || '#ffffff'); },
+  // v6.1: points for the player (e.g. crushing a crab); shows a score popup. Ignored for rivals.
+  score(car, pts, label, color) { if (car && car.isPlayer && race.state === 'RACING') main_addScore(pts | 0, 'scene', label || 'BONUS', color); },
   cue(name) { musicCue(music, name); },
   get raceTime() { return race.time; },
   get player() { return player; },
@@ -189,7 +191,7 @@ const race = { state: 'MENU', laps: main_initial.laps, prevNitroT: 0, time: 0, c
                wrongWayT: 0, resultsTimer: 0, goShownT: 0, offMsg: null, warmMsgT: 0, recorded: false,
                // score
                score: 0, combo: 1, comboT: 0, lapResets: 0, result: null,
-               pts: { overtakes: 0, lapping: 0, takedown: 0, overtaken: 0, nitro: 0, clean: 0, resets: 0, finish: 0 },
+               pts: { overtakes: 0, lapping: 0, takedown: 0, scene: 0, overtaken: 0, nitro: 0, clean: 0, resets: 0, finish: 0 },
                nOvertakes: 0, nLapped: 0, nTakedowns: 0, nOvertaken: 0, nNitro: 0, nClean: 0, nResets: 0 };
 
 // ---- Score ----
@@ -272,6 +274,7 @@ function main_finishScore() {
       { label: `Overtakes ×${race.nOvertakes}`, points: race.pts.overtakes },
       { label: `Lapping bonus ×${race.nLapped} (150 × laps ahead)`, points: race.pts.lapping },
       { label: `Nitro takedowns ×${race.nTakedowns}`, points: race.pts.takedown },
+      ...(race.pts.scene ? [{ label: 'Scene bonus', points: race.pts.scene }] : []),
       { label: `Overtaken ×${race.nOvertaken}`, points: race.pts.overtaken },
       { label: `Nitro canisters ×${race.nNitro}`, points: race.pts.nitro },
       { label: `Clean laps ×${race.nClean}`, points: race.pts.clean },
@@ -645,7 +648,10 @@ function step(dt) {
 openMenu();
 updateCamera(camera, player, 1 / 60);
 
-window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, renderer, _test: { main_checkOvertakes, main_grade, trackSample, trackQuery, TRACK, groundHeight } };
+window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, renderer, _test: { main_checkOvertakes, main_grade, trackSample, trackQuery, TRACK, groundHeight,
+  // v6.1 test hook: run n physics steps of dt without rendering (fast, deterministic measurements). cb() runs before each step
+  // (e.g. a scripted driver setting window.__game.input). Rendering and real time are not involved.
+  sim(n, dt, cb) { dt = dt || 1 / 60; for (let i = 0; i < n; i++) { if (cb) cb(); step(dt); elapsed += dt; world.update(dt, elapsed, player); } } } };
 
 // Menu camera: slow orbit around the starting grid, kept above the terrain
 function main_menuCamera(time) {

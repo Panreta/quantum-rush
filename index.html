@@ -208,7 +208,7 @@ function world_natural(x, z) {
   }
   return h;
 }
-const WORLD_FLAT = TRACK.halfWidth + 4, WORLD_BLEND = 25;
+let WORLD_FLAT = TRACK.halfWidth + 4; const WORLD_BLEND = 25; // v6.1: WORLD_FLAT follows the scene's road width
 function world_blend(q, x, z) {
   const d = q.dist - WORLD_FLAT;
   if (d <= 0) return q.y;
@@ -235,6 +235,7 @@ function world_setTrack(id) {
   curve.arcLengthDivisions = 3000;
   curve.updateArcLengths();
   TRACK.curve = curve; TRACK.length = curve.getLength(); TRACK.points = pts; TRACK.theme = id;
+  TRACK.halfWidth = L.halfWidth || 11; WORLD_FLAT = TRACK.halfWidth + 4; // v6.1: optional per-scene road width (layout.halfWidth)
   WORLD_CRESTS = L.crests.map(c => ({ t: c[0], hl: c[1], h: c[2] }));
   const sp = curve.getSpacedPoints(WORLD_N);
   const px = new Float64Array(WORLD_N), py = new Float64Array(WORLD_N), pz = new Float64Array(WORLD_N);
@@ -2334,11 +2335,14 @@ function buildLandmarks(themeId, group) {
 // sweeping descent through a bamboo grove. Mt Fuji fills the northern sky, a white castle stands far to the east.
 // Creatures: koi in the pond, Nara-style deer near the shrine, cranes circling overhead. Petals drift everywhere.
 
-const SCJP_PTS = [[-80, 2, 210], [-180, 5, 190], [-174, 18, 70], [-149, 32, -37], [-91, 42, -55], [-28, 47, -95], [-27, 51, -127],
-  [-44, 55, -145], [-146, 58, -165], [-159, 61, -206], [-101, 64, -249], [82, 66, -169], [152, 40, -37], [49, 10, 221]];
-const SCJP_TORII = [0.088, 0.196];      // torii tunnel t-range (straight climb on the west side)
+// v6.1 (round 2): hairpins opened up (min radius 37 m, was 26.6), ~110 m straight before hairpin 1, road half-width 12.5,
+// low stone walls on the outside of every bend tighter than ~130 m radius.
+const SCJP_PTS = [[-80, 2, 210], [-190, 5, 172], [-185, 18, 48], [-141, 30, -2], [-73, 40, -20], [-10, 46, -64], [-5, 50, -108],
+  [-28, 54, -133], [-126, 58, -149], [-155, 61, -193], [-126, 64, -249], [80, 66, -216], [128, 40, -18], [44, 10, 219]];
+const SCJP_HW = 12.5;                   // road half-width (layout.halfWidth); build() reads api.TRACK.halfWidth
+const SCJP_TORII = [0.088, 0.165];      // torii tunnel t-range (straight climb on the west side)
 const SCJP_BRIDGE = [0.913, 0.939];     // red bridge over the valley stream (water zone 0.918..0.934)
-const SCJP_FALLS = [0.606, 0.632];      // mountain stream crossing below the shrine (water zone 0.610..0.628, left half)
+const SCJP_FALLS = [0.556, 0.582];      // mountain stream crossing past the shrine (water zone 0.560..0.578, left half)
 const SCJP_BAMBOO = [0.735, 0.800];     // bamboo grove on the descent
 const SCJP_C = {
   verm: 0xd2412b, black: 0x1e1c1b, stone: 0x9b978d, stoneD: 0x77736b, wood: 0x6b4a32, plaster: 0xf1ece0, roof: 0x3a3d40,
@@ -2584,20 +2588,21 @@ worldRegisterScene({
   sw: ['#f4a7c0', '#d23a2c', '#f7f2ea', '#5f8f4a', '#7fa8d8'],
   pts: SCJP_PTS,
   layout: {
-    crests: [[0.775, 0.011, 2.6], [0.845, 0.011, 2.6]],
+    halfWidth: SCJP_HW,
+    crests: [[0.790, 0.011, 2.0]],  // one small hop on the straight descent; the next bend is >150 m after it
     zones: [
-      { type: 'nitro', t0: 0.034, t1: 0.049, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.150, t1: 0.165, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.520, t1: 0.535, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.700, t1: 0.714, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.805, t1: 0.819, l0: -5, l1: 5 },
-      { type: 'water', t0: 0.918, t1: 0.934, l0: -11, l1: 11 },
-      { type: 'water', t0: 0.610, t1: 0.628, l0: -11, l1: 2 }
+      { type: 'nitro', t0: 0.030, t1: 0.044, l0: -5, l1: 5 },
+      { type: 'nitro', t0: 0.112, t1: 0.126, l0: -5, l1: 5 },
+      { type: 'nitro', t0: 0.512, t1: 0.526, l0: -5, l1: 5 },
+      { type: 'nitro', t0: 0.690, t1: 0.704, l0: -5, l1: 5 },
+      { type: 'nitro', t0: 0.810, t1: 0.824, l0: -5, l1: 5 },
+      { type: 'water', t0: 0.918, t1: 0.934, l0: -SCJP_HW, l1: SCJP_HW },
+      { type: 'water', t0: 0.560, t1: 0.578, l0: -SCJP_HW, l1: 2 }
     ],
-    obst: [[0.062, -6, 1], [0.105, 6, 0], [0.190, -6, 2], [0.240, 6, 0], [0.285, -6, 1], [0.378, 6, 2], [0.395, -6, 0],
-      [0.480, 6, 1], [0.560, -6, 0], [0.590, 6, 2], [0.660, -6, 1], [0.745, 6, 0], [0.870, -6, 2], [0.955, 6, 1]],
-    cans: [[0.090, 0], [0.200, -3], [0.200, 3], [0.270, 0], [0.365, 0], [0.505, -4], [0.505, 4], [0.645, 4], [0.775, 0],
-      [0.845, 0], [0.900, -3], [0.975, 0]],
+    obst: [[0.058, 7, 1], [0.100, 6.5, 0], [0.180, -6.5, 2], [0.232, 7, 0], [0.262, -7, 1], [0.378, 7, 2], [0.392, -7, 0],
+      [0.496, 7, 1], [0.545, -7, 0], [0.600, 7, 2], [0.665, -7, 1], [0.745, 7, 0], [0.860, -7, 2], [0.958, 7, 1]],
+    cans: [[0.080, 0], [0.200, -3], [0.200, 3], [0.250, 0], [0.365, 0], [0.505, -4], [0.505, 4], [0.640, 3], [0.775, 0],
+      [0.845, 0], [0.895, -3], [0.975, 0]],
     peaks: null, hs: 0.6, baseK: 0.8
   },
   theme: {
@@ -2617,7 +2622,8 @@ function scJp_build(root, api) {
   const P = (t, lat) => { const s = TS(t); return { x: s.x - s.dz * lat, z: s.z + s.dx * lat, y: s.y, yaw: Math.atan2(s.dx, s.dz), s }; };
   const reserve = (x, z, r) => reserved.push([x, z, r]);
   const isRes = (x, z, r) => { for (const q of reserved) if (Math.hypot(x - q[0], z - q[1]) < q[2] + r) return true; return false; };
-  const free = (x, z, r) => TQ(x, z).dist >= 15 + r && !isRes(x, z, r);
+  const HW = api.TRACK.halfWidth || SCJP_HW;
+  const free = (x, z, r) => TQ(x, z).dist >= HW + 4 + r && !isRes(x, z, r);
   const inT = (t, a) => t >= a[0] && t <= a[1];
   const lam = (o) => new THREE.MeshLambertMaterial(Object.assign({ vertexColors: true }, o || {}));
   const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.85, metalness: 0 }, o || {}));
@@ -2632,9 +2638,9 @@ function scJp_build(root, api) {
   // ---- landmark sites ----
   // pagoda: deepest point inside hairpin 1
   let pg = { x: -75, z: -108, d: 0 };
-  for (let gx = -110; gx <= -40; gx += 3) for (let gz = -135; gz <= -75; gz += 3) { const d = TQ(gx, gz).dist; if (d > pg.d) pg = { x: gx, z: gz, d }; }
+  for (let gx = -75; gx <= -20; gx += 3) for (let gz = -125; gz <= -60; gz += 3) { const d = TQ(gx, gz).dist; if (d > pg.d) pg = { x: gx, z: gz, d }; }
   // shrine hall: north of the summit straight, front facing the road
-  const shT = 0.548, shP = P(shT, -52), shRoad = P(shT, 0), shYaw = Math.atan2(shRoad.x - shP.x, shRoad.z - shP.z); // hall front faces the road
+  const shT = 0.524, shP = P(shT, -52), shRoad = P(shT, 0), shYaw = Math.atan2(shRoad.x - shP.x, shRoad.z - shP.z); // hall front faces the road
   // valley: koi pond beside the stream, inside the last bend
   const brT = (SCJP_BRIDGE[0] + SCJP_BRIDGE[1]) / 2, pond = P(brT, 44); pond.r = 13;
   const castle = { x: 470, z: 150 };
@@ -2644,13 +2650,14 @@ function scJp_build(root, api) {
   {
     const ms = [];
     const n = Math.floor((SCJP_TORII[1] - SCJP_TORII[0]) * L / 4.6);
+    const tl = HW + 2.5, tw = tl / 13.5; // posts 2.5 m outside the road edge (geometry is built with posts at 13.5)
     for (let i = 0; i <= n; i++) {
       const t = SCJP_TORII[0] + (SCJP_TORII[1] - SCJP_TORII[0]) * i / n, p = P(t, 0);
-      ms.push(scJp_mat4(p.x, p.y, p.z, p.yaw));
-      for (const sd of [-13.5, 13.5]) { const q = P(t, sd); colliders.push({ kind: 'circle', x: q.x, z: q.z, r: 0.8, top: p.y + 10.5 }); }
+      ms.push(scJp_mat4(p.x, p.y, p.z, p.yaw, tw, 1, 1));
+      for (const sd of [-tl, tl]) { const q = P(t, sd); colliders.push({ kind: 'circle', x: q.x, z: q.z, r: 0.8, top: p.y + 10.5 }); }
     }
-    const st = P(0.004, 0); ms.push(scJp_mat4(st.x, st.y, st.z, st.yaw, 1.08, 1.22, 1.08));
-    for (const sd of [-14.6, 14.6]) { const q = P(0.004, sd); colliders.push({ kind: 'circle', x: q.x, z: q.z, r: 0.9, top: st.y + 13 }); }
+    const st = P(0.004, 0); ms.push(scJp_mat4(st.x, st.y, st.z, st.yaw, tw * 1.08, 1.22, 1.08));
+    for (const sd of [-tl * 1.08, tl * 1.08]) { const q = P(0.004, sd); colliders.push({ kind: 'circle', x: q.x, z: q.z, r: 0.9, top: st.y + 13 }); }
     // shrine gate: stands on the approach between the road and the hall, perpendicular to the road (posts off the road)
     const g2 = P(shT, -27.5); ms.push(scJp_mat4(g2.x, GH(g2.x, g2.z) - 0.3, g2.z, shYaw, 0.4, 0.75, 0.6));
     scJp_inst(root, scJp_toriiGeo(), std({ roughness: 0.6 }), ms, null, true);
@@ -2664,9 +2671,9 @@ function scJp_build(root, api) {
       const n = Math.floor((b - a) * L / 21);
       for (let i = 0; i <= n; i++) {
         const t = a + (b - a) * i / n;
-        for (const sd of [-14.4, 14.4]) {
+        for (const sd of [-(HW + 3.4), HW + 3.4]) {
           const q = P(t, sd), qq = TQ(q.x, q.z);
-          if (qq.dist < 13.6 || isRes(q.x, q.z, 2) || inT(t, SCJP_FALLS) || inT(t, SCJP_BRIDGE)) continue;
+          if (qq.dist < HW + 2.6 || isRes(q.x, q.z, 2) || inT(t, SCJP_FALLS) || inT(t, SCJP_BRIDGE)) continue;
           ms.push(scJp_mat4(q.x, q.y, q.z, q.yaw)); bm.push(scJp_mat4(q.x, q.y + 2.42, q.z, q.yaw));
           colliders.push({ kind: 'circle', x: q.x, z: q.z, r: 0.75, top: q.y + 3.7 });
           lanterns.push(q);
@@ -2717,7 +2724,7 @@ function scJp_build(root, api) {
     pts.push(lats[lats.length - 1]);
     const pieces = [[]];
     for (const lat of pts) {
-      if (Math.abs(lat) < 12.2) { if (pieces[pieces.length - 1].length) pieces.push([]); continue; }
+      if (Math.abs(lat) < HW + 1.2) { if (pieces[pieces.length - 1].length) pieces.push([]); continue; }
       pieces[pieces.length - 1].push(lat);
     }
     for (const pc of pieces) {
@@ -2727,7 +2734,7 @@ function scJp_build(root, api) {
         const s = TS(tc), bend = Math.abs(lat) > 20 ? wig * Math.sin(lat * 0.11) : 0;
         const fx = s.dx, fz = s.dz; // stream runs across the road, so its width is along the road direction
         const cx = s.x - s.dz * lat + fx * bend, cz = s.z + s.dx * lat + fz * bend;
-        const w = width * (Math.abs(lat) < 16 ? 0.8 : 1);
+        const w = width * (Math.abs(lat) < HW + 4 ? 0.8 : 1);
         for (const sg of [-1, 1]) {
           const x = cx + fx * w * 0.5 * sg, z = cz + fz * w * 0.5 * sg;
           pos.push(x, Math.max(GH(x, z), GH(cx, cz)) + 0.22, z); uv.push(sg < 0 ? 0 : 1, i * 0.4);
@@ -2741,8 +2748,8 @@ function scJp_build(root, api) {
       const m = new THREE.Mesh(g, streamMat); m.receiveShadow = true; root.add(m);
     }
   };
-  stream(brT, [pond.r + 31, 24, 12, -12, -30, -60, -95], 6.5, 4);
-  stream((SCJP_FALLS[0] + SCJP_FALLS[1]) / 2 - 0.002, [-75, -50, -30, -14, -12, 12, 14, 30, 55], 5, 3);
+  stream(brT, [pond.r + 31, 24, HW + 1, -HW - 1, -30, -60, -95], 6.5, 4);
+  stream((SCJP_FALLS[0] + SCJP_FALLS[1]) / 2 - 0.002, [-75, -50, -30, -HW - 2, -HW - 1, HW + 1, HW + 2, 30, 55], 5, 3);
   upd.push((dt, time) => { waterTex.offset.set(time * 0.03, -time * 0.25); });
 
   // ---- red bridge: arched vermilion railings + fascia along both road edges over the valley stream ----
@@ -2751,7 +2758,7 @@ function scJp_build(root, api) {
     for (const sd of [-1, 1]) {
       let prev = null;
       for (let i = 0; i <= n; i++) {
-        const u = i / n, t = t0 + (t1 - t0) * u, q = P(t, sd * 12.5), h = 1.1 + 0.85 * Math.sin(Math.PI * u);
+        const u = i / n, t = t0 + (t1 - t0) * u, q = P(t, sd * (HW + 1.5)), h = 1.1 + 0.85 * Math.sin(Math.PI * u);
         parts.push([new THREE.BoxGeometry(0.34, h + 2.2, 0.34), C.verm, scJp_mat4(q.x, q.y + (h - 2.2) / 2, q.z, q.yaw)]);
         parts.push([new THREE.SphereGeometry(0.26, 8, 6), C.gold, scJp_mat4(q.x, q.y + h + 0.2, q.z)]);
         const cur = { x: q.x, y: q.y + h, z: q.z, yb: q.y };
@@ -2759,7 +2766,7 @@ function scJp_build(root, api) {
           const dx = cur.x - prev.x, dz = cur.z - prev.z, len = Math.hypot(dx, dz), yaw = Math.atan2(dx, dz), pitch = Math.atan2(cur.y - prev.y, len);
           parts.push([new THREE.BoxGeometry(0.22, 0.24, len + 0.1), C.verm, scJp_mat4((cur.x + prev.x) / 2, (cur.y + prev.y) / 2, (cur.z + prev.z) / 2, yaw, 1, 1, 1, -pitch)]);
           parts.push([new THREE.BoxGeometry(0.14, 0.14, len), C.verm, scJp_mat4((cur.x + prev.x) / 2, (cur.yb + prev.yb) / 2 + 0.55, (cur.z + prev.z) / 2, yaw)]);
-          const fq = P(t - (t1 - t0) / n / 2, sd * 12.1);
+          const fq = P(t - (t1 - t0) / n / 2, sd * (HW + 1.1));
           parts.push([new THREE.BoxGeometry(0.5, 1.6, len + 0.2), C.verm, scJp_mat4(fq.x, fq.y - 0.8, fq.z, yaw)]);
           colliders.push({ kind: 'seg', ax: prev.x, az: prev.z, bx: cur.x, bz: cur.z, r: 0.35, top: cur.y + 0.4 });
         }
@@ -2767,6 +2774,36 @@ function scJp_build(root, api) {
       }
     }
     const m = new THREE.Mesh(scJp_merge(parts), std({ roughness: 0.55 })); m.castShadow = true; m.receiveShadow = true; root.add(m);
+  }
+
+  // ---- safety: low stone walls on the OUTSIDE of every bend tighter than ~130 m (a car sliding wide bounces back) ----
+  let wallLen = 0;
+  {
+    const parts = [], ds = 4, n = Math.floor(L / ds), WL = HW + 1.2, keep = new Int8Array(n);
+    for (let i = 0; i < n; i++) { // mark bend samples (radius over a 12 m window) and which side is outside
+      const t = i / n, a = TS(t - 6 / L), b = TS(t + 6 / L), cr = a.dx * b.dz - a.dz * b.dx;
+      const R = 12 / Math.max(1e-4, Math.asin(Math.min(1, Math.abs(cr))));
+      if (R < 130) keep[i] = cr > 0 ? -1 : 1; // turning right -> outside is the left (-) side
+    }
+    const side = new Int8Array(n); // extend 16 m before and 40 m after each bend (cars run wide on the exit)
+    for (let i = 0; i < n; i++) if (keep[i]) for (let k = -4; k <= 10; k++) { const j = (i + k + n) % n; if (!side[j]) side[j] = keep[i]; }
+    let prev = null;
+    for (let i = 0; i <= n; i++) {
+      const ii = i % n, t = ii / n, sd = side[ii];
+      const ok = sd && !inT(t, [SCJP_BRIDGE[0] - 0.004, SCJP_BRIDGE[1] + 0.004]);
+      let cur = null;
+      if (ok) { const q = P(t, sd * WL); if (TQ(q.x, q.z).dist >= HW + 0.9) cur = { x: q.x, y: q.y, z: q.z, sd }; }
+      if (cur && prev && prev.sd === cur.sd) {
+        const dx = cur.x - prev.x, dz = cur.z - prev.z, len = Math.hypot(dx, dz), yaw = Math.atan2(dx, dz);
+        const mx = (cur.x + prev.x) / 2, mz = (cur.z + prev.z) / 2, my = (cur.y + prev.y) / 2, pitch = Math.atan2(cur.y - prev.y, len);
+        parts.push([new THREE.BoxGeometry(0.8, 2.7, len + 0.12), (i & 1) ? C.stone : 0x8f8b82, scJp_mat4(mx, my - 0.25, mz, yaw, 1, 1, 1, -pitch)]);
+        parts.push([new THREE.BoxGeometry(1.05, 0.22, len + 0.14), C.stoneD, scJp_mat4(mx, my + 1.18, mz, yaw, 1, 1, 1, -pitch)]);
+        colliders.push({ kind: 'seg', ax: prev.x, az: prev.z, bx: cur.x, bz: cur.z, r: 0.5, top: my + 1.3 });
+        wallLen += len;
+      }
+      prev = cur;
+    }
+    if (parts.length) { const m = new THREE.Mesh(scJp_merge(parts), std({ roughness: 0.95 })); m.castShadow = true; m.receiveShadow = true; root.add(m); }
   }
 
   // ---- koi pond: raised stone-rimmed pool, lily pads, koi, a little arched footbridge ----
@@ -2871,8 +2908,8 @@ function scJp_build(root, api) {
     const ms = [], cs = [];
     for (let i = 0; i < 900 && ms.length < 460; i++) {
       const t = SCJP_BAMBOO[0] + rnd() * (SCJP_BAMBOO[1] - SCJP_BAMBOO[0]), sd = rnd() < 0.5 ? -1 : 1;
-      const q = P(t, sd * (15.5 + Math.pow(rnd(), 1.4) * 34));
-      if (TQ(q.x, q.z).dist < 15 || isRes(q.x, q.z, 1)) continue;
+      const q = P(t, sd * (HW + 4.5 + Math.pow(rnd(), 1.4) * 34));
+      if (TQ(q.x, q.z).dist < HW + 4 || isRes(q.x, q.z, 1)) continue;
       ms.push(scJp_mat4(q.x, GH(q.x, q.z) - 0.3, q.z, rnd() * 6.28, 0.8 + rnd() * 0.45, 0.75 + rnd() * 0.5, 0.8 + rnd() * 0.45, (rnd() - 0.5) * 0.12, (rnd() - 0.5) * 0.12));
       const v = 0.85 + rnd() * 0.25; cs.push(new THREE.Color(v, v, v * 0.95).getHex());
     }
@@ -2886,7 +2923,7 @@ function scJp_build(root, api) {
     for (let i = 0; i < 1400 && ms.length < 300; i++) {
       const t = rnd();
       if (inT(t, SCJP_BAMBOO)) continue;
-      const sd = rnd() < 0.5 ? -1 : 1, lat = sd * (18 + Math.pow(rnd(), 1.6) * 55), q = P(t, lat);
+      const sd = rnd() < 0.5 ? -1 : 1, lat = sd * (HW + 7 + Math.pow(rnd(), 1.6) * 55), q = P(t, lat);
       if (!free(q.x, q.z, 3)) continue;
       add(q.x, q.z, 1.1 + rnd() * 0.8);
     }
@@ -3009,7 +3046,7 @@ function scJp_build(root, api) {
   return {
     colliders,
     update(dt, time, focus) { for (const u of upd) u(dt, time, focus); },
-    stats: { pagoda: pg, shrine: { x: shP.x, z: shP.z }, pond: { x: pond.x, z: pond.z }, lanterns: lanterns.length, deer: deer.length }
+    stats: { wallLen: Math.round(wallLen), pagoda: pg, shrine: { x: shP.x, z: shP.z }, pond: { x: pond.x, z: pond.z }, lanterns: lanterns.length, deer: deer.length }
   };
 }
 
@@ -5078,8 +5115,8 @@ worldRegisterScene({
 // habitat domes, solar fields, a landed rocket, a roving rover, dust devils, CO2 frost and a vented methane flare.
 // Everything top-level is scMars_-prefixed (except the worldRegisterScene call).
 
-const scMars_PTS = [[-205, 6, 150], [-205, 8, 0], [-195, 12, -110], [-140, 22, -200], [-50, 36, -235], [30, 44, -205], [110, 30, -235], [195, 14, -180], [225, 4, -70], [205, 2, 40], [150, 6, 140], [50, 14, 200], [-60, 10, 230], [-175, 6, 228]];
-const scMars_CRESTS = [[0.355, 0.011, 4]];
+const scMars_PTS = [[-205, 6, 150], [-205, 8, 0], [-195, 12, -110], [-140, 22, -200], [-60, 34, -226], [20, 44, -226], [110, 32, -226], [196, 14, -170], [225, 4, -70], [205, 2, 40], [150, 6, 140], [50, 14, 200], [-60, 10, 230], [-175, 6, 228]];
+const scMars_CRESTS = [[0.350, 0.013, 3]];
 const scMars_CANYON = [0.486, 0.730];          // t-range of the canyon run (walls on both sides)
 const scMars_DEVIL_T = 0.826;                   // the dust devil that wanders across the south flat
 const scMars_SUN = [-240, 120, -380];
@@ -5185,7 +5222,7 @@ function scMars_panelTex() {
 
 // ---------- canyon walls (Valles Marineris run) ----------
 function scMars_canyon(root, api, col) {
-  const hw = 13.4, rows = 150, [C0, C1] = scMars_CANYON;
+  const hw = api.TRACK.halfWidth + 2.4, rows = 150, [C0, C1] = scMars_CANYON;
   // profile: [lateral offset from the wall foot, height fraction of H, lateral jitter]
   const PROF = [[0, -0.06, 0], [1.0, 0.16, 0.6], [2.6, 0.38, 1.2], [5.5, 0.46, 1.4], [8.0, 0.52, 1.2], [10.0, 0.78, 1.4], [12.5, 1.0, 1.0], [17, 1.04, 2], [30, 1.0, 3], [44, 0.9, 3], [62, -1, 0]];
   const NC = PROF.length, pos = [], colr = [], idx = [];
@@ -5212,7 +5249,7 @@ function scMars_canyon(root, api, col) {
           y = (s.y + hv) * env + (gy - 1.2) * (1 - env);
           if (j >= 7) { // plateau: never cover another part of the track
             const q = api.trackQuery(x, z); let dt = Math.abs(q.t - t); dt = Math.min(dt, 1 - dt);
-            if (dt > 0.04 && q.dist < 45) y = gy - 1.5;
+            if (dt > 0.04 && q.dist < api.TRACK.halfWidth + 34) y = gy - 1.5;
           }
         }
         pos.push(x, y, z);
@@ -5244,6 +5281,7 @@ function scMars_canyon(root, api, col) {
 
 // ---------- craters (merged, vertex coloured) ----------
 function scMars_craters(root, api, rnd) {
+  const hw = api.TRACK.halfWidth;
   // [x, z, R, rim crater?]: the first one's rim carries the road over the crest (its rim rises to the road there)
   const cs = api.trackSample(scMars_CRESTS[0][0]), cn = [cs.dz, -cs.dx]; // left normal of the crest (outside the lap)
   const list = [[cs.x + cn[0] * 86, cs.z + cn[1] * 86, 80, true], [30, -20, 46], [-345, -110, 42], [320, 260, 52], [-90, 345, 36], [390, -310, 62], [-310, 330, 46],
@@ -5256,12 +5294,12 @@ function scMars_craters(root, api, rnd) {
     const hR = R * (rim ? 0.17 : 0.15), peak = R > 40;
     for (let j = 0; j < PR.length; j++) for (let k = 0; k <= SEG; k++) {
       const a = k / SEG * Math.PI * 2, r = PR[j][0] * R * (1 + 0.05 * Math.sin(a * 5 + cx)), x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
-      const q = api.trackQuery(x, z), att = scMars_ss(16, 34, q.dist), gh = api.groundHeight(x, z);
+      const q = api.trackQuery(x, z), att = scMars_ss(hw + 5, hw + 23, q.dist), gh = api.groundHeight(x, z);
       let h = PR[j][1] * hR * (j === 0 ? 1 : 0.85 + 0.3 * scMars_hash(k, cx)); if (j === 0 && !peak) h = 0;
       let y = gh + 0.25 * att + h * att;
       const rs = rim ? api.trackSample(q.t) : null;
-      if (rim && j >= 3 && j <= 6 && q.dist > 14 && r < Math.hypot(rs.x - cx, rs.z - cz)) { // rim ridge climbs to the road crest
-        const lift = q.y - 1.2 - 0.32 * Math.max(0, q.dist - 16);
+      if (rim && j >= 3 && j <= 6 && q.dist > hw + 3 && r < Math.hypot(rs.x - cx, rs.z - cz)) { // rim ridge climbs to the road crest
+        const lift = q.y - 1.2 - 0.32 * Math.max(0, q.dist - hw - 5);
         y = Math.max(y, gh + (lift - gh) * PR[j][1] * 1.0);
       }
       pos.push(x, y, z); vd.push(q.dist);
@@ -5270,9 +5308,9 @@ function scMars_craters(root, api, rnd) {
     for (let j = 0; j < PR.length - 1; j++) for (let k = 0; k < SEG; k++) {
       const a = base + j * (SEG + 1) + k, b = a + SEG + 1;
       for (const tri of [[a, a + 1, b], [a + 1, b + 1, b]]) { // never cover the road
-        if (Math.min(vd[tri[0]], vd[tri[1]], vd[tri[2]]) < 12.5) continue;
+        if (Math.min(vd[tri[0]], vd[tri[1]], vd[tri[2]]) < hw + 1.5) continue;
         const mx = (pos[tri[0] * 3] + pos[tri[1] * 3] + pos[tri[2] * 3]) / 3, mz = (pos[tri[0] * 3 + 2] + pos[tri[1] * 3 + 2] + pos[tri[2] * 3 + 2]) / 3;
-        if (api.trackQuery(mx, mz).dist < 13) continue;
+        if (api.trackQuery(mx, mz).dist < hw + 2) continue;
         idx.push(tri[0], tri[1], tri[2]);
       }
     }
@@ -5341,19 +5379,19 @@ function scMars_boulders(root, api, rnd, col, craters) {
     let x, z, s;
     const r = rnd();
     if (r < 0.45) { // near the road edges: speed sensation
-      const t = rnd(), sd = rnd() < 0.5 ? -1 : 1, lat = sd * (17 + rnd() * 30), tr = api.trackSample(t);
+      const t = rnd(), sd = rnd() < 0.5 ? -1 : 1, lat = sd * (api.TRACK.halfWidth + 6 + rnd() * 30), tr = api.trackSample(t);
       x = tr.x - tr.dz * lat; z = tr.z + tr.dx * lat; s = 0.3 + Math.pow(rnd(), 2.5) * 2.6;
     } else if (r < 0.6) { // around crater rims
       const cr = craters[(rnd() * craters.length) | 0], a = rnd() * 6.28, d = cr.R * (0.9 + rnd() * 0.8);
       x = cr.x + Math.cos(a) * d; z = cr.z + Math.sin(a) * d; s = 0.4 + Math.pow(rnd(), 2) * 3;
     } else { x = (rnd() - 0.5) * 1100; z = (rnd() - 0.5) * 1100; s = 0.5 + Math.pow(rnd(), 3) * 6; }
     const q = api.trackQuery(x, z);
-    if (q.dist < 16 + s) continue;
-    let tt = q.t; if (tt > scMars_CANYON[0] - 0.01 && tt < scMars_CANYON[1] + 0.01 && q.dist < 60) continue; // inside the canyon walls
+    if (q.dist < api.TRACK.halfWidth + 5 + s) continue;
+    let tt = q.t; if (tt > scMars_CANYON[0] - 0.01 && tt < scMars_CANYON[1] + 0.01 && q.dist < api.TRACK.halfWidth + 50) continue; // inside the canyon walls
     const y = api.groundHeight(x, z) - s * 0.42;
     mesh.setMatrixAt(n, scMars_M(x, y, z, rnd() * 0.4, rnd() * 6.28, rnd() * 0.4, s * (0.8 + rnd() * 0.5), s, s * (0.8 + rnd() * 0.5)));
     mesh.setColorAt(n, c.set(cols[(rnd() * cols.length) | 0]));
-    if (s > 1.3 && q.dist < 45) col.push({ kind: 'circle', x, z, r: s * 0.95, top: y + s * 1.4 });
+    if (s > 1.3 && q.dist < api.TRACK.halfWidth + 34) col.push({ kind: 'circle', x, z, r: s * 0.95, top: y + s * 1.4 });
     n++;
   }
   mesh.count = n; mesh.castShadow = true; mesh.receiveShadow = true;
@@ -5413,7 +5451,7 @@ function scMars_colony(root, api, rnd, col, S) {
   for (const [fx, fz] of fields) for (let r = 0; r < 6; r++) for (let k = 0; k < 8; k++) {
     const lx = (k - 3.5) * 4.8, lz = (r - 2.5) * 4.6, cs = Math.cos(sunYaw), sn = Math.sin(sunYaw);
     const x = fx + lx * cs + lz * sn, z = fz - lx * sn + lz * cs, y = api.groundHeight(x, z);
-    if (api.trackQuery(x, z).dist < 18) continue;
+    if (api.trackQuery(x, z).dist < api.TRACK.halfWidth + 7) continue;
     pan.setMatrixAt(np++, scMars_M(x, y + 1.7, z, -0.55, sunYaw + Math.PI, 0));
     P.push({ g: new THREE.CylinderGeometry(0.1, 0.12, 1.8, 5), m: scMars_M(x, y + 0.8, z), c: GREY });
   }
@@ -5478,20 +5516,20 @@ function scMars_colony(root, api, rnd, col, S) {
   }
   // --- start gantry over the grid ---
   {
-    const s = api.trackSample(0.004), ang = Math.atan2(s.dx, s.dz), rx = -s.dz, rz = s.dx, H = 10;
+    const s = api.trackSample(0.004), ang = Math.atan2(s.dx, s.dz), rx = -s.dz, rz = s.dx, H = 10, GW = api.TRACK.halfWidth + 4;
     for (const sd of [-1, 1]) {
-      const x = s.x + rx * 15 * sd, z = s.z + rz * 15 * sd;
+      const x = s.x + rx * GW * sd, z = s.z + rz * GW * sd;
       P.push({ g: new THREE.BoxGeometry(1.4, H, 1.4), m: scMars_M(x, s.y + H / 2, z, 0, ang, 0), c: WHITE });
       P.push({ g: new THREE.BoxGeometry(2.4, 1.2, 2.4), m: scMars_M(x, s.y + 0.6, z, 0, ang, 0), c: DARK });
       col.push({ kind: 'circle', x, z, r: 1.2, top: s.y + H });
     }
-    P.push({ g: new THREE.BoxGeometry(32, 1.6, 1.6), m: scMars_M(s.x, s.y + H, s.z, 0, ang, 0), c: WHITE });
-    P.push({ g: new THREE.BoxGeometry(32.2, 0.35, 1.7), m: scMars_M(s.x, s.y + H - 0.4, s.z, 0, ang, 0), c: ORANGE });
+    P.push({ g: new THREE.BoxGeometry(GW * 2 + 2, 1.6, 1.6), m: scMars_M(s.x, s.y + H, s.z, 0, ang, 0), c: WHITE });
+    P.push({ g: new THREE.BoxGeometry(GW * 2 + 2.2, 0.35, 1.7), m: scMars_M(s.x, s.y + H - 0.4, s.z, 0, ang, 0), c: ORANGE });
     for (let k = 0; k < 5; k++) G.push({ g: new THREE.BoxGeometry(1.6, 0.8, 0.2), m: scMars_M(s.x + rx * (k - 2) * 3.2, s.y + H + 0.2, s.z + rz * (k - 2) * 3.2, 0, ang, 0).multiply(new THREE.Matrix4().makeTranslation(0, 0, -0.85)), c: k === 2 ? 0x8ad4ff : 0xffb050 });
   }
   // --- colony lamp posts along the access road ---
   for (let k = 0; k < 8; k++) {
-    const s = api.trackSample(0.03 + k * 0.012), lat = 16, x = s.x - s.dz * lat, z = s.z + s.dx * lat, y = api.groundHeight(x, z);
+    const s = api.trackSample(0.03 + k * 0.012), lat = api.TRACK.halfWidth + 5, x = s.x - s.dz * lat, z = s.z + s.dx * lat, y = api.groundHeight(x, z);
     P.push({ g: new THREE.CylinderGeometry(0.15, 0.2, 6, 5), m: scMars_M(x, y + 3, z), c: GREY });
     beacons.push([x, y + 6.2, z, 0xffd090]);
   }
@@ -5555,20 +5593,20 @@ function scMars_rover(root, api, S, col) {
 function scMars_flare(root, api, col) {
   const fz = api.zones.find(z => z.type === 'fire'); if (!fz) return null;
   const tm = (fz.t0 + fz.t1) / 2, s = api.trackSample(tm), rx = -s.dz, rz = s.dx, side = fz.l0 < 0 ? -1 : 1;
-  const P = [], fl = [];
-  const sx = s.x + rx * 26 * side, sz = s.z + rz * 26 * side, sy = api.groundHeight(sx, sz), H = 22;
+  const P = [], fl = [], hw = api.TRACK.halfWidth;
+  const sx = s.x + rx * (hw + 15) * side, sz = s.z + rz * (hw + 15) * side, sy = api.groundHeight(sx, sz), H = 22;
   P.push({ g: new THREE.CylinderGeometry(0.7, 1.0, H, 10), m: scMars_M(sx, sy + H / 2, sz), c: 0x9a948c });
   for (let q = 4; q < H; q += 5) P.push({ g: new THREE.CylinderGeometry(1.15, 1.15, 0.6, 10), m: scMars_M(sx, sy + q, sz), c: 0xd06a20 });
   fl.push({ x: sx, y: sy + H, z: sz, k: 2.6 });
   for (let k = 0; k < 3; k++) { // spherical tanks
-    const ox = s.x + rx * (40 + k * 11) * side + s.dx * (k - 1) * 9, oz = s.z + rz * (40 + k * 11) * side + s.dz * (k - 1) * 9, oy = api.groundHeight(ox, oz);
+    const ox = s.x + rx * (hw + 29 + k * 11) * side + s.dx * (k - 1) * 9, oz = s.z + rz * (hw + 29 + k * 11) * side + s.dz * (k - 1) * 9, oy = api.groundHeight(ox, oz);
     P.push({ g: new THREE.SphereGeometry(5, 16, 10), m: scMars_M(ox, oy + 7, oz), c: 0xe6e1d6 });
     for (let j = 0; j < 4; j++) P.push({ g: new THREE.CylinderGeometry(0.25, 0.25, 5, 4), m: scMars_M(ox + Math.cos(j * 1.57) * 3.6, oy + 2.5, oz + Math.sin(j * 1.57) * 3.6), c: 0x7a746c });
     col.push({ kind: 'circle', x: ox, z: oz, r: 5.2, top: oy + 12 });
   }
   col.push({ kind: 'circle', x: sx, z: sz, r: 1.4, top: sy + H });
   for (let k = 0; k < 5; k++) { // small vent pipes along the road edge
-    const t = fz.t0 + (fz.t1 - fz.t0) * (k + 0.5) / 5, v = api.trackSample(t), L = 13.8 * side;
+    const t = fz.t0 + (fz.t1 - fz.t0) * (k + 0.5) / 5, v = api.trackSample(t), L = (hw + 2.8) * side;
     const x = v.x - v.dz * L, z = v.z + v.dx * L, y = api.groundHeight(x, z);
     P.push({ g: new THREE.CylinderGeometry(0.35, 0.45, 2.2, 8), m: scMars_M(x, y + 1.1, z), c: 0x6f6a64 });
     fl.push({ x, y: y + 2.2, z, k: 0.8 });
@@ -5606,7 +5644,7 @@ function scMars_frost(root, api) {
   for (const z of api.zones) {
     if (z.type !== 'ice') continue;
     const len = (z.t1 - z.t0) * api.TRACK.length, pad = 6 / api.TRACK.length;
-    root.add(new THREE.Mesh(api.strip(z.t0 - pad, z.t1 + pad, -17, 17, 0.09, Math.ceil(len / 2) + 6, 17), mat));
+    root.add(new THREE.Mesh(api.strip(z.t0 - pad, z.t1 + pad, -api.TRACK.halfWidth - 6, api.TRACK.halfWidth + 6, 0.09, Math.ceil(len / 2) + 6, 17), mat));
   }
 }
 
@@ -5621,7 +5659,7 @@ function scMars_dust(root, api, rnd) {
   // devil paths: [cx, cz, ax, az, speed, height, phase]; devil 0 wanders across the south flat (a hazard)
   const s = api.trackSample(scMars_DEVIL_T);
   const devils = [
-    { cx: s.x, cz: s.z, ax: -s.dz * 42, az: s.dx * 42, bx: s.dx * 10, bz: s.dz * 10, sp: 0.21, H: 46, ph: 0.4, hz: true },
+    { cx: s.x, cz: s.z, ax: -s.dz * (api.TRACK.halfWidth + 31), az: s.dx * (api.TRACK.halfWidth + 31), bx: s.dx * 10, bz: s.dz * 10, sp: 0.21, H: 46, ph: 0.4, hz: true },
     { cx: 60, cz: 20, ax: 60, az: 30, bx: -20, bz: 40, sp: 0.07, H: 70, ph: 1 },
     { cx: -330, cz: 40, ax: 40, az: 90, bx: 30, bz: -20, sp: 0.06, H: 60, ph: 2 },
     { cx: 340, cz: -80, ax: 30, az: 80, bx: 40, bz: 10, sp: 0.05, H: 80, ph: 3 },
@@ -5704,6 +5742,53 @@ function scMars_sky(root, api, rnd) {
   return function (time, f) { if (f) grp.position.set(f.x, 0, f.z); phobos.rotation.y = time * 0.02; };
 }
 
+// ---------- safety barriers on the outside of fast bends and around the crest landing ----------
+function scMars_safety(root, api, col) {
+  const hw = api.TRACK.halfWidth, L = api.TRACK.length, ST = 3, N = Math.floor(L / ST), K = 4;
+  const S = []; for (let i = 0; i < N; i++) S.push(api.trackSample(i / N));
+  const mark = [new Uint8Array(N), new Uint8Array(N)]; // [left, right]
+  const [C0, C1] = scMars_CANYON, cr = scMars_CRESTS[0];
+  for (let i = 0; i < N; i++) {
+    const a = S[(i - K + N) % N], c = S[(i + K) % N], cross = c.dz * a.dx - c.dx * a.dz;
+    const ang = Math.asin(Math.max(-1, Math.min(1, cross))), R = (2 * K * ST) / Math.max(Math.abs(ang), 1e-6);
+    const t = i / N;
+    if (R < 150) for (let k = -5; k <= 5; k++) mark[cross > 0 ? 0 : 1][(i + k + N) % N] = 1;
+    if (t > cr[0] - 0.015 && t < cr[0] + 0.08) { mark[0][i] = 1; mark[1][i] = 1; } // crest jump + landing
+  }
+  for (let i = 0; i < N; i++) { const t = i / N; if (t > C0 - 0.004 && t < C1 + 0.004) { mark[0][i] = 0; mark[1][i] = 0; } } // canyon walls already
+  const PRO = [[0.4, -0.3], [0.7, 0.85], [1.9, 1.0], [2.3, -0.3]];
+  const pos = [], colr = [], idx = [], cW = new THREE.Color(0xf2efe8), cO = new THREE.Color(0xe0661c);
+  for (let sd = 0; sd < 2; sd++) {
+    const sg = sd ? 1 : -1;
+    let i = 0;
+    while (i < N) {
+      if (!mark[sd][i]) { i++; continue; }
+      let j = i; while (j < N && mark[sd][j]) j++;
+      const base = pos.length / 3;
+      for (let k = i; k <= Math.min(j, N - 1); k++) {
+        const s = S[k], rx = -s.dz, rz = s.dx, c = ((k >> 1) & 1) ? cO : cW;
+        for (const [o, h] of PRO) { const l = sg * (hw + o); pos.push(s.x + rx * l, s.y + h, s.z + rz * l); colr.push(c.r, c.g, c.b); }
+        if (k > i && (k - i) % 2 === 0) { // collider chain
+          const p = S[k - 2], l = sg * (hw + 1.3);
+          col.push({ kind: 'seg', ax: p.x - p.dz * l, az: p.z + p.dx * l, bx: s.x - s.dz * l, bz: s.z + s.dx * l, r: 0.6, top: Math.max(p.y, s.y) + 1.6 });
+        }
+      }
+      const rows = Math.min(j, N - 1) - i;
+      for (let r = 0; r < rows; r++) for (let q = 0; q < 3; q++) {
+        const a = base + r * 4 + q, b = a + 4, c = a + 1, d = b + 1;
+        if (sg > 0) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c);
+      }
+      i = j;
+    }
+  }
+  if (!idx.length) return;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
+  g.setIndex(idx); const ng = g.toNonIndexed(); g.dispose(); ng.computeVertexNormals();
+  const m = new THREE.Mesh(ng, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, flatShading: true, emissive: 0x2a2420 }));
+  m.receiveShadow = true; root.add(m);
+}
+
 // ---------- registration ----------
 worldRegisterScene({
   id: 'mars', name: 'Mars', desc: 'Rust canyons, craters and a domed colony at dusk', sw: ['#b5603a', '#e3b27e', '#6f9cff', '#ece6da', '#5a2a1a'],
@@ -5711,28 +5796,29 @@ worldRegisterScene({
   layout: {
     crests: scMars_CRESTS,
     zones: [
-      { type: 'nitro', t0: 0.050, t1: 0.064, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.205, t1: 0.219, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.322, t1: 0.334, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.545, t1: 0.559, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.690, t1: 0.704, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.790, t1: 0.804, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.930, t1: 0.944, l0: -5, l1: 5 },
-      { type: 'ice', t0: 0.398, t1: 0.424, l0: -4, l1: 11 },
-      { type: 'ice', t0: 0.612, t1: 0.642, l0: -11, l1: 3 },
-      { type: 'fire', t0: 0.850, t1: 0.875, l0: -11, l1: 2 }
+      { type: 'nitro', t0: 0.050, t1: 0.064, l0: -6, l1: 6 },
+      { type: 'nitro', t0: 0.205, t1: 0.219, l0: -6, l1: 6 },
+      { type: 'nitro', t0: 0.320, t1: 0.332, l0: -6, l1: 6 },
+      { type: 'nitro', t0: 0.545, t1: 0.559, l0: -6, l1: 6 },
+      { type: 'nitro', t0: 0.690, t1: 0.704, l0: -6, l1: 6 },
+      { type: 'nitro', t0: 0.790, t1: 0.804, l0: -6, l1: 6 },
+      { type: 'nitro', t0: 0.900, t1: 0.912, l0: -6, l1: 6 },
+      { type: 'ice', t0: 0.286, t1: 0.308, l0: -3, l1: 12.5 },
+      { type: 'ice', t0: 0.612, t1: 0.642, l0: -12.5, l1: 4 },
+      { type: 'fire', t0: 0.850, t1: 0.875, l0: -12.5, l1: 2 }
     ],
-    obst: [[0.085, 6, 0], [0.130, -6, 1], [0.175, 5, 2], [0.250, -6, 0], [0.290, 6, 1], [0.440, 6, 0], [0.470, -5, 1],
-      [0.530, 6, 2], [0.590, -6, 0], [0.665, 6, 1], [0.750, -6, 2], [0.890, 6, 0], [0.960, -6, 1]],
-    cans: [[0.100, -4], [0.100, 4], [0.240, 0], [0.355, 0], [0.411, -7], [0.500, 0], [0.580, -4], [0.580, 4], [0.680, 0],
-      [0.770, 0], [0.862, 6], [0.915, 0], [0.980, -3]],
+    obst: [[0.085, 7, 0], [0.130, -7, 1], [0.175, 6, 2], [0.250, -7, 0], [0.296, -7.5, 1], [0.440, 7, 0], [0.470, -6, 1],
+      [0.530, 7, 2], [0.590, -7, 0], [0.665, 7, 1], [0.750, -7, 2], [0.890, 7, 0], [0.960, -7, 1]],
+    cans: [[0.100, -5], [0.100, 5], [0.240, 0], [0.350, 0], [0.400, 0], [0.500, 0], [0.580, -5], [0.580, 5], [0.680, 0],
+      [0.770, 0], [0.862, 6], [0.925, 0], [0.980, -4]],
+    halfWidth: 12.5,
     peaks: null, hs: 0.3, baseK: 0.55
   },
   theme: {
     sky: 0xc79a78, fog: [0xc48c66, 70, 620],
     hemi: [0xffd6b4, 0x5a2a18, 0.95], amb: [0xb47a5a, 0.32], sun: [0xffe2c2, 1.9, scMars_SUN],
     ramp: { grass: 0xa4532e, grass2: 0xbb6c3d, rock: 0x7a3a22, rock2: 0x5c2b1a, snow: 0xeae2da, rockH: [30, 70], rockHK: 0.8, rockSlope: [0.4, 0.85], snowH: [999, 1000], snowKill: 0 },
-    road: 'mars', roadTex: scMars_roadTex, roadVS: 22, edge: 'custom', edgeColors: [0xd8b088, 0xd8b088],
+    road: 'mars', roadTex: scMars_roadTex, roadVS: 22, edge: 'custom', edgeColors: [0xffffff, 0xffffff],
     skyDome: [0x4a3640, 0xdca878], sunGlow: [0xfff0e0, 0.22],
     roadRough: 0.92, roadMetal: 0.02,
     skin: { body: 0xe6e2d8, metal: 0.25, tip: 0xff6a1a, ring: 0x2a2a2a, crate: 0xcac2b2, band: 0xff7a20, beam: 0xff8a30, post: 0xb0b0b0, cap: 0xe8e8e8 }
@@ -5740,7 +5826,7 @@ worldRegisterScene({
   build(root, api) {
     const rnd = scMars_rng(20261221), col = [];
     // site plan (all in the big infield, well away from the road)
-    const S = { colony: [-92, 165], pad: [-155, 118], solar: [[165, 214], [-28, 178]], masts: [[-118, 108, 24], [-55, 202, 30], [-178, 178, 20]], dishes: [[-85, 98], [-55, 104]], roverR: [52, 36] };
+    const S = { colony: [-86, 160], pad: [-146, 116], solar: [[165, 214], [-28, 178]], masts: [[-118, 108, 24], [-55, 202, 30], [-178, 178, 20]], dishes: [[-85, 98], [-55, 104]], roverR: [50, 32] };
     scMars_canyon(root, api, col);
     const craters = scMars_craters(root, api, rnd);
     scMars_mesas(root, api, rnd, [[S.colony[0], S.colony[1], 120], [S.pad[0], S.pad[1], 60]]);
@@ -5749,6 +5835,7 @@ worldRegisterScene({
     const roverStep = scMars_rover(root, api, S, col);
     const flareStep = scMars_flare(root, api, col);
     scMars_frost(root, api);
+    scMars_safety(root, api, col);
     const dust = scMars_dust(root, api, rnd);
     const skyStep = scMars_sky(root, api, rnd);
     let clock = 0;
@@ -5787,9 +5874,11 @@ worldRegisterScene({
 
 const scDeep_PTS = [[-205, 64, 70], [-200, 62, -45], [-151, 52, -189], [-74, 40, -216], [64, 26, -245], [126, 14, -172], [87, 6, -30], [120, 4, 43], [191, 10, 96], [200, 22, 174], [57, 36, 225], [-21, 48, 208], [-98, 58, 224], [-198, 62, 174]];
 const scDeep_U = { value: 0 };                       // shared shader clock (all animated materials)
+const scDeep_HW = 12.5;                                  // road half-width (v6.1 layout.halfWidth; wider than the default 11)
 const scDeep_SITES = [0.125, 0.285, 0.535, 0.74];    // tentacle strike sites (t of the near end of the hit area; root 30 m further)
 const scDeep_CTH = { x: -55, z: -5 };
-const scDeep_SHIP = [0.27, -62];                    // wreck (t, lateral)                 // where the colossus sits (infield, 140–225 m from the road)
+const scDeep_SHIP = [0.27, -62];
+const scDeep_TUNNELS = [[0.316, 0.432, 'arcade'], [0.600, 0.668, 'bones'], [0.862, 0.915, 'arcade']]; // r2 (t0, t1, roof)                    // wreck (t, lateral)                 // where the colossus sits (infield, 140–225 m from the road)
 const scDeep_V = new THREE.Vector3(), scDeep_V2 = new THREE.Vector3(), scDeep_Q = new THREE.Quaternion(), scDeep_E = new THREE.Euler();
 const scDeep_M4 = new THREE.Matrix4(), scDeep_S3 = new THREE.Vector3(), scDeep_P3 = new THREE.Vector3();
 
@@ -6032,17 +6121,17 @@ function scDeep_dotTex(api, ring) {
   g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
   return new THREE.CanvasTexture(c);
 }
-function scDeep_runeTex(api) { // glowing summoning circle (additive: black = transparent)
+function scDeep_runeTex(api, col, glow) { // glowing summoning circle (additive: black = transparent)
   const [c, g] = scDeep_cv(api, 256, 256), r = scDeep_rng(77);
   g.fillStyle = '#000'; g.fillRect(0, 0, 256, 256);
-  g.translate(128, 128); g.strokeStyle = '#9dffd0'; g.shadowColor = '#40ff9a'; g.shadowBlur = 10;
+  g.translate(128, 128); g.strokeStyle = col || '#9dffd0'; g.shadowColor = glow || '#40ff9a'; g.shadowBlur = 10;
   g.lineWidth = 7; g.beginPath(); g.arc(0, 0, 118, 0, 6.283); g.stroke();
   g.lineWidth = 3; g.beginPath(); g.arc(0, 0, 100, 0, 6.283); g.stroke();
   g.beginPath(); g.arc(0, 0, 52, 0, 6.283); g.stroke();
   g.lineWidth = 4; g.beginPath(); // seven-pointed star (odd count: never quite symmetric)
   for (let k = 0; k <= 7; k++) { const a = k * 6.283 * 3 / 7 - 1.57; const x = Math.cos(a) * 100, y = Math.sin(a) * 100; k ? g.lineTo(x, y) : g.moveTo(x, y); }
   g.stroke();
-  g.lineWidth = 3; g.fillStyle = '#c8ffe6';
+  g.lineWidth = 3; g.fillStyle = col || '#c8ffe6';
   for (let k = 0; k < 21; k++) { // glyph ring between the circles
     const a = k / 21 * 6.283; g.save(); g.rotate(a); g.translate(0, -109);
     g.beginPath(); const t = Math.floor(r() * 4);
@@ -6065,7 +6154,8 @@ function scDeep_bandTex(api) {
 
 // ---------- track / layout / theme ----------
 const scDeep_LAYOUT = {
-  crests: [[0.10, 0.012, 3], [0.345, 0.012, 3], [0.62, 0.012, 2.5], [0.90, 0.012, 3]],
+  crests: [[0.10, 0.012, 2], [0.975, 0.010, 2]],   // r2: no crests before bends (cars flew off at 0.345)
+  halfWidth: scDeep_HW,
   zones: [
     { type: 'nitro', t0: 0.040, t1: 0.055, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.205, t1: 0.220, l0: -5, l1: 5 },
@@ -6073,9 +6163,9 @@ const scDeep_LAYOUT = {
     { type: 'nitro', t0: 0.575, t1: 0.590, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.815, t1: 0.830, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.955, t1: 0.968, l0: -5, l1: 5 },
-    { type: 'water', t0: 0.165, t1: 0.195, l0: -11, l1: 11 },   // strong currents
-    { type: 'water', t0: 0.445, t1: 0.470, l0: -11, l1: 2 },
-    { type: 'water', t0: 0.665, t1: 0.695, l0: -2, l1: 11 }
+    { type: 'water', t0: 0.165, t1: 0.195, l0: -scDeep_HW, l1: scDeep_HW },   // strong currents
+    { type: 'water', t0: 0.445, t1: 0.470, l0: -scDeep_HW, l1: 2 },
+    { type: 'water', t0: 0.665, t1: 0.695, l0: -2, l1: scDeep_HW }
   ],
   obst: [[0.070, 6, 0], [0.152, -6, 1], [0.235, 5.5, 2], [0.262, -6, 0], [0.320, 6, 1], [0.362, -5.5, 2], [0.420, 6, 0],
     [0.482, -6, 1], [0.505, 6, 2], [0.600, -6, 0], [0.640, 5.5, 1], [0.712, -6, 2], [0.790, 6, 0], [0.850, -6, 1], [0.930, 5.5, 2]],
@@ -6083,7 +6173,7 @@ const scDeep_LAYOUT = {
   peaks: null, hs: 0.12, baseK: 0.55
 };
 const scDeep_THEME = {
-  sky: 0x07303a, fog: [0x0b3d48, 8, 300], road: 'stone', edge: 'custom', edgeColors: [0x2affd0, 0x8a7bff],
+  sky: 0x07303a, fog: [0x0b3d48, 8, 300], road: 'stone', edge: 'custom', edgeColors: [0x5affe6, 0xc0a4ff],
   skyDome: [0x2a95a2, 0x0b3d48], sunGlow: [0x9ff6ff, 0.55],
   hemi: [0x7fdce0, 0x10302a, 1.05], amb: [0x2a6a70, 0.55], sun: [0xa8f0ff, 1.0, [60, 420, -60]],
   ramp: { grass: 0x4f6a5a, grass2: 0x3f5a52, rock: 0x2b4042, rock2: 0x223234, snow: 0x5a7a70, rockH: [24, 70], rockHK: 0.8, rockSlope: [0.4, 0.9], snowH: [999, 1000], snowKill: 0 },
@@ -6098,7 +6188,8 @@ function scDeep_build(root, api) {
   const rnd = scDeep_rng(1234);
   const colliders = [], upd = [], glows = [];
   const F = (t, lat) => { const s = ts(t); return { x: s.x - s.dz * lat, z: s.z + s.dx * lat, y: s.y, dx: s.dx, dz: s.dz, rx: -s.dz, rz: s.dx, a: Math.atan2(s.dx, s.dz) }; };
-  const clear = (x, z, r) => tq(x, z).dist > r + 14;
+  const HW = api.TRACK.halfWidth || 11;
+  const clear = (x, z, r) => tq(x, z).dist > r + HW + 3;
   const focus = { x: 0, y: 20, z: 0, has: false };
   const dotTex = scDeep_dotTex(api, false), bubTex = scDeep_dotTex(api, true);
   const glowTex = api.glowTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)');
@@ -6131,7 +6222,7 @@ function scDeep_build(root, api) {
     // light shafts from the surface (crossed quads, merged)
     const parts = [], sg = new THREE.PlaneGeometry(1, 1); sg.translate(0, 0.5, 0);
     for (let i = 0; i < 22; i++) {
-      const t = (i + rnd() * 0.6) / 22, lat = (rnd() < 0.5 ? -1 : 1) * (18 + rnd() * 80), p = F(t, lat);
+      const t = (i + rnd() * 0.6) / 22, lat = (rnd() < 0.5 ? -1 : 1) * (HW + 7 + rnd() * 80), p = F(t, lat);
       const y0 = gh(p.x, p.z) - 2, h = 262 - y0, w = 9 + rnd() * 16, tilt = 0.14 + rnd() * 0.06;
       for (const ry of [0.3, 0.3 + Math.PI / 2]) parts.push({ g: sg, m: scDeep_mat(p.x, y0, p.z, 0, ry, tilt, w, h, 1), c: 0xffffff });
     }
@@ -6171,7 +6262,7 @@ function scDeep_build(root, api) {
     // rocks
     const rk = [], rkc = [], tc = new THREE.Color();
     for (let i = 0; i < 280; i++) {
-      const t = rnd(), lat = (rnd() < 0.5 ? -1 : 1) * (15 + Math.pow(rnd(), 1.5) * 110), p = F(t, lat), s = 0.8 + Math.pow(rnd(), 2) * 6;
+      const t = rnd(), lat = (rnd() < 0.5 ? -1 : 1) * (HW + 4 + Math.pow(rnd(), 1.5) * 110), p = F(t, lat), s = 0.8 + Math.pow(rnd(), 2) * 6;
       if (!clear(p.x, p.z, s)) continue;
       rk.push(scDeep_mat(p.x, gh(p.x, p.z) - s * 0.3, p.z, rnd() * 3, rnd() * 6, rnd() * 3, s * (0.8 + rnd() * 0.6), s * (0.5 + rnd() * 0.4), s * (0.8 + rnd() * 0.6)));
       rkc.push(tc.setHSL(0.38 + rnd() * 0.12, 0.12 + rnd() * 0.15, 0.22 + rnd() * 0.12).clone());
@@ -6180,7 +6271,7 @@ function scDeep_build(root, api) {
     // basalt columns: the trench walls outside the loop (+ a few beyond the infield)
     const bc = [], bcc = [];
     for (let i = 0; i < 230; i++) {
-      const t = rnd(), lat = -(58 + rnd() * 130), p = F(t, lat), r = 4 + rnd() * 7;
+      const t = rnd(), lat = -(HW + 47 + rnd() * 130), p = F(t, lat), r = 4 + rnd() * 7;
       if (!clear(p.x, p.z, r + 30)) continue;
       const depth = Math.max(0, 1 - Math.abs(t - 0.5) * 2.2); // taller walls deeper in the trench
       const h = 30 + rnd() * 50 + depth * 70;
@@ -6198,10 +6289,10 @@ function scDeep_build(root, api) {
       void pa;
       return scDeep_merge([{ g: a, c: 0xffffff }, { g: b, c: 0xffffff }]);
     })();
-    const kl = [], klc = [], ship = F(scDeep_SHIP[0], scDeep_SHIP[1]);
+    const kl = [], klc = [], ship = F(scDeep_SHIP[0], scDeep_SHIP[1] - (HW - 11));
     for (let c = 0; c < 46; c++) {
       const r0 = rnd(), t = r0 < 0.45 ? (0.86 + rnd() * 0.38) % 1 : r0 < 0.75 ? 0.2 + rnd() * 0.16 : 0.62 + rnd() * 0.16;
-      const lat = (rnd() < 0.5 ? -1 : 1) * (19 + rnd() * 55), p = F(t, lat);
+      const lat = (rnd() < 0.5 ? -1 : 1) * (HW + 8 + rnd() * 55), p = F(t, lat);
       for (let k = 0; k < 14; k++) {
         const x = p.x + (rnd() - 0.5) * 18, z = p.z + (rnd() - 0.5) * 18;
         if (!clear(x, z, 1.5) || Math.hypot(x - ship.x, z - ship.z) < 38) continue;
@@ -6233,7 +6324,7 @@ function scDeep_build(root, api) {
     const fan = new THREE.CircleGeometry(1, 12, 0, Math.PI); fan.translate(0, 0.08, 0);
     const lists = [[], [], []], cols = [[], [], []];
     for (let i = 0; i < 360; i++) {
-      const t = rnd() < 0.5 ? 0.17 + rnd() * 0.24 : 0.58 + rnd() * 0.3, lat = (rnd() < 0.5 ? -1 : 1) * (14.5 + Math.pow(rnd(), 1.4) * 45), p = F(t, lat);
+      const t = rnd() < 0.5 ? 0.17 + rnd() * 0.24 : 0.58 + rnd() * 0.3, lat = (rnd() < 0.5 ? -1 : 1) * (HW + 3.5 + Math.pow(rnd(), 1.4) * 45), p = F(t, lat);
       const kind = i % 3, s = kind === 0 ? 1.2 + rnd() * 1.8 : kind === 1 ? 0.8 + rnd() * 1.6 : 1.4 + rnd() * 2.2;
       if (!clear(p.x, p.z, s * 0.5)) continue;
       lists[kind].push(scDeep_mat(p.x, gh(p.x, p.z) - 0.2, p.z, 0, rnd() * 6, 0, s, s, s));
@@ -6252,23 +6343,25 @@ function scDeep_build(root, api) {
     })();
     const an = [], anc = [], aCols = [0xff6ad8, 0x6affe0, 0xffb060, 0x9a7bff];
     for (let i = 0; i < 220; i++) {
-      const t = rnd(), lat = (rnd() < 0.5 ? -1 : 1) * (14.5 + rnd() * 16), p = F(t, lat), s = 0.9 + rnd() * 1.4;
+      const t = rnd(), lat = (rnd() < 0.5 ? -1 : 1) * (HW + 3.5 + rnd() * 16), p = F(t, lat), s = 0.9 + rnd() * 1.4;
       if (!clear(p.x, p.z, 0)) continue;
       an.push(scDeep_mat(p.x, gh(p.x, p.z) - 0.1, p.z, 0, rnd() * 6, 0, s, s, s));
       anc.push(new THREE.Color(aCols[Math.floor(rnd() * aCols.length)]));
     }
     IM(anem, scDeep_hook(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }), 'anem', sway.replace('SWX', '0.08').replace('SWZ', '0.08')), an, anc);
     // roadside glow bulbs (bioluminescent stalks every ~22 m, both sides)
-    const nB = Math.floor(L / 22), stalks = [], bulbs = [], bc2 = [];
+    const nB = Math.floor(L / 12), stalks = [], bulbs = [], bc2 = [];
     for (let i = 0; i < nB; i++) for (let sd = -1; sd <= 1; sd += 2) {
-      const p = F((i + (sd > 0 ? 0.5 : 0)) / nB, sd * 13.6), y = p.y;
+      const p = F((i + (sd > 0 ? 0.5 : 0)) / nB, sd * (HW + 2.4)), y = p.y;
       stalks.push(scDeep_mat(p.x, y, p.z, 0, 0, (sd) * 0.08, 1, 1, 1));
       bulbs.push(scDeep_mat(p.x - p.rx * sd * 0.18, y + 2.3, p.z - p.rz * sd * 0.18, 0, 0, 0, 1, 1, 1));
       bc2.push(new THREE.Color(sd < 0 ? 0x2affd0 : 0x8a7bff));
     }
     const stG = new THREE.CylinderGeometry(0.08, 0.16, 2.2, 5); stG.translate(0, 1.1, 0);
     IM(stG, new THREE.MeshLambertMaterial({ color: 0x2a3a34 }), stalks);
-    IM(new THREE.SphereGeometry(0.42, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), bulbs, bc2);
+    IM(new THREE.SphereGeometry(0.55, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), bulbs, bc2);
+    // r2: soft glowing bands just outside both road edges, so the edge reads in the dark
+    for (const [l0, l1, c] of [[-HW - 2.6, -HW - 0.8, 0x2affd0], [HW + 0.8, HW + 2.6, 0xa58aff]]) root.add(new THREE.Mesh(api.strip(0, 1, l0, l1, 0.1, 1600, 10), api.polyOff(new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }), 2)));
   }
 
   // ===== the sunken city: slimy green stone at wrong angles (one merged mesh + one glowing glyph mesh) =====
@@ -6294,14 +6387,14 @@ function scDeep_build(root, api) {
   const gate = (t) => { // trapezoid gateway across the road; posts lean differently, lintel tilted
     const p = F(t, 0), y = p.y, M = scDeep_mat(p.x, y, p.z, 0, p.a, 0);
     const lean = [(rnd() * 0.12 + 0.05), -(rnd() * 0.08)];
-    [-16.5, 16.5].forEach((lx, i) => {
+    [-(HW + 5.5), HW + 5.5].forEach((lx, i) => {
       const pm = M.clone().multiply(scDeep_mat(lx, -1, 0, 0, 0, 0, 1, 1, 1, (lx < 0 ? 1 : -1) * lean[i], 0));
       stone.push({ g: BOX, m: pm.clone().multiply(scDeep_mat(0, 0, 0, 0, 0, 0, 3.6, 18, 3.6)), c: sc(), uv: 1.5 });
       addGlyphs(pm, 3.6, 16, 3.6, 3);
       colliders.push({ kind: 'circle', x: p.x + p.rx * lx, z: p.z + p.rz * lx, r: 2.7, top: y + 17 });
     });
     const tilt = (rnd() - 0.5) * 0.14;
-    stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 15.5, 0, 0, 0, tilt, 40, 3.2, 4.4)), c: sc(), uv: 3 });
+    stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 15.5, 0, 0, 0, tilt, 2 * HW + 18, 3.2, 4.4)), c: sc(), uv: 3 });
     stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat((rnd() - 0.5) * 10, 18.5, 0, 0, 0.15, -tilt * 2, 12, 4, 3.6)), c: sc() });
     glyph.push({ g: new THREE.TorusGeometry(2.2, 0.25, 6, 18), m: M.clone().multiply(scDeep_mat(0, 17, 2.3, 0, 0, 0)), c: 0xffffff });
   };
@@ -6348,37 +6441,37 @@ function scDeep_build(root, api) {
   };
   {
     // gateways over the road through the city
-    for (const t of [0.415, 0.452, 0.522, 0.572, 0.0]) gate(t);
+    for (const t of [0.452, 0.522, 0.572, 0.0]) gate(t);
     // monoliths, leaning towers
     let placed = 0;
     for (let i = 0; i < 260 && placed < 52; i++) {
-      const city = rnd() < 0.75, t = city ? 0.39 + rnd() * 0.24 : rnd(), lat = (rnd() < 0.5 ? -1 : 1) * (20 + Math.pow(rnd(), 1.2) * (city ? 90 : 70));
+      const city = rnd() < 0.75, t = city ? 0.39 + rnd() * 0.24 : rnd(), lat = (rnd() < 0.5 ? -1 : 1) * (HW + 9 + Math.pow(rnd(), 1.2) * (city ? 90 : 70));
       const p = F(t, lat), w = 5 + rnd() * 8, d = 5 + rnd() * 8, h = city ? 16 + rnd() * 42 : 10 + rnd() * 18;
       if (!clear(p.x, p.z, Math.max(w, d) * 0.75 + h * 0.2)) continue;
       const m = monolith(p.x, p.z, w, h, d, rnd() * 6); placed++;
-      if (Math.abs(lat) < 40) colliders.push({ kind: 'circle', x: p.x, z: p.z, r: Math.max(w, d) * 0.6, top: m.top });
+      if (Math.abs(lat) < HW + 29) colliders.push({ kind: 'circle', x: p.x, z: p.z, r: Math.max(w, d) * 0.6, top: m.top });
     }
     // stepped, twisting ziggurats; spiral stairs; balanced octahedra; columns; arcs; walls
     for (const [t, lat, s] of [[0.44, 62, 34], [0.56, -70, 40], [0.29, 55, 26], [0.75, 60, 28]]) {
-      const p = F(t, lat); if (clear(p.x, p.z, s * 0.75)) ziggurat(p.x, p.z, s, p.a + 0.4);
+      const p = F(t, lat + Math.sign(lat) * (HW - 11)); if (clear(p.x, p.z, s * 0.75)) ziggurat(p.x, p.z, s, p.a + 0.4);
     }
-    for (const [t, lat] of [[0.47, -34], [0.53, 38], [0.60, 30], [0.31, -30]]) { const p = F(t, lat); if (clear(p.x, p.z, 8)) stairs(p.x, p.z, rnd() * 6); }
-    for (let i = 0; i < 10; i++) { const p = F(0.38 + rnd() * 0.28, (rnd() < 0.5 ? -1 : 1) * (26 + rnd() * 60)); if (clear(p.x, p.z, 7)) balanced(p.x, p.z); }
-    for (let i = 0; i < 46; i++) { const p = F(rnd() < 0.7 ? 0.38 + rnd() * 0.28 : rnd(), (rnd() < 0.5 ? -1 : 1) * (17 + rnd() * 60)); if (clear(p.x, p.z, 3)) column(p.x, p.z, rnd() < 0.45); }
-    for (let i = 0; i < 9; i++) { const p = F(0.36 + rnd() * 0.32, (rnd() < 0.5 ? -1 : 1) * (30 + rnd() * 60)); if (clear(p.x, p.z, 12)) arcFrag(p.x, p.z, rnd() * 6); }
-    for (let i = 0; i < 26; i++) wall(0.39 + rnd() * 0.24, (rnd() < 0.5 ? -1 : 1) * (24 + rnd() * 16));
+    for (const [t, lat] of [[0.47, -34], [0.53, 38], [0.60, 30], [0.31, -30]]) { const p = F(t, lat + Math.sign(lat) * (HW - 11)); if (clear(p.x, p.z, 8)) stairs(p.x, p.z, rnd() * 6); }
+    for (let i = 0; i < 10; i++) { const p = F(0.38 + rnd() * 0.28, (rnd() < 0.5 ? -1 : 1) * (HW + 15 + rnd() * 60)); if (clear(p.x, p.z, 7)) balanced(p.x, p.z); }
+    for (let i = 0; i < 46; i++) { const p = F(rnd() < 0.7 ? 0.38 + rnd() * 0.28 : rnd(), (rnd() < 0.5 ? -1 : 1) * (HW + 6 + rnd() * 60)); if (clear(p.x, p.z, 3)) column(p.x, p.z, rnd() < 0.45); }
+    for (let i = 0; i < 9; i++) { const p = F(0.36 + rnd() * 0.32, (rnd() < 0.5 ? -1 : 1) * (HW + 19 + rnd() * 60)); if (clear(p.x, p.z, 12)) arcFrag(p.x, p.z, rnd() * 6); }
+    for (let i = 0; i < 26; i++) wall(0.39 + rnd() * 0.24, (rnd() < 0.5 ? -1 : 1) * (HW + 13 + rnd() * 16));
     // a ring of leaning monoliths around the colossus' throne
     for (let k = 0; k < 11; k++) {
       const a = k / 11 * 6.283 + 0.2, x = scDeep_CTH.x + Math.cos(a) * 72, z = scDeep_CTH.z + Math.sin(a) * 72;
       if (clear(x, z, 10)) monolith(x, z, 7, 26 + rnd() * 26, 6, a + 1.57);
     }
     // a broken dome in the infield
-    { const p = F(0.50, 75); if (clear(p.x, p.z, 22)) stone.push({ g: new THREE.SphereGeometry(20, 16, 8, 0, Math.PI * 1.55, 0, Math.PI / 2.2), m: scDeep_mat(p.x, gh(p.x, p.z) - 4, p.z, 0.12, 1, 0.2), c: 0x50645a, uv: 3 }); }
+    { const p = F(0.50, 75 + HW - 11); if (clear(p.x, p.z, 22)) stone.push({ g: new THREE.SphereGeometry(20, 16, 8, 0, Math.PI * 1.55, 0, Math.PI / 2.2), m: scDeep_mat(p.x, gh(p.x, p.z) - 4, p.z, 0.12, 1, 0.2), c: 0x50645a, uv: 3 }); }
   }
 
   // ===== sunken ship (outside, north) with a kraken wrapped round it =====
   {
-    const sp = F(scDeep_SHIP[0], scDeep_SHIP[1]), sy = gh(sp.x, sp.z);
+    const sp = F(scDeep_SHIP[0], scDeep_SHIP[1] - (HW - 11)), sy = gh(sp.x, sp.z);
     const ship = new THREE.Group(); ship.position.set(sp.x, sy - 2.5, sp.z); ship.rotation.set(0.06, sp.a + 0.5, 0.32, 'YXZ'); root.add(ship);
     const hull = (len, beam, depth, n, m) => {
       const pos = [], idx = [];
@@ -6496,7 +6589,7 @@ function scDeep_build(root, api) {
   }
   // --- anglerfish with a glowing lure, hovering among the ruins ---
   {
-    const p = F(0.49, 34), grp = new THREE.Group(), y0 = gh(p.x, p.z) + 13; grp.position.set(p.x, y0, p.z); root.add(grp);
+    const p = F(0.49, HW + 23), grp = new THREE.Group(), y0 = gh(p.x, p.z) + 13; grp.position.set(p.x, y0, p.z); root.add(grp);
     const parts = [];
     parts.push({ g: scDeep_sphere(1, 16, 12), m: scDeep_mat(0, 0, 0, 0, 0, 0, 5, 4.4, 6), c: 0x2e2622 });
     parts.push({ g: new THREE.ConeGeometry(3.2, 7, 8), m: scDeep_mat(0, 0.4, -7, -Math.PI / 2, 0, 0), c: 0x2a221e });
@@ -6569,7 +6662,8 @@ function scDeep_build(root, api) {
     const bodyG = scDeep_merge(parts), legG = scDeep_merge(legs, true);
     const bMat = new THREE.MeshLambertMaterial({ vertexColors: true }), lMat = scDeep_waveMat('isoLeg', 0, 5.5, {});
     const isos = [];
-    for (const [t, lat, sp] of [[0.37, -24, 1.4], [0.585, 26, 1.1], [0.205, 22, 1.2]]) {
+    for (const [t, lat0, sp] of [[0.37, -24, 1.4], [0.585, 26, 1.1], [0.205, 22, 1.2]]) {
+      const lat = lat0 + Math.sign(lat0) * (HW - 11);
       const grp = new THREE.Group(); grp.add(new THREE.Mesh(bodyG, bMat), new THREE.Mesh(legG, lMat)); grp.scale.setScalar(1.3); root.add(grp);
       isos.push({ grp, t, lat, sp, u: rnd() * 6 });
     }
@@ -6588,7 +6682,7 @@ function scDeep_build(root, api) {
   {
     const fg = scDeep_merge([{ g: new THREE.OctahedronGeometry(0.5, 0), m: scDeep_mat(0, 0, 0, 0, 0, 0, 0.35, 0.55, 1.3), c: 0xffffff }, { g: new THREE.ConeGeometry(0.35, 0.6, 3), m: scDeep_mat(0, 0, -0.85, -Math.PI / 2, 0, 0, 0.3, 1, 1), c: 0xbbbbbb }]);
     const schools = [], per = 48, sCols = [0x6affe8, 0x9affa0, 0xff8ae0, 0x8ab8ff, 0xffe07a, 0x6affe8];
-    for (let k = 0; k < 6; k++) { const t = (k + 0.5) / 6 + 0.03, lat = (k % 2 ? 1 : -1) * (24 + rnd() * 20), p = F(t, lat); schools.push({ x: p.x, y: p.y + 9 + rnd() * 10, z: p.z, r: 10 + rnd() * 8, sp: 0.35 + rnd() * 0.25, col: sCols[k] }); }
+    for (let k = 0; k < 6; k++) { const t = (k + 0.5) / 6 + 0.03, lat = (k % 2 ? 1 : -1) * (HW + 13 + rnd() * 20), p = F(t, lat); schools.push({ x: p.x, y: p.y + 9 + rnd() * 10, z: p.z, r: 10 + rnd() * 8, sp: 0.35 + rnd() * 0.25, col: sCols[k] }); }
     const im = new THREE.InstancedMesh(fg, new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }), schools.length * per);
     const offs = [], tc = new THREE.Color();
     schools.forEach((s, k) => { for (let i = 0; i < per; i++) { offs.push([rnd() * 6.283, (rnd() - 0.5) * 5, (rnd() - 0.5) * 6, 0.85 + rnd() * 0.3]); im.setColorAt(k * per + i, tc.set(s.col).multiplyScalar(0.7 + rnd() * 0.5)); } });
@@ -6704,7 +6798,7 @@ function scDeep_build(root, api) {
     // ground tentacles: from the throne across the seabed, arching OVER the road (drive between them)
     const gt = [];
     for (const [t, ph] of [[0.463, 0.0], [0.482, 1.7], [0.499, 3.1]]) {
-      const ins = F(t, 30), in2 = F(t, 16), mid = F(t, 0), out = F(t, -16), out2 = F(t, -27), ry = mid.y;
+      const ins = F(t, HW + 19), in2 = F(t, HW + 5), mid = F(t, 0), out = F(t, -(HW + 5)), out2 = F(t, -(HW + 16)), ry = mid.y;
       const pts = [];
       // start under the throne, snake across the seabed toward the road (local coords of cth group)
       const toL = (x, y, z) => { const dx = x - cx, dz = z - cz, c = Math.cos(-yaw), s = Math.sin(-yaw); return [dx * c + dz * s, y - by, -dx * s + dz * c]; };
@@ -6722,7 +6816,7 @@ function scDeep_build(root, api) {
       pts.push(toL(out.x, ry + 3, out.z));
       pts.push(toL(out2.x, ry - 4, out2.z));
       gt.push({ g: scDeep_limb(pts, (u) => 4.6 * (1 - u * 0.62), { c: 0x2c4234, c2: 0x6a7a5a, n: 70, rad: 9, ref: [0, 1, 0] }) });
-      for (const lat of [16, -16]) { const p = F(t, lat); colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 3.2, top: ry + 6 }); }
+      for (const lat of [HW + 5, -(HW + 5)]) { const p = F(t, lat); colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 3.2, top: ry + 6 }); }
     }
     cth.add(new THREE.Mesh(scDeep_merge(gt), scDeep_hook(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x05100c }), 'cthGT', '')));
     let lift = 0;
@@ -6763,15 +6857,15 @@ function scDeep_build(root, api) {
   let puffNext = 0;
   const puff = (x, y, z) => { const p = puffs[puffNext]; puffNext = (puffNext + 1) % puffs.length; p.s.position.set(x, y, z); p.life = 1.6; p.s.visible = true; };
 
-  const TN = 30, TR = 10, TLEN = 36;
-  const tRad = []; for (let i = 0; i <= TN; i++) tRad.push(2.6 * Math.pow(1 - i / TN, 0.55) + 0.25);
+  const TN = 32, TR = 10, TLEN = 41, S1 = 15; // S1: length of the arc from the root onto the road half
+  const tRad = []; for (let i = 0; i <= TN; i++) tRad.push(3.1 * Math.pow(1 - i / TN, 0.55) + 0.28);
   scDeep_SITES.forEach((t0, si) => {
     const site = { t0, tents: [], timer: 0, state: 'idle', side: 1, period: 7, hitDone: false, impact: false };
     const fdMax = 31, s0 = ts(t0), roadY = []; // road heights along the hit area (per metre)
     for (let m = 0; m <= 40; m++) roadY.push(ts(t0 + (m - 4) / L).y);
     site.roadY = roadY; site.y = s0.y;
     for (const side of [-1, 1]) {
-      const rootP = F(t0 + 30 / L, side * 15.5), ry = gh(rootP.x, rootP.z) - 1.2;
+      const rootP = F(t0 + 30 / L, side * (HW + 4.5)), ry = gh(rootP.x, rootP.z) - 1.2;
       const g = scDeep_tubeGeo(TN, TR);
       const col = new Float32Array((TN + 1) * (TR + 1) * 3), cA = new THREE.Color(0x4f7a52), cB = new THREE.Color(0xb8d8a0), cT = new THREE.Color(0x6aff9a);
       for (let i = 0; i <= TN; i++) for (let j = 0; j <= TR; j++) {
@@ -6782,9 +6876,9 @@ function scDeep_build(root, api) {
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       const mesh = new THREE.Mesh(g, tentMat); mesh.frustumCulled = false; root.add(mesh);
       // telegraph: faint glyph band over the half + rune circle in its middle
-      const l0 = side < 0 ? -11.3 : 0.3, l1 = side < 0 ? -0.3 : 11.3;
+      const l0 = side < 0 ? -(HW - 0.3) : 0.3, l1 = side < 0 ? -0.3 : HW - 0.3, cw = HW - 0.6;
       const band = new THREE.Mesh(api.strip(t0 + 1 / L, t0 + fdMax / L, l0, l1, 0.13, 24, 8), api.polyOff(new THREE.MeshBasicMaterial({ map: bandTex, color: 0x7dffb0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 5));
-      const circ = new THREE.Mesh(api.strip(t0 + 10.5 / L, t0 + 21.5 / L, l0, l1, 0.16, 12, 11), api.polyOff(new THREE.MeshBasicMaterial({ map: runeTex, color: 0x9dffd0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 6));
+      const circ = new THREE.Mesh(api.strip(t0 + (16 - cw / 2) / L, t0 + (16 + cw / 2) / L, l0, l1, 0.16, 12, cw), api.polyOff(new THREE.MeshBasicMaterial({ map: runeTex, color: 0x9dffd0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 6));
       band.visible = circ.visible = false; root.add(band, circ);
       colliders.push({ kind: 'circle', x: rootP.x, z: rootP.z, r: 2.3, top: ry + 20 });
       // slam pose: arc up out of the root, over onto the half, then lying along it (follows the road)
@@ -6792,12 +6886,12 @@ function scDeep_build(root, api) {
       for (let i = 0; i <= TN; i++) {
         const s = i / TN * TLEN;
         let lat, fd, y;
-        if (s < 11) {
-          const u = s / 11; lat = side * (15.5 - 9.5 * scDeep_ss(0, 1, u)); fd = 30 - 3.5 * u * u;
+        if (s < S1) {
+          const u = s / S1; lat = side * (HW + 4.5 - (HW * 0.5 + 4.5) * scDeep_ss(0, 1, u)); fd = 30 - 3.5 * u * u;
           const p = F(t0 + fd / L, lat); y = ry + (p.y + tRad[i] * 0.85 - ry) * u + Math.sin(Math.PI * u) * 2.5;
           slam[i * 3] = p.x; slam[i * 3 + 1] = y; slam[i * 3 + 2] = p.z;
         } else {
-          fd = 26.5 - (s - 11); lat = side * (6 + Math.sin(s * 0.5) * 0.8);
+          fd = 26.5 - (s - S1); lat = side * (HW * 0.5 + Math.sin((s - S1) * 0.33) * HW * 0.17);
           const p = F(t0 + fd / L, lat);
           slam[i * 3] = p.x; slam[i * 3 + 1] = p.y + tRad[i] * 0.85; slam[i * 3 + 2] = p.z;
         }
@@ -6849,11 +6943,11 @@ function scDeep_build(root, api) {
   let lastStep = -1, clock = 0;
   const hitCheck = (s, cars, fx) => {
     const te = s.tents[s.side < 0 ? 0 : 1];
-    const mid = F(s.t0 + 15 / L, s.side * 6);
+    const mid = F(s.t0 + 15 / L, s.side * HW * 0.5);
     for (const car of cars) {
       if (!car || car.finished) continue;
       const dx = car.x - mid.x, dz = car.z - mid.z;
-      if (dx * dx + dz * dz > 34 * 34 || Math.abs(car.y - mid.y) > 7) continue;
+      if (dx * dx + dz * dz > 40 * 40 || Math.abs(car.y - mid.y) > 7) continue;
       const q = tq(car.x, car.z);
       let fd = (q.t - s.t0) * L; if (fd < -L / 2) fd += L; if (fd > L / 2) fd -= L;
       if (fd < 0.5 || fd > 31) continue;
@@ -6868,11 +6962,11 @@ function scDeep_build(root, api) {
       siteAdvance(s, dt, fx);
       if (s.state === 'tel') {
         s.burstT -= dt;
-        if (s.burstT <= 0) { s.burstT = 0.06; const p = F(s.t0 + (2 + Math.random() * 28) / L, s.side * (1 + Math.random() * 10)); emit(p.x, p.y + 0.3, p.z, s.timer > TEL - 0.1 ? 26 : 4, 5); }
+        if (s.burstT <= 0) { s.burstT = 0.06; const p = F(s.t0 + (2 + Math.random() * 28) / L, s.side * (1 + Math.random() * (HW - 1.5))); emit(p.x, p.y + 0.3, p.z, s.timer > TEL - 0.1 ? 26 : 4, 5); }
       }
       if (s.impact) {
         s.impact = false;
-        for (let k = 0; k < 4; k++) { const p = F(s.t0 + (5 + k * 7) / L, s.side * 6); puff(p.x, p.y + 1.5, p.z); emit(p.x, p.y + 0.5, p.z, 22, 6); }
+        for (let k = 0; k < 4; k++) { const p = F(s.t0 + (5 + k * 7) / L, s.side * HW * 0.5); puff(p.x, p.y + 1.5, p.z); emit(p.x, p.y + 0.5, p.z, 22, 6); }
         if (fx && fx.player) { const P = fx.player, m = F(s.t0 + 15 / L, 0); if (Math.hypot(P.x - m.x, P.z - m.z) < 140) fx.cue('tentacle'); }
       }
       if (cars && fx && (s.state === 'hold' || (s.state === 'slam' && s.timer < SLAM * 0.3))) hitCheck(s, cars, fx);
@@ -6918,6 +7012,333 @@ function scDeep_build(root, api) {
     }
   });
 
+  // ===== r2: tunnels (solid side walls + roof), guard rails on the dangerous outside edges =====
+  const inTunnel = (t, pad) => { t -= Math.floor(t); for (const u of scDeep_TUNNELS) if (t >= u[0] - (pad || 0) && t <= u[1] + (pad || 0)) return true; return false; };
+  {
+    const bones = [];
+    for (const [ta, tb, kind] of scDeep_TUNNELS) {
+      const len = (tb - ta) * L, n = Math.max(4, Math.round(len / 6));
+      for (const sd of [-1, 1]) { // walls: seg colliders along the edge + stone wall boxes + a glowing glyph band inside
+        let prev = F(ta, sd * (HW + 1));
+        for (let i = 1; i <= n; i++) {
+          const p = F(ta + (tb - ta) * i / n, sd * (HW + 1));
+          colliders.push({ kind: 'seg', ax: prev.x, az: prev.z, bx: p.x, bz: p.z, r: 0.9, top: Math.max(prev.y, p.y) + 7 });
+          const mx = (prev.x + p.x) / 2, mz = (prev.z + p.z) / 2, my = Math.min(prev.y, p.y), sl = Math.hypot(p.x - prev.x, p.z - prev.z) + 0.5;
+          const ya = Math.atan2(p.x - prev.x, p.z - prev.z), ox = p.rx * sd * 0.7, oz = p.rz * sd * 0.7;
+          stone.push({ g: BOX, m: scDeep_mat(mx + ox, my - 0.6, mz + oz, 0, ya, 0, 1.6, 6.8 + (i % 3 === 0 ? 1.2 : 0), sl), c: sc(), uv: 0.8 });
+          glyph.push({ g: GLY, m: scDeep_mat(mx - ox * 0.08, my + 2.2, mz - oz * 0.08, 0, ya, 0, 0.12, 0.35, sl * 0.8), c: 0xffffff });
+          if (i % 2 === 0) glyph.push({ g: GLY, m: scDeep_mat(mx - ox * 0.08, my + 3.4, mz - oz * 0.08, 0, ya, 0.6, 0.12, 0.9, 0.9), c: 0xffffff });
+          prev = p;
+        }
+      }
+      if (kind === 'arcade') { // ribbed stone arches, partly roofed with fallen slabs
+        const na = Math.max(3, Math.round(len / 9));
+        for (let i = 0; i <= na; i++) {
+          const t = ta + (tb - ta) * i / na, p = F(t, 0), R = HW + 1.8;
+          for (const sd of [-1, 1]) { const q = F(t, sd * R); stone.push({ g: BOX, m: scDeep_mat(q.x, q.y - 0.6, q.z, 0, p.a, sd * 0.04, 2.6, 8.4, 2.6), c: sc() }); }
+          const lean = (rnd() - 0.5) * 0.12;
+          stone.push({ g: new THREE.TorusGeometry(R, 1.25, 6, 18, Math.PI), m: scDeep_mat(p.x, p.y + 7.6, p.z, lean, p.a + Math.PI / 2, 0).multiply(scDeep_mat(0, 0, 0, 0, Math.PI / 2, 0)), c: sc() });
+          glyph.push({ g: new THREE.TorusGeometry(1.6, 0.22, 6, 14), m: scDeep_mat(p.x, p.y + 7.6 + R - 0.4, p.z, lean, p.a, 0), c: 0xffffff });
+          if (i < na && rnd() < 0.55) { // a roof slab between this arch and the next (ruined: some missing, some tilted)
+            const q = F(t + (tb - ta) / na * 0.5, (rnd() - 0.5) * 8);
+            stone.push({ g: BOX, m: scDeep_mat(q.x, q.y + 7.6 + R * 0.93, q.z, (rnd() - 0.5) * 0.2, q.a, (rnd() - 0.5) * 0.3, 7 + rnd() * 5, 1.2, (tb - ta) / na * L * 0.95), c: sc() });
+          }
+        }
+      } else { // the ribcage of some leviathan, spine overhead
+        const nr = Math.max(4, Math.round(len / 6)), spine = [];
+        for (let i = 0; i <= nr; i++) {
+          const t = ta + (tb - ta) * i / nr, h = HW + 9 + Math.sin(i * 0.7) * 1.2, pts = [];
+          for (const [lat, y] of [[-(HW + 2.2), -1.5], [-(HW + 3.4), 7], [-(HW * 0.6), h - 2.5], [0, h], [HW * 0.6, h - 2.5], [HW + 3.4, 7], [HW + 2.2, -1.5]]) {
+            const q = F(t + (Math.abs(lat) < 1 ? 0 : 0.002 * Math.abs(lat) / HW), lat); pts.push([q.x, q.y + y, q.z]);
+          }
+          bones.push({ g: scDeep_limb(pts, (u) => 0.75 + 0.45 * Math.abs(u - 0.5) * 2, { c: 0xc9c7a6, c2: 0xa8a68a, n: 22, rad: 6 }) });
+          const top = F(t, 0); spine.push([top.x, top.y + h + 0.6, top.z]);
+          bones.push({ g: new THREE.CylinderGeometry(1.5, 1.5, 1.4, 8), m: scDeep_mat(top.x, top.y + h + 0.8, top.z, Math.PI / 2, top.a, 0), c: 0xb8b698 });
+        }
+        bones.push({ g: scDeep_limb(spine, () => 0.8, { c: 0xb0ae90, n: spine.length * 3, rad: 6 }) });
+        // a jaw/skull at the entrance (tusks either side of the road)
+        for (const sd of [-1, 1]) { const q = F(ta - 0.004, sd * (HW + 3)); bones.push({ g: new THREE.ConeGeometry(1.3, 13, 7), m: scDeep_mat(q.x, q.y + 5, q.z, 0.25, q.a, -sd * 0.35), c: 0xd8d6b8 }); }
+      }
+    }
+    if (bones.length) root.add(new THREE.Mesh(scDeep_merge(bones), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x141a12 })));
+    // guard rails: low glowing parapets on the OUTSIDE of tight bends (and none inside the tunnels)
+    const N = Math.floor(L / 5);
+    let run = null;
+    const flush = () => {
+      if (!run || run.length < 3) { run = null; return; }
+      for (let i = 1; i < run.length; i++) {
+        const a = run[i - 1], b = run[i];
+        colliders.push({ kind: 'seg', ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.6, top: Math.max(a.y, b.y) + 1.5 });
+        const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, my = Math.min(a.y, b.y), sl = Math.hypot(b.x - a.x, b.z - a.z) + 0.3, ya = Math.atan2(b.x - a.x, b.z - a.z);
+        stone.push({ g: BOX, m: scDeep_mat(mx, my - 0.4, mz, 0, ya, 0, 1.1, 1.9, sl), c: 0x60746a });
+        glyph.push({ g: GLY, m: scDeep_mat(mx, my + 1.55, mz, 0, ya, 0, 0.5, 0.12, sl * 0.92), c: 0xffffff });
+      }
+      run = null;
+    };
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, a = ts(t - 12 / L), b = ts(t + 12 / L);
+      let dh = Math.atan2(b.dx, b.dz) - Math.atan2(a.dx, a.dz); dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      const R = 24 / Math.max(1e-4, Math.abs(dh)), grade = Math.abs(b.y - a.y) / 24;
+      const danger = (R < 85 || (R < 130 && grade > 0.12)) && !inTunnel(t, 0.006) && t > 0.03 && t < 0.97;
+      if (!danger) { flush(); continue; }
+      const side = dh > 0 ? 1 : -1; // heading angle increasing = turning left, so the outside is +lateral (right)
+      const p = F(t, side * (HW + 1.3)); p.side = side;
+      if (run && run[0].side !== side) flush();
+      (run || (run = [])).push(p);
+    }
+    flush();
+  }
+
+  // ===== r2: Cthulhu's warning drop: a head rises beside the road AHEAD of the player, then drops an idol =====
+  const drop = { state: 'wait', timer: 14, tz: 0, zl: 0, R: HW * 0.45, zy: 0, top: 0, hx: 0, hy: 0, hz: 0, sinkT: 0 };
+  const WARN = 3.0, FALL = 0.55, SINK = 3.6, RISE = 0.9;
+  const headG = new THREE.Group(); headG.visible = false; headG.scale.setScalar(0.85); root.add(headG);
+  const headEyes = [];
+  {
+    const S = 0x26382e, D = 0x1a281f, B = 0x34463a, hp = [], tp = [];
+    hp.push({ g: scDeep_sphere(1, 18, 12), m: scDeep_mat(0, 14, -6, -0.55, 0, 0, 12, 15, 17), c: S });
+    hp.push({ g: scDeep_sphere(1, 14, 10), m: scDeep_mat(0, 6, 5, 0, 0, 0, 10, 8.5, 8.5), c: B });
+    for (const sx of [-1, 1]) {
+      hp.push({ g: BOX, m: scDeep_mat(sx * 4.6, 10.2, 11, 0.2, sx * -0.25, sx * -0.35, 6, 1.6, 3), c: D });
+      hp.push({ g: scDeep_sphere(1, 10, 8), m: scDeep_mat(sx * 4.4, 8.6, 12.4, 0, 0, 0, 1.6, 1.1, 0.8), c: 0x050505 });
+    }
+    for (let k = 0; k < 5; k++) hp.push({ g: new THREE.ConeGeometry(1.2, 4, 4), m: scDeep_mat(0, 20 + k * 2.5, -6 - k * 3.8, -1.2, 0, 0), c: D });
+    headG.add(new THREE.Mesh(scDeep_merge(hp), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x0a1a12 })));
+    for (let k = 0; k < 9; k++) {
+      const u = k / 8, x = (u - 0.5) * 14, z0 = 11 - Math.abs(u - 0.5) * 7, len = 24 + (1 - Math.abs(u - 0.5) * 2) * 8;
+      tp.push({ g: scDeep_limb([[x, 3.5, z0], [x * 1.05, -len * 0.3, z0 + 3], [x * 1.1, -len * 0.65, z0 + 2 + Math.sin(k) * 2], [x * 1.15, -len, z0 + 1 + (k % 3)]], (v) => 2.1 * (1 - v * 0.85), { c: 0x2c4234, c2: 0x5a6a50, n: 16, rad: 7, ref: [0, 0, -1], wave: { dir: [1, 0, 0.5], ph: k * 0.9, amp: 2.8, pw: 1.4 } }) });
+    }
+    headG.add(new THREE.Mesh(scDeep_merge(tp, true), scDeep_waveMat('cthTent2', 0.13, 1.6, { emissive: 0x0a1a12 })));
+    for (const sx of [-1, 1]) {
+      const m = new THREE.Mesh(scDeep_sphere(0.9, 8, 6), new THREE.MeshBasicMaterial({ color: 0xf0ff90, fog: false })); m.position.set(sx * 4.4, 8.6, 12.9); headG.add(m);
+      const e = addGlow(headG, sx * 4.4, 8.6, 13.4, 12, 0xd8ff50, 1.0); e.far = true; headEyes.push(e);
+    }
+  }
+  const idol = new THREE.Group(); idol.visible = false; root.add(idol);
+  {
+    const ip = [];
+    ip.push({ g: new THREE.CylinderGeometry(3.0, 3.5, 6.5, 8).translate(0, 3.25, 0), c: 0x4a5c4e, uv: 1 });
+    ip.push({ g: scDeep_sphere(2.6, 12, 8), m: scDeep_mat(0, 8.4, 0, 0, 0, 0, 1, 1.15, 1), c: 0x3e5244 });
+    for (let k = 0; k < 7; k++) { const a = k / 7 * 6.283; ip.push({ g: new THREE.ConeGeometry(0.5, 3.2, 5), m: scDeep_mat(Math.cos(a) * 1.4, 6.6, Math.sin(a) * 1.4 + 0.6, Math.PI - 0.3, a, 0), c: 0x2e3e32 }); }
+    for (const sx of [-1, 1]) ip.push({ g: BOX, m: scDeep_mat(sx * 2.6, 6, 0, 0, 0, sx * 0.5, 3.2, 1.2, 1.4), c: 0x3e5244 }); // stubby wings
+    idol.add(new THREE.Mesh(scDeep_merge(ip), new THREE.MeshLambertMaterial({ map: scDeep_stoneTex(api), vertexColors: true, emissive: 0x0a140e })));
+    const band = new THREE.Mesh(new THREE.TorusGeometry(3.35, 0.22, 6, 24), new THREE.MeshBasicMaterial({ color: 0xff7a40 })); band.rotation.x = Math.PI / 2; band.position.y = 3.3; idol.add(band);
+    for (const sx of [-1, 1]) { const e = new THREE.Mesh(scDeep_sphere(0.4, 6, 4), new THREE.MeshBasicMaterial({ color: 0xff8a40 })); e.position.set(sx * 0.9, 8.9, 2.3); idol.add(e); }
+  }
+  const tether = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, 1, 6, 1, true), new THREE.MeshBasicMaterial({ color: 0xc8ff70, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  tether.visible = false; root.add(tether);
+  const zoneTex = scDeep_runeTex(api, '#ffd0a0', '#ff5020'); zoneTex.center.set(0.5, 0.5);
+  const zoneM = new THREE.Mesh(new THREE.BufferGeometry(), api.polyOff(new THREE.MeshBasicMaterial({ map: zoneTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 7));
+  zoneM.visible = false; zoneM.frustumCulled = false; root.add(zoneM);
+  const idolCol = { kind: 'circle', x: 99999, z: 99999, r: 3.4, top: -999, moving: true }; colliders.push(idolCol);
+  const dropReset = () => { drop.state = 'wait'; drop.timer = 12 + Math.random() * 6; headG.visible = idol.visible = tether.visible = zoneM.visible = false; idolCol.x = idolCol.z = 99999; idolCol.top = -999; };
+  const dropBegin = (fx) => {
+    const P = fx.player; if (!P || P.finished) { drop.timer = 3; return; }
+    const sp = Math.max(18, Math.hypot(P.vx || 0, P.vz || 0));
+    let tz = tq(P.x, P.z).t + Math.max(70, Math.min(230, sp * (WARN + FALL) + 15)) / L;
+    for (let k = 0; k < 12 && inTunnel(tz, 30 / L); k++) tz += 25 / L; // never under a tunnel roof
+    drop.tz = tz - Math.floor(tz); drop.zl = (Math.random() < 0.5 ? -1 : 1) * HW * (0.25 + Math.random() * 0.3);
+    const z = F(drop.tz, drop.zl); drop.zx = z.x; drop.zz = z.z; drop.zy = z.y; drop.top = z.y + 34;
+    const hs = Math.sign(drop.zl), h = F(drop.tz + 8 / L, hs * (HW + 17));
+    drop.hx = h.x; drop.hz = h.z; drop.hy = gh(h.x, h.z) + 23;
+    const look = F(drop.tz - 50 / L, 0); headG.rotation.set(0.12, Math.atan2(look.x - h.x, look.z - h.z), 0, 'YXZ');
+    zoneM.geometry.dispose(); const R = drop.R;
+    zoneM.geometry = api.strip(drop.tz - R / L, drop.tz + R / L, drop.zl - R, drop.zl + R, 0.2, 10, 2 * R);
+    drop.state = 'warn'; drop.timer = WARN;
+    headG.visible = idol.visible = tether.visible = zoneM.visible = true;
+    fx.toast(P, 'CTHULHU! DODGE THE FALLING IDOL', '#d8ff50'); fx.cue('cthulhu');
+  };
+  const dropStep = (dt, cars, fx) => {
+    drop.timer -= dt;
+    if (drop.state === 'wait') { if (drop.timer <= 0) dropBegin(fx); return; }
+    if (drop.timer > 0) return;
+    if (drop.state === 'warn') { drop.state = 'fall'; drop.timer = FALL; tether.visible = false; return; }
+    if (drop.state === 'fall') { // impact
+      drop.state = 'sink'; drop.timer = SINK;
+      idolCol.x = drop.zx; idolCol.z = drop.zz; idolCol.top = drop.zy + 9;
+      for (const car of cars) {
+        if (!car || car.finished) continue;
+        const dx = car.x - drop.zx, dz = car.z - drop.zz, d = Math.hypot(dx, dz);
+        if (d > drop.R + 1.2 || Math.abs(car.y - drop.zy) > 6) continue;
+        const s = ts(drop.tz), nx = d > 0.1 ? dx / d : -s.dz * Math.sign(-drop.zl), nz = d > 0.1 ? dz / d : s.dx * Math.sign(-drop.zl);
+        fx.hit(car, { stun: 1.0, push: 7, nx, nz, label: 'CRUSHED BY CTHULHU!', color: '#d8ff50' });
+      }
+      for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283; puff(drop.zx + Math.cos(a) * 4, drop.zy + 1.5, drop.zz + Math.sin(a) * 4); }
+      emit(drop.zx, drop.zy + 0.5, drop.zz, 70, 7);
+      fx.cue('impact');
+      return;
+    }
+    if (drop.state === 'sink') dropReset();
+  };
+  const dropDraw = (dt, time) => {
+    if (drop.state === 'wait') return;
+    const T = drop.timer;
+    let hy = drop.hy;
+    if (drop.state === 'warn') hy = drop.hy - 55 * Math.pow(1 - Math.min(1, (WARN - T) / RISE), 2);
+    if (drop.state === 'sink') hy = drop.hy - 60 * Math.min(1, Math.max(0, (SINK - T - 0.6) / 1.8));
+    headG.position.set(drop.hx + Math.sin(time * 0.8) * 0.8, hy, drop.hz);
+    headG.visible = hy > drop.hy - 58;
+    for (const e of headEyes) e.k = 0.7 + 0.3 * Math.abs(Math.sin(time * 6));
+    let iy = drop.top;
+    if (drop.state === 'warn') { iy = drop.top + Math.sin(time * 2) * 0.8; idol.rotation.y += dt * 0.8; }
+    else if (drop.state === 'fall') { const k = 1 - T / FALL; iy = drop.top + (drop.zy - drop.top) * k * k; }
+    else { const k = Math.max(0, (SINK - T - 1.0) / (SINK - 1.0)); iy = drop.zy - 10 * k * k; idol.rotation.z = 0.12 * k; idolCol.top = iy + 9; }
+    idol.position.set(drop.zx, iy, drop.zz);
+    if (tether.visible) { // a glowing strand from the head's face to the idol
+      const ax = headG.position.x, ay = headG.position.y + 2, az = headG.position.z, bx = idol.position.x, by = iy + 9, bz = idol.position.z;
+      scDeep_V.set(bx - ax, by - ay, bz - az); const l = scDeep_V.length(); scDeep_V.multiplyScalar(1 / l);
+      tether.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2); tether.quaternion.setFromUnitVectors(scDeep_V2.set(0, 1, 0), scDeep_V); tether.scale.set(1, l, 1);
+      tether.material.opacity = 0.3 + 0.2 * Math.sin(time * 9);
+    }
+    zoneM.visible = drop.state === 'warn' || drop.state === 'fall';
+    zoneM.material.opacity = 0.55 + 0.45 * Math.abs(Math.sin(time * (drop.state === 'fall' ? 16 : 6)));
+    zoneTex.rotation = -time * 1.2;
+  };
+
+  // ===== r2: giant crabs and prawns on the road (nitro crushes them, otherwise they block you) =====
+  const crit = [];
+  const crabG = (() => {
+    const parts = [], legs = [], cC = 0xd8582a, cU = 0xf0a070;
+    parts.push({ g: scDeep_sphere(1, 14, 8), m: scDeep_mat(0, 1.35, 0, 0, 0, 0, 1.9, 0.75, 1.4), c: cC });
+    for (let k = 0; k < 8; k++) { const a = (k / 7 - 0.5) * 2.4; parts.push({ g: new THREE.ConeGeometry(0.22, 0.7, 4), m: scDeep_mat(Math.sin(a) * 1.85, 1.45, Math.cos(a) * 1.3, Math.cos(a) * 1.2, 0, -Math.sin(a) * 1.2), c: 0xb84020 }); }
+    for (const sx of [-1, 1]) {
+      parts.push({ g: new THREE.CylinderGeometry(0.09, 0.09, 0.8, 4), m: scDeep_mat(sx * 0.45, 2.1, 1.15), c: cC });
+      parts.push({ g: scDeep_sphere(0.2, 6, 4), m: scDeep_mat(sx * 0.45, 2.5, 1.15), c: 0x101010 });
+      parts.push({ g: scDeep_limb([[sx * 1.3, 1.2, 0.9], [sx * 2.0, 1.5, 1.6], [sx * 2.2, 1.4, 2.3]], (u) => 0.32 - u * 0.08, { c: cC, n: 6, rad: 5 }) });
+      parts.push({ g: scDeep_sphere(1, 10, 6), m: scDeep_mat(sx * 2.25, 1.45, 2.85, 0, sx * 0.3, 0, 0.75, 0.55, 1.0), c: cC });
+      parts.push({ g: new THREE.ConeGeometry(0.22, 1.2, 5), m: scDeep_mat(sx * 2.15, 1.65, 3.9, Math.PI / 2 - 0.2, 0, 0), c: 0x3a1a10 });
+      parts.push({ g: new THREE.ConeGeometry(0.18, 1.0, 5), m: scDeep_mat(sx * 2.35, 1.2, 3.8, Math.PI / 2 + 0.25, 0, 0), c: 0x3a1a10 });
+      for (let k = 0; k < 4; k++) {
+        const z = 0.75 - k * 0.55;
+        legs.push({ g: scDeep_limb([[sx * 1.5, 1.15, z], [sx * 2.7, 1.9, z * 1.25], [sx * 3.4, 0.05, z * 1.45]], (u) => 0.2 - u * 0.1, { c: k % 2 ? cC : cU, n: 6, rad: 4, wave: { dir: [0, 0.5, 0.5], ph: k * 1.6 + (sx > 0 ? Math.PI : 0), amp: 0.5, pw: 1 } }) });
+      }
+    }
+    const g = scDeep_merge(parts.map((p) => Object.assign(p, {}))), lg = scDeep_merge(legs, true);
+    return { body: g, legs: lg };
+  })();
+  const shrG = (() => {
+    const parts = [], legs = [], cS = 0xff7a62, cL = 0xffc0a8;
+    parts.push({ g: scDeep_limb([[0, 1.3, 2.6], [0, 1.75, 1.0], [0, 1.65, -0.8], [0, 1.15, -2.4], [0, 0.7, -3.3]], (u) => 0.95 * (1 - u * 0.62), { c: cS, c2: cL, n: 16, rad: 9, ref: [0, -1, 0] }) });
+    parts.push({ g: new THREE.ConeGeometry(0.18, 1.8, 5), m: scDeep_mat(0, 1.55, 3.7, Math.PI / 2 - 0.15, 0, 0), c: cS });
+    for (const sx of [-1, 1]) {
+      parts.push({ g: new THREE.BoxGeometry(0.9, 0.08, 1.2), m: scDeep_mat(sx * 0.45, 0.65, -3.8, 0.4, sx * 0.4, 0), c: cS }); // tail fan
+      parts.push({ g: scDeep_sphere(0.22, 6, 4), m: scDeep_mat(sx * 0.5, 1.85, 2.6), c: 0x101010 });
+      parts.push({ g: scDeep_limb([[sx * 0.3, 1.6, 3.0], [sx * 1.2, 2.6, 2.2], [sx * 2.0, 3.0, -0.5], [sx * 2.4, 2.6, -3.5]], () => 0.05, { c: cL, n: 10, rad: 3 }) });
+      for (let k = 0; k < 5; k++) { const z = 1.6 - k * 0.6; legs.push({ g: scDeep_limb([[sx * 0.35, 1.1, z], [sx * 0.8, 0.5, z + 0.2], [sx * 0.9, 0.0, z + 0.35]], () => 0.09, { c: cL, n: 4, rad: 3, wave: { dir: [0, 0.2, 1], ph: k * 1.2, amp: 0.3, pw: 1 } }) }); }
+    }
+    return { body: scDeep_merge(parts), legs: scDeep_merge(legs, true) };
+  })();
+  const CR_N = 12, SH_N = 8;
+  const instBody = 'vec4 ip4 = vec4(0.0);\n#ifdef USE_INSTANCING\n ip4 = instanceMatrix[3];\n#endif\n';
+  const legMat = (key, w) => scDeep_hook(new THREE.MeshLambertMaterial({ vertexColors: true }), key, instBody + 'transformed += aWave.xyz * aS.y * sin(-uT * ' + w.toFixed(2) + ' + aWave.w + ip4.x * 0.9 + ip4.z * 0.7);\n', 0, true);
+  const mkIM = (g, mat, n) => { const im = new THREE.InstancedMesh(g, mat, n); im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); root.add(im); return im; };
+  const crabBody = mkIM(crabG.body, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x200804 }), CR_N), crabLegs = mkIM(crabG.legs, legMat('crabLeg', 9), CR_N);
+  const shrBody = mkIM(shrG.body, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x200a08 }), SH_N), shrLegs = mkIM(shrG.legs, legMat('shrLeg', 12), SH_N);
+  { const tint = [0xffffff, 0xffd0c0, 0xe0c0ff, 0xffe0a0]; for (let i = 0; i < CR_N; i++) { const c = new THREE.Color(tint[i % 4]); crabBody.setColorAt(i, c); crabLegs.setColorAt(i, c); } }
+  const critPlace = (c, first) => { // somewhere on the lap, away from the cars (focus) unless it is the race start
+    for (let k = 0; k < 30; k++) {
+      const t = Math.random(); const p = F(t, 0);
+      if (!first && Math.hypot(p.x - focus.x, p.z - focus.z) < 90) continue;
+      if (scDeep_SITES.some((s0) => { const d = t - s0; return d > -0.005 && d < 0.03; })) continue;
+      c.t = t; break;
+    }
+    const sd = Math.random() < 0.5 ? -1 : 1;
+    if (c.kind === 0) {
+      if (c.cross) { c.lat0 = -(HW - 1.5); c.lat1 = HW - 1.5; } else { c.lat0 = sd * HW * 0.55; c.lat1 = sd * (HW + 6); }
+      c.lat = c.lat0 + (c.lat1 - c.lat0) * Math.random(); c.dir = Math.random() < 0.5 ? -1 : 1; c.sp = 0.8 + Math.random() * 0.7;
+    } else { c.lat = sd * HW * (0.55 + Math.random() * 0.35); c.u = 0; c.dir = Math.random() < 0.5 ? -1 : 1; c.sp = 2.2 + Math.random() * 1.2; c.t0 = c.t; }
+    c.active = true; c.respawn = 0; c.pause = 0;
+  };
+  for (let i = 0; i < CR_N; i++) crit.push({ kind: 0, idx: i, cross: i < 3, R: 2.0, ph: Math.random() * 6 });
+  for (let i = 0; i < SH_N; i++) crit.push({ kind: 1, idx: i, R: 1.5, ph: Math.random() * 6 });
+  const critReset = () => crit.forEach((c) => critPlace(c, true));
+  critReset();
+  // shell fragments (pooled)
+  const FR_N = 180, frIM = mkIM(new THREE.TetrahedronGeometry(0.45, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x301008 }), FR_N);
+  const frag = []; for (let i = 0; i < FR_N; i++) { frag.push({ x: 0, y: -9999, z: 0, vx: 0, vy: 0, vz: 0, life: 0, rx: 0, ry: 0, s: 1 }); frIM.setColorAt(i, new THREE.Color(i % 3 ? 0xe86a3a : 0xffc090)); }
+  let frNext = 0;
+  const crushFx = (c) => {
+    for (let k = 0; k < 22; k++) { const f = frag[frNext]; frNext = (frNext + 1) % FR_N; f.x = c.x; f.y = c.y + 1.2; f.z = c.z; f.vx = (Math.random() - 0.5) * 12; f.vz = (Math.random() - 0.5) * 12; f.vy = 4 + Math.random() * 7; f.life = 1.4 + Math.random() * 0.8; f.s = 0.6 + Math.random() * 1.2; }
+    emit(c.x, c.y + 0.5, c.z, 18, 4); puff(c.x, c.y + 1, c.z);
+  };
+  const blk = new Map(); let blkToast = 0;
+  const critStep = (dt, cars, fx) => {
+    blkToast -= dt;
+    const P = fx.player;
+    for (const c of crit) {
+      if (!c.active) continue;
+      for (const car of cars) {
+        if (!car || car.finished || car.ghostT > 0 || car.penaltyT > 0) continue;
+        const dx = car.x - c.x, dz = car.z - c.z, R = c.R + 1.5;
+        if (dx * dx + dz * dz > R * R || Math.abs(car.y - c.y) > 3) continue;
+        if (car.nitroT > 0) { // CRUSH
+          c.active = false; c.respawn = 8; crushFx(c);
+          if (car.isPlayer || (P && Math.hypot(P.x - c.x, P.z - c.z) < 40)) fx.cue('crunch');
+          if (car.isPlayer) fx.score(car, 50, c.kind ? 'CRUSHED SHRIMP' : 'CRUSHED CRAB', '#ffb070');
+          break;
+        }
+        // BLOCKED: solid like a rock, strong slow-down (once per 0.6 s), no stun
+        const d = Math.sqrt(dx * dx + dz * dz) || 0.01, nx = dx / d, nz = dz / d;
+        car.x = c.x + nx * R; car.z = c.z + nz * R;
+        const vn = car.vx * nx + car.vz * nz;
+        if (vn < 0) { car.vx -= vn * nx; car.vz -= vn * nz; }
+        const now = clock, last = blk.get(car) || -9;
+        if (now - last > 0.6) {
+          blk.set(car, now);
+          // glance off sideways (toward the side the car is already on) so nobody stays pinned behind a crab
+          let px = Math.cos(car.angle), pz = -Math.sin(car.angle); if (px * nx + pz * nz < 0) { px = -px; pz = -pz; }
+          car.vx = car.vx * 0.4 + nx * 2.5 + px * 4; car.vz = car.vz * 0.4 + nz * 2.5 + pz * 4;
+        }
+        car.speed = car.vx * Math.sin(car.angle) + car.vz * Math.cos(car.angle);
+        if (car.isPlayer && blkToast <= 0) { blkToast = 2.5; fx.toast(car, c.kind ? 'BLOCKED BY A PRAWN - use nitro to crush it!' : 'BLOCKED BY A CRAB - use nitro to crush it!', '#ffb070'); }
+      }
+    }
+  };
+  const critDraw = (dt, time) => {
+    const m4 = scDeep_M4, q = scDeep_Q, ps = scDeep_P3, sc3 = scDeep_S3;
+    for (const c of crit) {
+      const im = c.kind ? shrBody : crabBody, il = c.kind ? shrLegs : crabLegs;
+      if (!c.active) {
+        c.respawn -= dt;
+        if (c.respawn <= 0) critPlace(c, false);
+        m4.makeScale(0, 0, 0); im.setMatrixAt(c.idx, m4); il.setMatrixAt(c.idx, m4); continue;
+      }
+      let p, yaw, hop = 0;
+      if (c.kind === 0) { // crab: walks sideways across its band, pausing at the ends
+        if (c.pause > 0) c.pause -= dt;
+        else {
+          c.lat += c.dir * c.sp * dt;
+          const lo = Math.min(c.lat0, c.lat1), hi = Math.max(c.lat0, c.lat1);
+          if (c.lat < lo || c.lat > hi) { c.lat = Math.max(lo, Math.min(hi, c.lat)); c.dir = -c.dir; c.pause = 1 + Math.random() * 2.5; }
+        }
+        p = F(c.t, c.lat); yaw = p.a + Math.sin(time * 0.7 + c.ph) * 0.25;
+      } else { // prawn: hops along the road edge, back and forth over ~30 m
+        c.u += c.dir * c.sp * dt;
+        if (Math.abs(c.u) > 15) { c.u = Math.sign(c.u) * 15; c.dir = -c.dir; }
+        c.t = c.t0 + c.u / L;
+        p = F(c.t, c.lat); yaw = p.a + (c.dir > 0 ? 0 : Math.PI);
+        hop = Math.abs(Math.sin(time * 4 + c.ph)) * 1.3;
+      }
+      const onRoad = Math.abs(c.lat) <= HW + 0.5;
+      c.x = p.x; c.z = p.z; c.y = onRoad ? p.y : gh(p.x, p.z);
+      q.setFromAxisAngle(scDeep_V.set(0, 1, 0), yaw);
+      m4.compose(ps.set(c.x, c.y + hop + 0.05, c.z), q, sc3.set(1.2, 1.2, 1.2));
+      im.setMatrixAt(c.idx, m4); il.setMatrixAt(c.idx, m4);
+    }
+    for (const im of [crabBody, crabLegs, shrBody, shrLegs]) im.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < FR_N; i++) {
+      const f = frag[i];
+      if (f.life <= 0) { scDeep_M4.makeScale(0, 0, 0); frIM.setMatrixAt(i, scDeep_M4); continue; }
+      f.life -= dt; f.vy -= 9 * dt; f.vx *= 0.97; f.vz *= 0.97;
+      f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt; f.rx += dt * 7; f.ry += dt * 5;
+      scDeep_E.set(f.rx, f.ry, 0); scDeep_Q.setFromEuler(scDeep_E);
+      const k = f.life > 0 ? f.s * Math.min(1, f.life * 2) : 0;
+      scDeep_M4.compose(scDeep_P3.set(f.x, f.y, f.z), scDeep_Q, scDeep_S3.set(k, k, k)); frIM.setMatrixAt(i, scDeep_M4);
+    }
+    frIM.instanceMatrix.needsUpdate = true;
+  };
+  upd.push((dt, time) => { critDraw(dt, time); dropDraw(dt, time); });
+
   // ===== merged ruins meshes =====
   if (stone.length) {
     const sm = new THREE.Mesh(scDeep_merge(stone), new THREE.MeshLambertMaterial({ map: scDeep_stoneTex(api), vertexColors: true }));
@@ -6944,9 +7365,11 @@ function scDeep_build(root, api) {
     step(dt, cars, fx) {
       lastStep = clock;
       sitesUpdate(dt, clock, fx, cars);
+      dropStep(dt, cars, fx);
+      critStep(dt, cars, fx);
     },
-    reset() { resetSites(); for (let i = 0; i < BN; i++) { bLife[i] = 0; bPos[i * 3 + 1] = -9999; } },
-    _sites: sites, // (for tests)
+    reset() { resetSites(); dropReset(); critReset(); blk.clear(); for (let i = 0; i < BN; i++) { bLife[i] = 0; bPos[i * 3 + 1] = -9999; } },
+    _sites: sites, _drop: drop, _crit: crit, // (for tests)
     buildInfo: { ms: performance.now() - T0 }
   };
 }
@@ -6968,27 +7391,29 @@ worldRegisterScene({
 // golden pillars, angels with flapping wings, rainbows, god rays. Zones: nitro = holy light, ice = cloud slick,
 // water = mist pool. All identifiers are prefixed scHvn_ / SCHVN_.
 
-const SCHVN_PTS = [[-150, 18, 120], [-150, 20, 30], [-85, 26, -45], [-110, 36, -125], [-60, 48, -215], [30, 58, -240],
-  [110, 66, -180], [100, 60, -100], [60, 46, -30], [120, 30, 60], [160, 16, 160], [80, 6, 230], [-60, 8, 225], [-140, 14, 190]];
+const SCHVN_PTS = [[-150, 18, 120], [-150, 20, 30], [-92, 26, -50], [-110, 36, -125], [-60, 48, -215], [30, 58, -240],
+  [110, 66, -180], [100, 60, -100], [68, 46, -30], [120, 30, 65], [160, 16, 160], [80, 6, 230], [-60, 8, 225], [-140, 14, 190]];
+const SCHVN_HW = 12.5; // v6.1: slightly wider road (25 m) with balustrades along both edges
 
 const SCHVN_LAYOUT = {
-  crests: [[0.600, 0.012, 3], [0.740, 0.012, 3.5]],
+  halfWidth: SCHVN_HW,
+  crests: [[0.600, 0.012, 3], [0.740, 0.014, 2.5]],
   zones: [
-    { type: 'nitro', t0: 0.040, t1: 0.055, l0: -5, l1: 5 },
-    { type: 'nitro', t0: 0.245, t1: 0.260, l0: -5, l1: 5 },
-    { type: 'nitro', t0: 0.445, t1: 0.460, l0: -5, l1: 5 },
-    { type: 'nitro', t0: 0.565, t1: 0.580, l0: -5, l1: 5 },
-    { type: 'nitro', t0: 0.840, t1: 0.855, l0: -5, l1: 5 },
-    { type: 'nitro', t0: 0.955, t1: 0.968, l0: -5, l1: 5 },
-    { type: 'ice',   t0: 0.300, t1: 0.330, l0: -11, l1: 3 },
-    { type: 'ice',   t0: 0.655, t1: 0.685, l0: -3, l1: 11 },
-    { type: 'ice',   t0: 0.905, t1: 0.930, l0: -11, l1: 4 },
-    { type: 'water', t0: 0.170, t1: 0.195, l0: -11, l1: 11 },
-    { type: 'water', t0: 0.505, t1: 0.530, l0: -11, l1: 2 },
-    { type: 'water', t0: 0.795, t1: 0.820, l0: -2, l1: 11 }
+    { type: 'nitro', t0: 0.040, t1: 0.055, l0: -6, l1: 6 },
+    { type: 'nitro', t0: 0.245, t1: 0.260, l0: -6, l1: 6 },
+    { type: 'nitro', t0: 0.445, t1: 0.460, l0: -6, l1: 6 },
+    { type: 'nitro', t0: 0.565, t1: 0.580, l0: -6, l1: 6 },
+    { type: 'nitro', t0: 0.840, t1: 0.855, l0: -6, l1: 6 },
+    { type: 'nitro', t0: 0.955, t1: 0.968, l0: -6, l1: 6 },
+    { type: 'ice',   t0: 0.300, t1: 0.330, l0: -12.5, l1: 4 },
+    { type: 'ice',   t0: 0.655, t1: 0.685, l0: -4, l1: 12.5 },
+    { type: 'ice',   t0: 0.905, t1: 0.930, l0: -12.5, l1: 5 },
+    { type: 'water', t0: 0.170, t1: 0.195, l0: -12.5, l1: 12.5 },
+    { type: 'water', t0: 0.505, t1: 0.530, l0: -12.5, l1: 3 },
+    { type: 'water', t0: 0.795, t1: 0.820, l0: -3, l1: 12.5 }
   ],
-  obst: [[0.075, 6, 0], [0.110, -6, 1], [0.155, 5, 2], [0.225, -6, 0], [0.275, 6, 1], [0.345, -5, 2], [0.395, 6, 0],
-    [0.425, -6, 1], [0.475, 5, 2], [0.545, -6, 0], [0.625, 6, 1], [0.700, -5, 2], [0.765, 6, 0], [0.870, -6, 1], [0.920, 6, 2]],
+  obst: [[0.075, 7, 0], [0.110, -8, 1], [0.155, 6, 2], [0.225, -7, 0], [0.275, 8, 1], [0.345, -6, 2], [0.395, 8, 0],
+    [0.425, -8, 1], [0.475, 6, 2], [0.545, -7, 0], [0.625, 8, 1], [0.700, -6, 2], [0.765, 7, 0], [0.870, -8, 1], [0.920, 8, 2]],
   cans: [[0.600, 0], [0.740, 0], [0.090, 0], [0.210, -3], [0.210, 3], [0.320, 5], [0.410, 0], [0.490, -3],
     [0.660, -5], [0.830, 3], [0.900, 0], [0.985, -3]],
   peaks: null, hs: 0.14, baseK: 0.4
@@ -7071,7 +7496,8 @@ function scHvn_marbleTex() {
   g.fillRect(84, 0, 1.5, 512); g.fillRect(171, 0, 1.5, 512);
   g.fillStyle = '#d2a63a'; // gold inlay: centre dashes and edge lines
   g.fillRect(125, 34, 6, 188); g.fillRect(125, 290, 6, 188);
-  g.fillStyle = '#c89a30'; g.fillRect(9, 0, 3, 512); g.fillRect(244, 0, 3, 512);
+  g.fillStyle = '#e0ae36'; g.fillRect(0, 0, 9, 512); g.fillRect(247, 0, 9, 512); // gold borders (~1 m)
+  g.fillStyle = '#c89a30'; g.fillRect(13, 0, 2, 512); g.fillRect(241, 0, 2, 512);
   const t = world_tex(c); t.anisotropy = 8; return t;
 }
 function scHvn_puffTex(base) { // soft cloud blobs on transparent (or on a translucent white base)
@@ -7251,8 +7677,8 @@ function scHvn_build(root, api) {
     const step = 4.6, nS = Math.floor(L / step);
     for (let i = 0; i < nS; i++) for (const sd of [-1, 1]) {
       const t = (i + R() * 0.5) / nS, sx = 2.2 + R() * 1.6, s = ts(t);
-      const lat = sd * (hw + 1.0 + sx * 0.85);
-      near.push([s.x - s.dz * lat, s.y - 0.55 + R() * 0.3, s.z + s.dx * lat, Math.atan2(s.dx, s.dz), sx, 1.0 + R() * 0.9, 2.8 + R() * 2]);
+      const lat = sd * (hw + 1.9 + sx * 0.9);
+      near.push([s.x - s.dz * lat, s.y - 0.95 + R() * 0.3, s.z + s.dx * lat, Math.atan2(s.dx, s.dz), sx, 1.0 + R() * 0.9, 2.8 + R() * 2]);
       if (i % 2 === 0) {
         const sx2 = 4 + R() * 3, lat2 = sd * (hw + 6 + sx2 * 0.6 + R() * 3);
         near.push([s.x - s.dz * lat2, s.y - 2.6 - R() * 1.5, s.z + s.dx * lat2, R() * 6.28, sx2, 2 + R() * 1.5, sx2 * 0.9]);
@@ -7260,7 +7686,7 @@ function scHvn_build(root, api) {
     }
     // summit cloud island: big masses piled around and under the road
     for (let i = 0; i < 90; i++) {
-      const t = 0.385 + R() * 0.085, sd = R() < 0.5 ? -1 : 1, s = ts(t), lat = sd * (15 + R() * 45), sc = 7 + R() * 10;
+      const t = 0.385 + R() * 0.085, sd = R() < 0.5 ? -1 : 1, s = ts(t), lat = sd * (hw + 4 + R() * 45), sc = 7 + R() * 10;
       big.push([s.x - s.dz * lat, s.y - 3.5 - sc * 0.5 - R() * 14, s.z + s.dx * lat, R() * 6.28, sc * 1.2, sc * 0.6, sc]);
     }
     // the sea: scattered cumulus on the cloud surface, bigger far away
@@ -7268,8 +7694,8 @@ function scHvn_build(root, api) {
       const a = R() * 6.283, d = 40 + Math.pow(R(), 0.7) * 820, x = Math.cos(a) * d, z = Math.sin(a) * d;
       const q = api.trackQuery(x, z), sc = 9 + R() * 16 + d * 0.02;
       let y = natural(x, z) - 1.5;
-      if (q.dist < 30 + sc) { if (q.y - y < 12 + sc) continue; }
-      if (q.dist < 45) y = Math.min(y, q.y - 6 - sc * 0.6);
+      if (q.dist < hw + 19 + sc) { if (q.y - y < 12 + sc) continue; }
+      if (q.dist < hw + 34) y = Math.min(y, q.y - 6 - sc * 0.6);
       (d > 260 ? farL : big).push([x, y, z, R() * 6.28, sc * 1.3, sc * (0.35 + R() * 0.2), sc]); n++;
     }
     const mk = (geo, list) => {
@@ -7297,9 +7723,57 @@ function scHvn_build(root, api) {
     add(new THREE.Mesh(g, lambertVC({ side: THREE.DoubleSide, emissive: 0x302820 })));
   }
 
+  // ---- balustrades along both edges: marble balusters, newel posts, a marble handrail with a glowing gold band,
+  //      a gold kerb; seg colliders keep cars on the road, all the way round ----
+  {
+    const RL = hw + 1.2, segLen = 4, nSeg = Math.round(L / segLen), gap = -1; // continuous (it runs inside the pearly-gate posts)
+    const hand = [], hc = [], glow = [], balP = [], newP = [];
+    const cM = new THREE.Color(0xf4efe6), cG = new THREE.Color(0xe2b13e);
+    const quad = (arr, col, a, b, c, d) => { arr.push(...a, ...b, ...c, ...a, ...c, ...d); if (col) for (let k = 0; k < 6; k++) col.push(col.c.r, col.c.g, col.c.b); };
+    for (const sd of [-1, 1]) for (let i = 0; i < nSeg; i++) {
+      const t0 = i / nSeg, t1 = (i + 1) / nSeg;
+      if (t0 < gap || t1 > 1 - gap) continue;
+      const a = ts(t0), b = ts(t1);
+      const P = (s0, lat, y) => [s0.x - s0.dz * lat, s0.y + y, s0.z + s0.dx * lat];
+      const li = sd * (RL - 0.18), lo = sd * (RL + 0.18);
+      // handrail (top + inner + outer faces), kerb (inner face + top), glow band on the inner face
+      hc.c = cM;
+      quad(hand, hc, P(a, li, 1.18), P(b, li, 1.18), P(b, lo, 1.18), P(a, lo, 1.18));
+      quad(hand, hc, P(a, li, 0.98), P(b, li, 0.98), P(b, li, 1.18), P(a, li, 1.18));
+      quad(hand, hc, P(a, lo, 0.98), P(b, lo, 0.98), P(b, lo, 1.18), P(a, lo, 1.18));
+      hc.c = cG;
+      const ki = sd * (RL - 0.3);
+      quad(hand, hc, P(a, ki, 0.0), P(b, ki, 0.0), P(b, ki, 0.3), P(a, ki, 0.3));
+      quad(hand, hc, P(a, ki, 0.3), P(b, ki, 0.3), P(b, lo, 0.3), P(a, lo, 0.3));
+      const gi = sd * (RL - 0.2);
+      quad(glow, null, P(a, gi, 1.0), P(b, gi, 1.0), P(b, gi, 1.13), P(a, gi, 1.13));
+      if (i % 6) balP.push(P(ts((t0 + t1) / 2), sd * RL, 0.3));
+      if (i % 6 === 0) newP.push(P(a, sd * RL, 0));
+      colliders.push({ kind: 'seg', ax: a.x - a.dz * sd * RL, az: a.z + a.dx * sd * RL, bx: b.x - b.dz * sd * RL, bz: b.z + b.dx * sd * RL, r: 0.3, top: Math.max(a.y, b.y) + 3 });
+    }
+    const g1 = new THREE.BufferGeometry();
+    g1.setAttribute('position', new THREE.Float32BufferAttribute(hand, 3)); g1.setAttribute('color', new THREE.Float32BufferAttribute(hc, 3)); g1.computeVertexNormals();
+    add(new THREE.Mesh(g1, lambertVC({ side: THREE.DoubleSide, emissive: 0x3a3428 })));
+    const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(glow, 3));
+    add(new THREE.Mesh(g2, new THREE.MeshBasicMaterial({ color: 0xffd257, side: THREE.DoubleSide })));
+    // balusters (vase profile) and newel posts with gold caps, instanced
+    const prof = [[0.0, 0], [0.13, 0], [0.13, 0.06], [0.08, 0.14], [0.12, 0.36], [0.07, 0.62], [0.11, 0.68], [0.11, 0.7], [0, 0.7]].map(v => new THREE.Vector2(v[0], v[1]));
+    const balG = new THREE.LatheGeometry(prof, 6);
+    const bal = new THREE.InstancedMesh(balG, new THREE.MeshLambertMaterial({ color: 0xf7f3ec, emissive: 0x3a3428 }), balP.length);
+    balP.forEach((q, i) => bal.setMatrixAt(i, scHvn_m4(q[0], q[1], q[2])));
+    add(bal);
+    const NP = [];
+    NP.push({ g: new THREE.BoxGeometry(0.62, 1.3, 0.62), m: scHvn_m4(0, 0.65, 0), c: 0xf7f3ec });
+    NP.push({ g: new THREE.BoxGeometry(0.74, 0.12, 0.74), m: scHvn_m4(0, 1.34, 0), c: SCHVN_GOLD });
+    NP.push({ g: new THREE.SphereGeometry(0.2, 8, 6), m: scHvn_m4(0, 1.55, 0), c: 0xffe38a });
+    const newel = new THREE.InstancedMesh(scHvn_merge(NP), lambertVC({ emissive: 0x3a3428 }), newP.length);
+    newP.forEach((q, i) => newel.setMatrixAt(i, scHvn_m4(q[0], q[1], q[2])));
+    add(newel);
+  }
+
   // ---- pearly gates over the start line ----
   {
-    const s0 = ts(0), yaw = Math.atan2(s0.dx, s0.dz), P = [], PX = 14.5, H = 11;
+    const s0 = ts(0), yaw = Math.atan2(s0.dx, s0.dz), P = [], PX = hw + 3.5, H = 11;
     for (const sx of [-PX, PX]) {
       P.push({ g: new THREE.BoxGeometry(3.4, 1.6, 3.4), m: scHvn_m4(sx, 0.8, 0), c: SCHVN_MARBLE });
       P.push({ g: new THREE.BoxGeometry(3.0, 0.4, 3.0), m: scHvn_m4(sx, 1.8, 0), c: SCHVN_GOLD });
@@ -7350,7 +7824,7 @@ function scHvn_build(root, api) {
     const secs = [[0.010, 0.062], [0.388, 0.468], [0.862, 0.938]], list = [];
     for (const [a, b] of secs) {
       const n = Math.max(2, Math.round((b - a) * L / 16));
-      for (let i = 0; i <= n; i++) for (const sd of [-1, 1]) list.push(scHvn_at(ts, a + (b - a) * i / n, sd * 16.5, 0));
+      for (let i = 0; i <= n; i++) for (const sd of [-1, 1]) list.push(scHvn_at(ts, a + (b - a) * i / n, sd * (hw + 5.5), 0));
     }
     const P = [];
     P.push({ g: new THREE.CylinderGeometry(1.3, 1.5, 1.2, 12), m: scHvn_m4(0, -0.2, 0), c: 0xf3ead8 });
@@ -7412,7 +7886,7 @@ function scHvn_build(root, api) {
     };
     band(210, 240, -20, -30, -470, 0, 64);
     band(150, 172, 380, -20, 60, -Math.PI / 2, 56);
-    const rs = scHvn_at(ts, 0.635, 0, 0); band(17, 20, rs.x, rs.y - 3, rs.z, Math.atan2(rs.s.dx, rs.s.dz), 40);
+    const rs = scHvn_at(ts, 0.635, 0, 0); band(hw + 6, hw + 9, rs.x, rs.y - 3, rs.z, Math.atan2(rs.s.dx, rs.s.dz), 40);
     const rb = new THREE.Mesh(scHvn_merge(P), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide, fog: false }));
     add(rb);
     upd.push((dt, time) => { rb.material.opacity = 0.36 + 0.07 * Math.sin(time * 0.6); });
@@ -7480,7 +7954,7 @@ function scHvn_build(root, api) {
     const wings = new THREE.InstancedMesh(wingGeo, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x6a6070, side: THREE.DoubleSide }), n * 2);
     body.frustumCulled = halos.frustumCulled = wings.frustumCulled = false;
     add(body); add(halos); add(wings);
-    for (let i = 0; i < nEsc; i++) ang.list.push({ esc: true, t0: i / nEsc, lat: (i % 2 ? 1 : -1) * (22 + (i % 3) * 4), hy: 12 + (i % 3) * 3, ph: i * 1.3, sc: 1.9 });
+    for (let i = 0; i < nEsc; i++) ang.list.push({ esc: true, t0: i / nEsc, lat: (i % 2 ? 1 : -1) * (hw + 11 + (i % 3) * 4), hy: 12 + (i % 3) * 3, ph: i * 1.3, sc: 1.9 });
     for (const c of circ) ang.list.push({ esc: false, cx: c[0], cy: c[1], cz: c[2], r: c[3], w: c[4], ph: R() * 6.28, sc: c[3] > 100 ? 2.6 : 2.0 });
     const M = new THREE.Matrix4(), T = new THREE.Matrix4(), Ry = new THREE.Matrix4(), Sm = new THREE.Matrix4(), Hx = new THREE.Matrix4().makeRotationX(Math.PI / 2);
     const e = new THREE.Euler(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sv = new THREE.Vector3();
@@ -7562,8 +8036,9 @@ worldRegisterScene({
 // Gate of hell over the start, a plunge from the crater rim into a caldera, switchbacks over lava fields, a rib-cage bone
 // bridge with a jump over a lava chasm. Fire geysers erupt on the road (telegraphed by glowing cracks and a rumble).
 // Every top-level name uses the private prefix scHel_ / SCHEL_.
-const SCHEL_PTS = [[-180, 38, 110], [-165, 46, -80], [-80, 44, -178], [39, 20, -204], [206, 3, -174], [219, 4, -129], [188, 7, -97],
-  [42, 13, -111], [15, 17, -85], [26, 21, -35], [158, 29, 38], [154, 34, 130], [10, 22, 160], [-125, 30, 170]];
+const SCHEL_PTS = [[-180, 38, 110], [-165, 46, -80], [-84, 44, -176], [51, 20, -214], [206, 3, -174], [217, 4, -129], [187, 7, -97],
+  [47, 13, -112], [17, 17, -83], [21, 21, -39], [161, 29, 48], [156, 34, 129], [17, 22, 160], [-124, 30, 170]];
+const SCHEL_HW = 12.5; // v6.1: a slightly wider road (half-width in m)
 const SCHEL_LAYOUT = {
   crests: [[0.190, 0.011, 3], [0.845, 0.012, 4]],
   zones: [
@@ -7574,21 +8049,21 @@ const SCHEL_LAYOUT = {
     { type: 'nitro', t0: 0.660, t1: 0.674, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.790, t1: 0.804, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.955, t1: 0.968, l0: -5, l1: 5 },
-    { type: 'fire', t0: 0.282, t1: 0.305, l0: -11, l1: 1 },    // plunge into the caldera: left half burns
-    { type: 'fire', t0: 0.405, t1: 0.440, l0: 3, l1: 11 },     // hairpin A: lava on the inside
-    { type: 'fire', t0: 0.565, t1: 0.600, l0: -11, l1: -3 },   // hairpin B: lava on the inside
-    { type: 'fire', t0: 0.848, t1: 0.862, l0: -11, l1: 7 },    // lava chasm after the jump (right edge stays clear)
-    { type: 'fire', t0: 0.900, t1: 0.925, l0: 1, l1: 11 }
+    { type: 'fire', t0: 0.282, t1: 0.305, l0: -12.5, l1: 0 },    // plunge into the caldera: left half burns
+    { type: 'fire', t0: 0.405, t1: 0.440, l0: 4, l1: 12.5 },   // hairpin A: lava on the inside (outer 16 m clear)
+    { type: 'fire', t0: 0.565, t1: 0.600, l0: -12.5, l1: -4 },   // hairpin B: lava on the inside
+    { type: 'fire', t0: 0.848, t1: 0.862, l0: -12.5, l1: 6 },  // lava chasm after the jump (right 6.5 m stay clear)
+    { type: 'fire', t0: 0.900, t1: 0.925, l0: 2, l1: 12.5 }
   ],
-  obst: [[0.085, 6, 0], [0.110, -6, 1], [0.165, 6, 2], [0.215, -6, 0], [0.330, 6, 1], [0.378, -6, 2], [0.462, 6, 0],
-    [0.530, 6, 1], [0.546, -6, 0], [0.645, -6, 2], [0.692, 6, 0], [0.780, -6, 1], [0.815, 6, 2], [0.880, -6, 0], [0.940, 6, 1]],
+  obst: [[0.085, 6.5, 0], [0.110, -6.5, 1], [0.165, 6.5, 2], [0.215, -6.5, 0], [0.330, 6.5, 1], [0.378, -6.5, 2], [0.462, 7, 0],
+    [0.530, 6.5, 1], [0.546, -6.5, 0], [0.645, -6.5, 2], [0.692, 6.5, 0], [0.780, -6.5, 1], [0.815, 7, 2], [0.880, -6.5, 0], [0.940, 6.5, 1]],
   cans: [[0.190, 0], [0.845, 0], [0.100, -3], [0.320, -4], [0.390, -3], [0.520, 0], [0.550, 3], [0.610, 3], [0.700, 4],
     [0.920, -5], [0.985, 0]],
-  peaks: null, hs: 1.0, baseK: 0.6
+  peaks: null, hs: 1.0, baseK: 0.6, halfWidth: SCHEL_HW
 };
 const SCHEL_GEYSER_T = [0.245, 0.475, 0.625, 0.760];
-const SCHEL_GEYSER_LAT = [-5.5, 0, 5.5];
-const SCHEL_GR = 4.4;          // geyser radius (m): covers ~9 of the 22 m road width
+const SCHEL_GEYSER_LANE = [-0.5, 0, 0.5]; // lanes as a fraction of the half-width
+const SCHEL_GR = 4.8;          // geyser radius (m): covers ~10 of the 25 m road width
 const SCHEL_WARN = 1.2, SCHEL_ERUPT = 1.5, SCHEL_HITWIN = 1.25;
 
 // ---------- small helpers ----------
@@ -7630,9 +8105,9 @@ function scHel_merge(parts) {
   return out;
 }
 const SCHEL_E = new THREE.Euler(), SCHEL_Q = new THREE.Quaternion(), SCHEL_V = new THREE.Vector3(), SCHEL_S = new THREE.Vector3();
-function scHel_m4(x, y, z, rx, ry, rz, sx, sy, sz) {
+function scHel_m4(x, y, z, rx, ry, rz, sx, sy, sz, out) {
   SCHEL_Q.setFromEuler(SCHEL_E.set(rx || 0, ry || 0, rz || 0, 'YXZ'));
-  return new THREE.Matrix4().compose(SCHEL_V.set(x, y, z), SCHEL_Q, SCHEL_S.set(sx || 1, sy == null ? (sx || 1) : sy, sz == null ? (sx || 1) : sz));
+  return (out || new THREE.Matrix4()).compose(SCHEL_V.set(x, y, z), SCHEL_Q, SCHEL_S.set(sx || 1, sy == null ? (sx || 1) : sy, sz == null ? (sx || 1) : sz));
 }
 // matrix that orients a unit Y-axis segment from a to b (for bones, horns, rails)
 function scHel_seg(ax, ay, az, bx, by, bz, r0) {
@@ -7879,34 +8354,36 @@ function scHel_build(root, api) {
   {
     const out = { p: [], uv: [], c: [] }, CS = 16;
     let seed = 1;
-    const rib = (t0, t1, l0, l1) => scHel_lavaRibbon(api, scHel_trackLine(api, t0, t1, (l0 + l1) / 2, 5), CS, Math.abs(l1 - l0) / 2, 0.35, 13.5, out, seed++ * 2.7);
-    rib(0.015, 0.165, -18, -32);
-    rib(0.065, 0.130, 19, 28);
-    rib(0.215, 0.340, -17, -32);
-    rib(0.235, 0.330, 17, 28);
-    rib(0.340, 0.405, 17, 40);
-    rib(0.455, 0.555, 18, 46);     // between switchback legs 1 and 2
-    rib(0.465, 0.550, -18, -42);   // between legs 2 and 3
-    rib(0.615, 0.700, 17, 30);
-    rib(0.705, 0.790, -17, -29);
-    rib(0.868, 0.935, -17, -30);
-    rib(0.935, 0.995, 17, 28);
+    const LD = hw + 2.5; // lava keeps clear of the road edge + safety wall
+    // side +1/-1, from hw+a to hw+b
+    const rib = (t0, t1, sd, a, b) => scHel_lavaRibbon(api, scHel_trackLine(api, t0, t1, sd * (hw + (a + b) / 2), 5), CS, (b - a) / 2, 0.35, LD, out, seed++ * 2.7);
+    rib(0.015, 0.165, -1, 7, 21);
+    rib(0.065, 0.130, 1, 8, 17);
+    rib(0.215, 0.340, -1, 6, 21);
+    rib(0.235, 0.330, 1, 6, 17);
+    rib(0.340, 0.405, 1, 6, 29);
+    rib(0.455, 0.555, 1, 7, 35);     // between switchback legs 1 and 2
+    rib(0.465, 0.550, -1, 7, 31);    // between legs 2 and 3
+    rib(0.615, 0.700, 1, 6, 19);
+    rib(0.705, 0.790, -1, 6, 18);
+    rib(0.868, 0.935, -1, 6, 19);
+    rib(0.935, 0.995, 1, 6, 17);
     // the lava chasm: a river crossing under the bone bridge, only as far as the ground stays low
     for (const sd of [-1, 1]) {
       const P = [], y0 = api.trackSample(0.8475).y;
       for (let k = 0; k <= 16; k++) {
-        const lat = sd * (11.5 + k * 5), p = scHel_at(api, 0.8475 + 0.0012 * Math.sin(k * 0.7) * sd, lat);
+        const lat = sd * (hw + 0.5 + k * 5), p = scHel_at(api, 0.8475 + 0.0012 * Math.sin(k * 0.7) * sd, lat);
         if (k > 6 && Math.abs(scHel_terrY(p.x, p.z) - y0) > 9) break;
         P.push({ x: p.x, z: p.z });
       }
       if (P.length > 2) {
         P.push({ x: P[P.length - 1].x + (P[P.length - 1].x - P[P.length - 2].x) * 0.5, z: P[P.length - 1].z + (P[P.length - 1].z - P[P.length - 2].z) * 0.5 });
-        scHel_lavaRibbon(api, P, CS, 8, 0.35, 11.6, out, sd * 3, false);
+        scHel_lavaRibbon(api, P, CS, 8, 0.35, hw + 0.6, out, sd * 3, false);
       }
     }
     // lakes inside the hairpins + a few far lakes in low ground
-    scHel_lavaLake(api, 186, -135, 24, 0.35, 13.5, CS, out);
-    scHel_lavaLake(api, 50, -73, 22, 0.35, 13.5, CS, out);
+    scHel_lavaLake(api, 186, -135, 26, 0.35, LD, CS, out);
+    scHel_lavaLake(api, 50, -73, 26, 0.35, LD, CS, out);
     const far = [];
     for (let i = 0; i < 400 && far.length < 7; i++) {
       const x = (R() * 2 - 1) * 560, z = (R() * 2 - 1) * 560, q = api.trackQuery(x, z);
@@ -7916,7 +8393,7 @@ function scHel_build(root, api) {
       if (!ok || far.some(f => Math.hypot(f[0] - x, f[1] - z) < 140)) continue;
       far.push([x, z]);
     }
-    for (const f of far) { const r = 26 + R() * 22; scHel_lavaLake(api, f[0], f[1], r, 0.45, 13.5, CS, out); reserve.push([f[0], f[1], r]); glowPts.push([f[0], scHel_terrY(f[0], f[1]) + 6, f[1], 90]); }
+    for (const f of far) { const r = 26 + R() * 22; scHel_lavaLake(api, f[0], f[1], r, 0.45, LD, CS, out); reserve.push([f[0], f[1], r]); glowPts.push([f[0], scHel_terrY(f[0], f[1]) + 6, f[1], 90]); }
     reserve.push([186, -135, 24], [50, -73, 22]);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(out.p, 3));
@@ -7932,7 +8409,7 @@ function scHel_build(root, api) {
 
   // ===== gate of hell over the start (faces the grid) =====
   {
-    const s = scHel_at(api, 0.004, 0), parts = [], gx = 16.5;
+    const s = scHel_at(api, 0.004, 0), parts = [], gx = hw + 5.5;
     const wpos = (lx) => ({ x: s.x + s.dz * lx, z: s.z - s.dx * lx }); // local x (rotation yaw) -> world
     for (const sd of [-1, 1]) {
       const x = sd * gx;
@@ -7952,7 +8429,8 @@ function scHel_build(root, api) {
     // crossbeam with downward teeth
     parts.push({ g: new THREE.BoxGeometry(2 * gx + 4, 2.6, 3), m: scHel_m4(0, 20, 0), c: 0x1e1418 });
     parts.push({ g: new THREE.BoxGeometry(2 * gx - 4, 1.2, 2.2), m: scHel_m4(0, 18.3, 0), c: 0x2a1e1c });
-    for (let k = 0; k < 11; k++) { const x = (k - 5) * 2.8; parts.push({ g: new THREE.ConeGeometry(0.55, 2.8 + (k % 2) * 1.5, 5), m: scHel_m4(x, 16.4 - (k % 2) * 0.75, 0, Math.PI, 0, 0), c: 0xcab890 }); }
+    const nT = Math.floor((gx - 2.5) / 2.8);
+    for (let k = -nT; k <= nT; k++) { const x = k * 2.8; parts.push({ g: new THREE.ConeGeometry(0.55, 2.8 + (Math.abs(k) % 2) * 1.5, 5), m: scHel_m4(x, 16.4 - (Math.abs(k) % 2) * 0.75, 0, Math.PI, 0, 0), c: 0xcab890 }); }
     const sk = [];
     scHel_skullParts(sk, 2.1, 0xcdbb94, 0x0a0505);
     const up = new THREE.Matrix4().makeTranslation(0, 24.6, 0.4);
@@ -7972,7 +8450,7 @@ function scHel_build(root, api) {
       eyeMat.color.setRGB(1, 0.2 + 0.1 * Math.sin(time * 4), 0.05);
     });
     // chains hanging from the beam (posed with the other chains below)
-    gateChains = [-12.5, -7, 7, 12.5].map(lx => { const w = wpos(lx); return { x: w.x, z: w.z, y: s.y + 17.6, n: 9 }; });
+    gateChains = [-(gx - 4), -(gx - 10), gx - 10, gx - 4].map(lx => { const w = wpos(lx); return { x: w.x, z: w.z, y: s.y + 17.6, n: 9 }; });
   }
 
   // ===== obsidian spikes (instanced) =====
@@ -7987,16 +8465,16 @@ function scHel_build(root, api) {
     };
     // clusters near the road (15-40 m) and a wide scatter
     for (let i = 0; i < 2600 && n < 300; i++) {
-      const t = R(), sd = R() < 0.5 ? -1 : 1, lat = sd * (16 + R() * 30), p = scHel_at(api, t, lat);
-      if (!clearOfRoad(p.x, p.z, 15.5) || !free(p.x, p.z, 3)) continue;
+      const t = R(), sd = R() < 0.5 ? -1 : 1, lat = sd * (hw + 5 + R() * 30), p = scHel_at(api, t, lat);
+      if (!clearOfRoad(p.x, p.z, hw + 4.5) || !free(p.x, p.z, 3)) continue;
       const r = 0.6 + R() * 1.6, h = 4 + R() * 12;
       place(p.x, p.z, r, h, 0.5);
-      for (let k = 0; k < 2; k++) { const ax = p.x + (R() - 0.5) * 5, az = p.z + (R() - 0.5) * 5; if (clearOfRoad(ax, az, 15)) place(ax, az, r * 0.5, h * (0.3 + R() * 0.4), 0.9); }
-      const q = api.trackQuery(p.x, p.z); if (q.dist < 22) colliders.push({ kind: 'circle', x: p.x, z: p.z, r: r * 0.9, top: p.y + h });
+      for (let k = 0; k < 2; k++) { const ax = p.x + (R() - 0.5) * 5, az = p.z + (R() - 0.5) * 5; if (clearOfRoad(ax, az, hw + 4)) place(ax, az, r * 0.5, h * (0.3 + R() * 0.4), 0.9); }
+      const q = api.trackQuery(p.x, p.z); if (q.dist < hw + 11) colliders.push({ kind: 'circle', x: p.x, z: p.z, r: r * 0.9, top: p.y + h });
     }
     for (let i = 0; i < 3000 && n < N; i++) {
       const x = (R() * 2 - 1) * 650, z = (R() * 2 - 1) * 650;
-      if (!clearOfRoad(x, z, 45) || !free(x, z, 4)) continue;
+      if (!clearOfRoad(x, z, hw + 34) || !free(x, z, 4)) continue;
       place(x, z, 2 + R() * 5, 12 + R() * 34, 0.35);
     }
     inst.count = n; inst.castShadow = true; inst.receiveShadow = true; root.add(inst);
@@ -8009,8 +8487,8 @@ function scHel_build(root, api) {
       [0.775, 1, 1.2], [0.880, -1, 1.0], [0.955, 1, 1.15], [0.835, -1, 1.5], [0.835, 1, 1.5]];
     const M = [];
     for (const [t, sd, sc] of spots) {
-      const lat = sd * (21 + sc * 2), p = scHel_at(api, t, lat);
-      if (!clearOfRoad(p.x, p.z, 18) || !free(p.x, p.z, 4)) continue;
+      const lat = sd * (hw + 10 + sc * 2), p = scHel_at(api, t, lat);
+      if (!clearOfRoad(p.x, p.z, hw + 7) || !free(p.x, p.z, 4)) continue;
       const y = Math.min(scHel_terrY(p.x, p.z), p.y + 0.5) - 0.3;
       M.push(scHel_m4(p.x, y, p.z, 0, p.yaw + (sd > 0 ? Math.PI / 2 : -Math.PI / 2), 0, sc));
       colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 2.6 * sc, top: y + 10 * sc });
@@ -8033,8 +8511,8 @@ function scHel_build(root, api) {
   {
     const spots = [];
     for (let i = 0; i < 26; i++) {
-      const t = 0.02 + i / 26 + (R() - 0.5) * 0.008, sd = i % 2 ? 1 : -1, lat = sd * 16.5, p = scHel_at(api, t, lat);
-      if (!clearOfRoad(p.x, p.z, 15.5) || !free(p.x, p.z, 2.5)) continue;
+      const t = 0.02 + i / 26 + (R() - 0.5) * 0.008, sd = i % 2 ? 1 : -1, lat = sd * (hw + 5.5), p = scHel_at(api, t, lat);
+      if (!clearOfRoad(p.x, p.z, hw + 4.5) || !free(p.x, p.z, 2.5)) continue;
       spots.push([p.x, Math.min(scHel_terrY(p.x, p.z), p.y + 0.3) - 0.2, p.z]); reserve.push([p.x, p.z, 2.5]);
       colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 1.7, top: p.y + 5 });
     }
@@ -8052,8 +8530,8 @@ function scHel_build(root, api) {
       flames.forEach((f, i) => {
         const w = Math.sin(time * f.sp + f.ph), w2 = Math.sin(time * f.sp * 1.7 + f.ph * 2);
         const h = f.h * (0.8 + 0.25 * w * w2 + 0.1 * w);
-        f1.setMatrixAt(i, m4.copy(scHel_m4(f.x, f.y, f.z, 0, time * 0.7 + f.ph, 0, 1 + 0.12 * w2, h, 1 + 0.12 * w)));
-        f2.setMatrixAt(i, m4.copy(scHel_m4(f.x, f.y, f.z, 0, -time + f.ph, 0, 1, h * 0.7, 1)));
+        f1.setMatrixAt(i, scHel_m4(f.x, f.y, f.z, 0, time * 0.7 + f.ph, 0, 1 + 0.12 * w2, h, 1 + 0.12 * w, m4));
+        f2.setMatrixAt(i, scHel_m4(f.x, f.y, f.z, 0, -time + f.ph, 0, 1, h * 0.7, 1, m4));
       });
       f1.instanceMatrix.needsUpdate = true; f2.instanceMatrix.needsUpdate = true;
     });
@@ -8061,7 +8539,7 @@ function scHel_build(root, api) {
 
   // ===== rib-cage bone bridge over the lava chasm + bone railings =====
   {
-    const ribG = new THREE.TorusGeometry(15.2, 0.62, 5, 22, Math.PI);
+    const RR = hw + 4.2, ribG = new THREE.TorusGeometry(RR, 0.62, 5, 22, Math.PI);
     const spots = [];
     for (let k = 0; k < 8; k++) spots.push(0.8305 + k * 0.0042);
     const ribs = new THREE.InstancedMesh(ribG, boneMat, spots.length);
@@ -8070,27 +8548,27 @@ function scHel_build(root, api) {
     const spike = new THREE.InstancedMesh(new THREE.ConeGeometry(0.55, 2.6, 5), boneMat, spots.length);
     spots.forEach((t, i) => {
       const p = scHel_at(api, t, 0);
-      const m = scHel_m4(p.x, p.y - 0.8, p.z, 0, p.yaw, 0, 1, 1.28 - 0.04 * Math.abs(i - 3.5), 1);
+      const m = scHel_m4(p.x, p.y - 0.8, p.z, 0, p.yaw, 0, 1, 1.18 - 0.04 * Math.abs(i - 3.5), 1);
       ribs.setMatrixAt(i, m);
-      const top = (15.2 * (1.28 - 0.04 * Math.abs(i - 3.5))) + p.y - 0.8;
+      const top = (RR * (1.18 - 0.04 * Math.abs(i - 3.5))) + p.y - 0.8;
       vert.setMatrixAt(i * 2, scHel_m4(p.x, top + 0.9, p.z, 0, p.yaw, 0));
       const p2 = scHel_at(api, t + 0.0021, 0);
       vert.setMatrixAt(i * 2 + 1, scHel_m4(p2.x, top + 0.7, p2.z, 0, p2.yaw, 0, 0.7));
       spike.setMatrixAt(i, scHel_m4(p.x, top + 2.4, p.z, -0.5, p.yaw, 0));
-      for (const sd of [-1, 1]) { const f = scHel_at(api, t, sd * 15.2); colliders.push({ kind: 'circle', x: f.x, z: f.z, r: 1.0, top: p.y + 6 }); }
+      for (const sd of [-1, 1]) { const f = scHel_at(api, t, sd * RR); colliders.push({ kind: 'circle', x: f.x, z: f.z, r: 1.0, top: p.y + 6 }); }
     });
     ribs.castShadow = true; root.add(ribs, vert, spike);
     // a horned skull crowning the entrance of the rib cage
     const sp = [];
     scHel_skullParts(sp, 1.6, 0xd6c49c, 0x0a0505);
-    const p0 = scHel_at(api, 0.8285, 0), topY = p0.y - 0.8 + 15.2 * 1.14;
+    const p0 = scHel_at(api, 0.8285, 0), topY = p0.y - 0.8 + RR * 1.04;
     const sk = new THREE.Mesh(scHel_merge(sp), vcMat); sk.position.set(p0.x, topY + 2.2, p0.z); sk.rotation.y = p0.yaw + Math.PI; sk.castShadow = true; root.add(sk);
     for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), eyeMat); e.position.set(sx * 0.55 * 1.6, 0, 1.25 * 1.6); sk.add(e); }
     glowPts.push([p0.x, topY + 2.2, p0.z, 14]);
     // bone balustrade on both edges of the bridge
     const posts = [], rails = [];
     for (let t = 0.8285; t <= 0.8625; t += 2.4 / L) for (const sd of [-1, 1]) {
-      const p = scHel_at(api, t, sd * 12.7), n = scHel_at(api, t + 2.4 / L, sd * 12.7);
+      const p = scHel_at(api, t, sd * (hw + 1.2)), n = scHel_at(api, t + 2.4 / L, sd * (hw + 1.2));
       posts.push(scHel_m4(p.x, p.y + 0.75, p.z, 0, 0, 0, 1));
       if (t + 2.4 / L <= 0.8626) rails.push(scHel_seg(p.x, p.y + 1.45, p.z, n.x, n.y + 1.45, n.z, 1));
     }
@@ -8102,9 +8580,51 @@ function scHel_build(root, api) {
     rails.forEach((m, i) => rm.setMatrixAt(i, m));
     root.add(pm, knob, rm);
     for (const sd of [-1, 1]) for (let t = 0.8285; t < 0.862; t += 0.006) {
-      const a = scHel_at(api, t, sd * 13.1), b = scHel_at(api, Math.min(0.8625, t + 0.006), sd * 13.1);
-      colliders.push({ kind: 'seg', ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.5, top: a.y + 1.6 });
+      const a = scHel_at(api, t, sd * (hw + 1.3)), b = scHel_at(api, Math.min(0.8625, t + 0.006), sd * (hw + 1.3));
+      colliders.push({ kind: 'seg', ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.55, top: Math.max(a.y, b.y) + 8 }); // tall: holds jumping cars too
     }
+  }
+
+  // ===== safety walls at the road edges (|lateral| = hw + 1.3): low obsidian kerbs with a glowing cap, chained
+  // barriers along the caldera plunge; the bone bridge has its own railing. Everything is instanced (4 draw calls).
+  {
+    const WL = hw + 1.3, step = 5 / L, RAIL_T0 = 0.8285, RAIL_T1 = 0.8625, CH_T0 = 0.195, CH_T1 = 0.405;
+    const OPEN_T0 = 0.950, OPEN_T1 = 1.190; // walls only on the dangerous part: rim, plunge, hairpins, switchbacks, jump
+    const kerb = [], cap = [], posts = [], links = [];
+    const inRange = (t, a, b) => t >= a - 1e-9 && t < b - 1e-9;
+    for (const sd of [-1, 1]) {
+      for (let t = OPEN_T1; t < OPEN_T0 + 1 - 1e-9; t += step) {
+        const u = t % 1, t2 = Math.min(t + step, OPEN_T0 + 1), u2 = t2 % 1;
+        if (inRange(u, RAIL_T0, RAIL_T1)) continue;
+        const a = scHel_at(api, u, sd * WL), b = scHel_at(api, u2, sd * WL);
+        const dx = b.x - a.x, dz = b.z - a.z, dy = b.y - a.y, h = Math.hypot(dx, dz) || 1;
+        colliders.push({ kind: 'seg', ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.55, top: Math.max(a.y, b.y) + 3.5 });
+        const yaw = Math.atan2(dx, dz), pitch = -Math.atan2(dy, h), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, mz = (a.z + b.z) / 2;
+        if (inRange(u, CH_T0, CH_T1)) { // chained barrier: iron posts with two sagging chains
+          posts.push(scHel_m4(a.x, a.y - 0.2, a.z, 0, yaw, 0));
+          for (const hy of [1.25, 0.6]) {
+            const sag = 0.45;
+            links.push(scHel_seg(a.x, a.y + hy, a.z, mx, my + hy - sag, mz, 1), scHel_seg(mx, my + hy - sag, mz, b.x, b.y + hy, b.z, 1));
+          }
+        } else {
+          kerb.push(scHel_m4(mx, my - 0.35, mz, pitch, yaw, 0, 1, 1, h + 0.12));
+          cap.push(scHel_m4(mx, my + 0.86, mz, pitch, yaw, 0, 1, 1, h + 0.12));
+        }
+      }
+    }
+    const kg = new THREE.BoxGeometry(1.1, 2.4, 1), cg = new THREE.BoxGeometry(0.5, 0.12, 1);
+    const km = new THREE.InstancedMesh(kg, obsMat, kerb.length); kerb.forEach((m, i) => km.setMatrixAt(i, m));
+    const capMat = new THREE.MeshBasicMaterial({ color: 0xffb040 });
+    const cm = new THREE.InstancedMesh(cg, capMat, cap.length); cap.forEach((m, i) => cm.setMatrixAt(i, m));
+    km.receiveShadow = true; root.add(km, cm);
+    const pg = new THREE.CylinderGeometry(0.22, 0.3, 3.4, 6);
+    const pm = new THREE.InstancedMesh(pg, ironMat, posts.length); posts.forEach((m, i) => pm.setMatrixAt(i, m));
+    const lg = new THREE.CylinderGeometry(0.09, 0.09, 1, 4);
+    const lm = new THREE.InstancedMesh(lg, ironMat, links.length); links.forEach((m, i) => lm.setMatrixAt(i, m));
+    const tipM = new THREE.InstancedMesh(new THREE.ConeGeometry(0.28, 0.7, 5), capMat, posts.length);
+    posts.forEach((m, i) => tipM.setMatrixAt(i, m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 1.95, 0))));
+    root.add(pm, lm, tipM);
+    upd.push((dt, time) => { const k = 0.85 + 0.15 * Math.sin(time * 3.3); capMat.color.setRGB(1, 0.62 * k + 0.1, 0.2 * k); });
   }
 
   // ===== gallows with hanging chains =====
@@ -8113,14 +8633,14 @@ function scHel_build(root, api) {
     const spots = [[0.050, 1], [0.160, -1], [0.232, 1], [0.315, -1], [0.480, -1], [0.615, 1], [0.690, -1], [0.785, 1], [0.905, -1], [0.975, -1]];
     const M = [];
     for (const [t, sd] of spots) {
-      const p = scHel_at(api, t, sd * 17.5);
-      if (!clearOfRoad(p.x, p.z, 16) || !free(p.x, p.z, 2)) continue;
+      const p = scHel_at(api, t, sd * (hw + 6.5));
+      if (!clearOfRoad(p.x, p.z, hw + 5) || !free(p.x, p.z, 2)) continue;
       const y = Math.min(scHel_terrY(p.x, p.z), p.y + 0.3) - 0.3;
       // local -x must point at the road: lateral direction toward the road is -sd
       const yaw = p.yaw + (sd > 0 ? Math.PI : 0);
       M.push(scHel_m4(p.x, y, p.z, 0, yaw, 0));
       colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 1.4, top: y + 13 });
-      const tip = scHel_at(api, t, sd * 12.4);
+      const tip = scHel_at(api, t, sd * (hw + 1.4));
       chains.push({ x: tip.x, z: tip.z, y: y + 12.0, n: 7 + (R() * 3 | 0) });
       reserve.push([p.x, p.z, 3]);
     }
@@ -8140,10 +8660,10 @@ function scHel_build(root, api) {
         const sw = 0.09 * Math.sin(time * 1.3 + c.ph), sw2 = 0.06 * Math.sin(time * 0.9 + c.ph * 1.7);
         for (let j = 0; j < c.n; j++) {
           const d = j * 0.58;
-          inst.setMatrixAt(k++, m4.copy(scHel_m4(c.x + Math.sin(sw) * d, c.y - d, c.z + Math.sin(sw2) * d, 0, j % 2 ? Math.PI / 2 : 0, sw)));
+          inst.setMatrixAt(k++, scHel_m4(c.x + Math.sin(sw) * d, c.y - d, c.z + Math.sin(sw2) * d, 0, j % 2 ? Math.PI / 2 : 0, sw, 1, 1, 1, m4));
         }
         const d = c.n * 0.58 + 0.2;
-        hook.setMatrixAt(ci, m4.copy(scHel_m4(c.x + Math.sin(sw) * d, c.y - d, c.z + Math.sin(sw2) * d, 0, 0, Math.PI)));
+        hook.setMatrixAt(ci, scHel_m4(c.x + Math.sin(sw) * d, c.y - d, c.z + Math.sin(sw2) * d, 0, 0, Math.PI, 1, 1, 1, m4));
       });
       inst.count = k; inst.instanceMatrix.needsUpdate = true; hook.instanceMatrix.needsUpdate = true;
     };
@@ -8160,8 +8680,8 @@ function scHel_build(root, api) {
     const col = new THREE.Color();
     let n = 0;
     for (let i = 0; i < 400 && vents.length < 16; i++) {
-      const t = R(), sd = R() < 0.5 ? -1 : 1, p = scHel_at(api, t, sd * (19 + R() * 28));
-      if (!clearOfRoad(p.x, p.z, 17) || !free(p.x, p.z, 5)) continue;
+      const t = R(), sd = R() < 0.5 ? -1 : 1, p = scHel_at(api, t, sd * (hw + 8 + R() * 28));
+      if (!clearOfRoad(p.x, p.z, hw + 6) || !free(p.x, p.z, 5)) continue;
       const y0 = scHel_terrY(p.x, p.z);
       vents.push([p.x, y0 + 0.5, p.z]); reserve.push([p.x, p.z, 5]);
       for (let k = 0; k < 10 && n < N; k++) {
@@ -8302,7 +8822,8 @@ function scHel_build(root, api) {
     sparks.frustumCulled = false; root.add(sparks);
     let sNext = 0;
     SCHEL_GEYSER_T.forEach((t, gi) => {
-      const geos = SCHEL_GEYSER_LAT.map(lat => api.strip(t - (SCHEL_GR + 1.5) / L, t + (SCHEL_GR + 1.5) / L, lat - SCHEL_GR - 1.5, lat + SCHEL_GR + 1.5, 0.1, 6, 2 * (SCHEL_GR + 1.5)));
+      const lanes = SCHEL_GEYSER_LANE.map(k => k * hw);
+      const geos = lanes.map(lat => api.strip(t - (SCHEL_GR + 1.5) / L, t + (SCHEL_GR + 1.5) / L, lat - SCHEL_GR - 1.5, lat + SCHEL_GR + 1.5, 0.1, 6, 2 * (SCHEL_GR + 1.5)));
       const dm = world_polyOff(new THREE.MeshBasicMaterial({ map: decalTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 5);
       const decal = new THREE.Mesh(geos[1], dm); root.add(decal);
       const cm = new THREE.MeshBasicMaterial({ map: colTex, color: 0xff7020, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
@@ -8313,7 +8834,7 @@ function scHel_build(root, api) {
     });
     const place = (G) => {
       G.li = (R() * 3) | 0;
-      const p = scHel_at(api, G.t, SCHEL_GEYSER_LAT[G.li]);
+      const p = scHel_at(api, G.t, SCHEL_GEYSER_LANE[G.li] * hw);
       G.x = p.x; G.y = p.y; G.z = p.z;
       G.decal.geometry = G.geos[G.li];
       G.col.position.set(p.x, p.y, p.z); G.core.position.set(p.x, p.y, p.z);
@@ -8398,11 +8919,11 @@ worldRegisterScene({
   pts: SCHEL_PTS,
   layout: SCHEL_LAYOUT,
   theme: {
-    sky: 0x1a0504, fog: [0x4a1208, 50, 520], road: 'stone', edge: 'custom', edgeColors: [0xff4a10, 0xff4a10],
+    sky: 0x1a0504, fog: [0x4a1208, 50, 520], road: 'stone', edge: 'custom', edgeColors: [0xfff0c0, 0xfff0c0], // white-hot edge lines read against the orange lava
     skyDome: [0x0a0203, 0x6a1a08], sunGlow: [0xff4a18, 0.9],
     hemi: [0xff8a60, 0x3a0a04, 0.95], amb: [0x6a2418, 0.55], sun: [0xff7040, 1.35, [-300, 150, -210]],
     ramp: { grass: 0x2a1512, grass2: 0x3d1a10, rock: 0x1b1312, rock2: 0x2e1c18, snow: 0x5a4844, rockH: [30, 70], rockHK: 1, rockSlope: [0.4, 0.8], snowH: [95, 130], snowKill: 0.5 },
-    roadTex: () => scHel_roadTex({ canvas: world_canvas, tex: world_tex }), roadVS: 22,
+    roadTex: () => scHel_roadTex({ canvas: world_canvas, tex: world_tex }), roadVS: 4 * SCHEL_HW,
     roadEmissive: 0xffffff, roadEmissiveK: 0.55,
     roadRough: 0.75, roadMetal: 0.1,
     skin: { body: 0x1a1216, metal: 0.4, tip: 0xff5a18, ring: 0xc9b790, crate: 0x3a1c14, band: 0x8a2a10, beam: 0xff3a10, post: 0x2a1a1a, cap: null }
@@ -9460,7 +9981,15 @@ function hudHideResults(hud) { hud.results.style.display = 'none'; }
 // ======================= parts/audio.js =======================
 // audio.js: procedural synthwave music + cues (Web Audio). Public: createMusic, musicSetTheme, musicStart, musicSetMode,
 // musicSetIntensity, musicSetVolume, musicToggleMute, musicCue. Everything else is aud_/AUD_ prefixed.
-const AUD_LOOK = 0.12;
+// v6.2 (user: "sometimes when I change the map, the music just disappears"): the scheduler runs on the main thread, so
+// any stall longer than the look-ahead (shader compilation after a map switch, AI warm-up) used to leave the music with
+// nothing queued. Queue 0.5 s ahead instead of 0.12 s; mode/scene changes still fade, cues are immediate.
+const AUD_LOOK = 0.5;
+const AUD_FADE_SCHED = 0.6;   // a fading-out style keeps scheduling for this long (was 1.6 s: two full styles overlapped)
+const AUD_VOICE_CAP = 280;
+// v6.2 mixer trims, measured offline in the band laptop speakers reproduce (>150 Hz): drone-heavy styles sounded almost
+// silent (Hell / Deep Sea menus ~0.04 RMS vs 0.10-0.15 for the others). Active bus gain = 0.85 x trim.
+const AUD_TRIM = { hel_menu: 2.3, deep_menu: 2.2, mars_menu: 1.7, mars_race: 1.8, deep_race: 1.5, hvn_race: 1.5 };    // safety valve: above this many live voices new notes are skipped (audio-thread overload)
 const AUD_TICK = 25;
 const AUD_MODES = ['menu', 'race', 'finish', 'cn_menu', 'cn_race', 'cn_finish',
   'ar_menu', 'ar_race', 'ar_finish', 'ru_menu', 'ru_race', 'ru_finish'];
@@ -9574,6 +10103,7 @@ function aud_release(m, nodes) {
 
 // o: type, f, f2, t, dur, vol, a, r, cut, cut2, det, q
 function aud_tone(m, dest, o) {
+  if (m.voices > AUD_VOICE_CAP) return;
   const ctx = m.ctx, t = o.t, a = o.a || 0.005, r = o.r || 0.05, vol = o.vol;
   const osc = ctx.createOscillator();
   osc.type = o.type || 'sine';
@@ -9611,6 +10141,7 @@ function aud_tone(m, dest, o) {
 
 // o: t, dur, vol, a, type(filter), f, f2, q
 function aud_noise(m, dest, o) {
+  if (m.voices > AUD_VOICE_CAP) return;
   const ctx = m.ctx, t = o.t, a = o.a || 0.002;
   const src = ctx.createBufferSource();
   src.buffer = m.noise;
@@ -9771,7 +10302,7 @@ function aud_tick(m) {
     if (!sc) sc = m.sched[key] = { next: now + 0.06, step: 0 };
     if (sc.next < now - 0.2) sc.next = now + 0.03;
     let guard = 0;
-    while (sc.next < now + AUD_LOOK && guard++ < 16) {
+    while (sc.next < now + AUD_LOOK && guard++ < 48) {
       let d;
       try {
         const rg = aud_regOf(key);
@@ -9801,9 +10332,10 @@ function aud_applyMode(m, instant) {
     const on = k === act;
     const g = m.buses[k].gain;
     g.cancelScheduledValues(now);
-    if (instant) g.setValueAtTime(on ? 0.85 : 0, now);
-    else g.setTargetAtTime(on ? 0.85 : 0, now, 0.25);
-    if (!on) m.fadeEnd[k] = Math.max(m.fadeEnd[k], now + (instant ? 0 : 1.6));
+    const lv = on ? 0.85 * (AUD_TRIM[k] || 1) : 0;
+    if (instant) g.setValueAtTime(lv, now);
+    else g.setTargetAtTime(lv, now, 0.25);
+    if (!on) m.fadeEnd[k] = Math.max(m.fadeEnd[k], now + (instant ? 0 : AUD_FADE_SCHED));
   }
 }
 
@@ -12119,6 +12651,29 @@ function aud_deepCue(m, name, t, bus) {
   if (name === 'nitro') {
     aud_deepRush(m, bus, t, 0.45, 0.22);
     for (let k = 0; k < 10; k++) aud_deepBubble(m, bus, t + k * 0.03, 64 + k * 2.5, 0.12);
+    return true;
+  }
+  if (name === 'crunch') { // a shell cracking: fast high-pass click + splintering noise + a short pitched crack
+    aud_noise(m, bus, { t, dur: 0.018, type: 'highpass', f: 5200, q: 0.7, vol: 0.55, a: 0.001 });
+    aud_noise(m, bus, { t: t + 0.006, dur: 0.09, f: 2600, f2: 900, q: 1.6, vol: 0.42, a: 0.001 });
+    aud_noise(m, bus, { t: t + 0.035, dur: 0.05, f: 4200, q: 2.5, vol: 0.22, a: 0.001 });
+    aud_tone(m, bus, { type: 'square', f: 1250, f2: 380, fd: 0.05, t, dur: 0.03, vol: 0.12, a: 0.001, r: 0.05, cut: 3800 });
+    aud_tone(m, bus, { type: 'sine', f: 190, f2: 70, fd: 0.09, t, dur: 0.04, vol: 0.32, a: 0.002, r: 0.1 });
+    return true;
+  }
+  if (name === 'cthulhu') { // the warning: a deep rumbling horn-groan, rising, with a dissonant minor second
+    aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(26), f2: aud_mtof(29), fd: 2.2, t, dur: 2.4, vol: 0.2, a: 0.35, r: 0.9, cut: 260, cut2: 700, q: 2, vib: 18, vf: 5.5 });
+    aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(27), f2: aud_mtof(30), fd: 2.2, t, dur: 2.4, vol: 0.14, a: 0.45, r: 0.9, cut: 240, cut2: 600, q: 2, vib: 22, vf: 4.3 });
+    aud_tone(m, bus, { type: 'sine', f: aud_mtof(14), t, dur: 2.6, vol: 0.4, a: 0.3, r: 1.0 });
+    aud_noise(m, bus, { t, dur: 2.4, type: 'lowpass', f: 180, f2: 420, q: 0.8, vol: 0.22, a: 0.4, rise: true });
+    aud_deepPing(m, bus, t + 0.05, 880, 0.12);
+    return true;
+  }
+  if (name === 'impact') { // a heavy underwater thud + muffled debris
+    aud_tone(m, bus, { type: 'sine', f: 95, f2: 24, fd: 0.7, t, dur: 0.25, vol: 0.9, a: 0.002, r: 0.8 });
+    aud_tone(m, bus, { type: 'triangle', f: 160, f2: 45, fd: 0.25, t, dur: 0.06, vol: 0.3, a: 0.002, r: 0.3 });
+    aud_noise(m, bus, { t, dur: 0.9, type: 'lowpass', f: 1400, f2: 160, q: 0.7, vol: 0.45, a: 0.003 });
+    for (let k = 0; k < 5; k++) aud_noise(m, bus, { t: t + 0.12 + k * 0.07 + Math.random() * 0.04, dur: 0.05, f: 700 + Math.random() * 500, q: 1.2, vol: 0.12 });
     return true;
   }
   if (name === 'tentacle') { // the slam: a deep thud, a growl, a splash of silt
@@ -14907,6 +15462,8 @@ const main_sceneFx = {
     return true;
   },
   toast(car, text, color) { if (car && car.isPlayer) hudToast(hud, text, color || '#ffffff'); },
+  // v6.1: points for the player (e.g. crushing a crab); shows a score popup. Ignored for rivals.
+  score(car, pts, label, color) { if (car && car.isPlayer && race.state === 'RACING') main_addScore(pts | 0, 'scene', label || 'BONUS', color); },
   cue(name) { musicCue(music, name); },
   get raceTime() { return race.time; },
   get player() { return player; },
@@ -14917,7 +15474,7 @@ const race = { state: 'MENU', laps: main_initial.laps, prevNitroT: 0, time: 0, c
                wrongWayT: 0, resultsTimer: 0, goShownT: 0, offMsg: null, warmMsgT: 0, recorded: false,
                // score
                score: 0, combo: 1, comboT: 0, lapResets: 0, result: null,
-               pts: { overtakes: 0, lapping: 0, takedown: 0, overtaken: 0, nitro: 0, clean: 0, resets: 0, finish: 0 },
+               pts: { overtakes: 0, lapping: 0, takedown: 0, scene: 0, overtaken: 0, nitro: 0, clean: 0, resets: 0, finish: 0 },
                nOvertakes: 0, nLapped: 0, nTakedowns: 0, nOvertaken: 0, nNitro: 0, nClean: 0, nResets: 0 };
 
 // ---- Score ----
@@ -15000,6 +15557,7 @@ function main_finishScore() {
       { label: `Overtakes ×${race.nOvertakes}`, points: race.pts.overtakes },
       { label: `Lapping bonus ×${race.nLapped} (150 × laps ahead)`, points: race.pts.lapping },
       { label: `Nitro takedowns ×${race.nTakedowns}`, points: race.pts.takedown },
+      ...(race.pts.scene ? [{ label: 'Scene bonus', points: race.pts.scene }] : []),
       { label: `Overtaken ×${race.nOvertaken}`, points: race.pts.overtaken },
       { label: `Nitro canisters ×${race.nNitro}`, points: race.pts.nitro },
       { label: `Clean laps ×${race.nClean}`, points: race.pts.clean },
@@ -15373,7 +15931,10 @@ function step(dt) {
 openMenu();
 updateCamera(camera, player, 1 / 60);
 
-window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, renderer, _test: { main_checkOvertakes, main_grade, trackSample, trackQuery, TRACK, groundHeight } };
+window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, renderer, _test: { main_checkOvertakes, main_grade, trackSample, trackQuery, TRACK, groundHeight,
+  // v6.1 test hook: run n physics steps of dt without rendering (fast, deterministic measurements). cb() runs before each step
+  // (e.g. a scripted driver setting window.__game.input). Rendering and real time are not involved.
+  sim(n, dt, cb) { dt = dt || 1 / 60; for (let i = 0; i < n; i++) { if (cb) cb(); step(dt); elapsed += dt; world.update(dt, elapsed, player); } } } };
 
 // Menu camera: slow orbit around the starting grid, kept above the terrain
 function main_menuCamera(time) {

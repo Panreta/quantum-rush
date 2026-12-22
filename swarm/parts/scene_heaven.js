@@ -4,27 +4,29 @@
 // golden pillars, angels with flapping wings, rainbows, god rays. Zones: nitro = holy light, ice = cloud slick,
 // water = mist pool. All identifiers are prefixed scHvn_ / SCHVN_.
 
-const SCHVN_PTS = [[-150, 18, 120], [-150, 20, 30], [-85, 26, -45], [-110, 36, -125], [-60, 48, -215], [30, 58, -240],
-  [110, 66, -180], [100, 60, -100], [60, 46, -30], [120, 30, 60], [160, 16, 160], [80, 6, 230], [-60, 8, 225], [-140, 14, 190]];
+const SCHVN_PTS = [[-150, 18, 120], [-150, 20, 30], [-92, 26, -50], [-110, 36, -125], [-60, 48, -215], [30, 58, -240],
+  [110, 66, -180], [100, 60, -100], [68, 46, -30], [120, 30, 65], [160, 16, 160], [80, 6, 230], [-60, 8, 225], [-140, 14, 190]];
+const SCHVN_HW = 12.5; // v6.1: slightly wider road (25 m) with balustrades along both edges
 
 const SCHVN_LAYOUT = {
-  crests: [[0.600, 0.012, 3], [0.740, 0.012, 3.5]],
+  halfWidth: SCHVN_HW,
+  crests: [[0.600, 0.012, 3], [0.740, 0.014, 2.5]],
   zones: [
-    { type: 'nitro', t0: 0.040, t1: 0.055, l0: -5, l1: 5 },
-    { type: 'nitro', t0: 0.245, t1: 0.260, l0: -5, l1: 5 },
-    { type: 'nitro', t0: 0.445, t1: 0.460, l0: -5, l1: 5 },
-    { type: 'nitro', t0: 0.565, t1: 0.580, l0: -5, l1: 5 },
-    { type: 'nitro', t0: 0.840, t1: 0.855, l0: -5, l1: 5 },
-    { type: 'nitro', t0: 0.955, t1: 0.968, l0: -5, l1: 5 },
-    { type: 'ice',   t0: 0.300, t1: 0.330, l0: -11, l1: 3 },
-    { type: 'ice',   t0: 0.655, t1: 0.685, l0: -3, l1: 11 },
-    { type: 'ice',   t0: 0.905, t1: 0.930, l0: -11, l1: 4 },
-    { type: 'water', t0: 0.170, t1: 0.195, l0: -11, l1: 11 },
-    { type: 'water', t0: 0.505, t1: 0.530, l0: -11, l1: 2 },
-    { type: 'water', t0: 0.795, t1: 0.820, l0: -2, l1: 11 }
+    { type: 'nitro', t0: 0.040, t1: 0.055, l0: -6, l1: 6 },
+    { type: 'nitro', t0: 0.245, t1: 0.260, l0: -6, l1: 6 },
+    { type: 'nitro', t0: 0.445, t1: 0.460, l0: -6, l1: 6 },
+    { type: 'nitro', t0: 0.565, t1: 0.580, l0: -6, l1: 6 },
+    { type: 'nitro', t0: 0.840, t1: 0.855, l0: -6, l1: 6 },
+    { type: 'nitro', t0: 0.955, t1: 0.968, l0: -6, l1: 6 },
+    { type: 'ice',   t0: 0.300, t1: 0.330, l0: -12.5, l1: 4 },
+    { type: 'ice',   t0: 0.655, t1: 0.685, l0: -4, l1: 12.5 },
+    { type: 'ice',   t0: 0.905, t1: 0.930, l0: -12.5, l1: 5 },
+    { type: 'water', t0: 0.170, t1: 0.195, l0: -12.5, l1: 12.5 },
+    { type: 'water', t0: 0.505, t1: 0.530, l0: -12.5, l1: 3 },
+    { type: 'water', t0: 0.795, t1: 0.820, l0: -3, l1: 12.5 }
   ],
-  obst: [[0.075, 6, 0], [0.110, -6, 1], [0.155, 5, 2], [0.225, -6, 0], [0.275, 6, 1], [0.345, -5, 2], [0.395, 6, 0],
-    [0.425, -6, 1], [0.475, 5, 2], [0.545, -6, 0], [0.625, 6, 1], [0.700, -5, 2], [0.765, 6, 0], [0.870, -6, 1], [0.920, 6, 2]],
+  obst: [[0.075, 7, 0], [0.110, -8, 1], [0.155, 6, 2], [0.225, -7, 0], [0.275, 8, 1], [0.345, -6, 2], [0.395, 8, 0],
+    [0.425, -8, 1], [0.475, 6, 2], [0.545, -7, 0], [0.625, 8, 1], [0.700, -6, 2], [0.765, 7, 0], [0.870, -8, 1], [0.920, 8, 2]],
   cans: [[0.600, 0], [0.740, 0], [0.090, 0], [0.210, -3], [0.210, 3], [0.320, 5], [0.410, 0], [0.490, -3],
     [0.660, -5], [0.830, 3], [0.900, 0], [0.985, -3]],
   peaks: null, hs: 0.14, baseK: 0.4
@@ -107,7 +109,8 @@ function scHvn_marbleTex() {
   g.fillRect(84, 0, 1.5, 512); g.fillRect(171, 0, 1.5, 512);
   g.fillStyle = '#d2a63a'; // gold inlay: centre dashes and edge lines
   g.fillRect(125, 34, 6, 188); g.fillRect(125, 290, 6, 188);
-  g.fillStyle = '#c89a30'; g.fillRect(9, 0, 3, 512); g.fillRect(244, 0, 3, 512);
+  g.fillStyle = '#e0ae36'; g.fillRect(0, 0, 9, 512); g.fillRect(247, 0, 9, 512); // gold borders (~1 m)
+  g.fillStyle = '#c89a30'; g.fillRect(13, 0, 2, 512); g.fillRect(241, 0, 2, 512);
   const t = world_tex(c); t.anisotropy = 8; return t;
 }
 function scHvn_puffTex(base) { // soft cloud blobs on transparent (or on a translucent white base)
@@ -287,8 +290,8 @@ function scHvn_build(root, api) {
     const step = 4.6, nS = Math.floor(L / step);
     for (let i = 0; i < nS; i++) for (const sd of [-1, 1]) {
       const t = (i + R() * 0.5) / nS, sx = 2.2 + R() * 1.6, s = ts(t);
-      const lat = sd * (hw + 1.0 + sx * 0.85);
-      near.push([s.x - s.dz * lat, s.y - 0.55 + R() * 0.3, s.z + s.dx * lat, Math.atan2(s.dx, s.dz), sx, 1.0 + R() * 0.9, 2.8 + R() * 2]);
+      const lat = sd * (hw + 1.9 + sx * 0.9);
+      near.push([s.x - s.dz * lat, s.y - 0.95 + R() * 0.3, s.z + s.dx * lat, Math.atan2(s.dx, s.dz), sx, 1.0 + R() * 0.9, 2.8 + R() * 2]);
       if (i % 2 === 0) {
         const sx2 = 4 + R() * 3, lat2 = sd * (hw + 6 + sx2 * 0.6 + R() * 3);
         near.push([s.x - s.dz * lat2, s.y - 2.6 - R() * 1.5, s.z + s.dx * lat2, R() * 6.28, sx2, 2 + R() * 1.5, sx2 * 0.9]);
@@ -296,7 +299,7 @@ function scHvn_build(root, api) {
     }
     // summit cloud island: big masses piled around and under the road
     for (let i = 0; i < 90; i++) {
-      const t = 0.385 + R() * 0.085, sd = R() < 0.5 ? -1 : 1, s = ts(t), lat = sd * (15 + R() * 45), sc = 7 + R() * 10;
+      const t = 0.385 + R() * 0.085, sd = R() < 0.5 ? -1 : 1, s = ts(t), lat = sd * (hw + 4 + R() * 45), sc = 7 + R() * 10;
       big.push([s.x - s.dz * lat, s.y - 3.5 - sc * 0.5 - R() * 14, s.z + s.dx * lat, R() * 6.28, sc * 1.2, sc * 0.6, sc]);
     }
     // the sea: scattered cumulus on the cloud surface, bigger far away
@@ -304,8 +307,8 @@ function scHvn_build(root, api) {
       const a = R() * 6.283, d = 40 + Math.pow(R(), 0.7) * 820, x = Math.cos(a) * d, z = Math.sin(a) * d;
       const q = api.trackQuery(x, z), sc = 9 + R() * 16 + d * 0.02;
       let y = natural(x, z) - 1.5;
-      if (q.dist < 30 + sc) { if (q.y - y < 12 + sc) continue; }
-      if (q.dist < 45) y = Math.min(y, q.y - 6 - sc * 0.6);
+      if (q.dist < hw + 19 + sc) { if (q.y - y < 12 + sc) continue; }
+      if (q.dist < hw + 34) y = Math.min(y, q.y - 6 - sc * 0.6);
       (d > 260 ? farL : big).push([x, y, z, R() * 6.28, sc * 1.3, sc * (0.35 + R() * 0.2), sc]); n++;
     }
     const mk = (geo, list) => {
@@ -333,9 +336,57 @@ function scHvn_build(root, api) {
     add(new THREE.Mesh(g, lambertVC({ side: THREE.DoubleSide, emissive: 0x302820 })));
   }
 
+  // ---- balustrades along both edges: marble balusters, newel posts, a marble handrail with a glowing gold band,
+  //      a gold kerb; seg colliders keep cars on the road, all the way round ----
+  {
+    const RL = hw + 1.2, segLen = 4, nSeg = Math.round(L / segLen), gap = -1; // continuous (it runs inside the pearly-gate posts)
+    const hand = [], hc = [], glow = [], balP = [], newP = [];
+    const cM = new THREE.Color(0xf4efe6), cG = new THREE.Color(0xe2b13e);
+    const quad = (arr, col, a, b, c, d) => { arr.push(...a, ...b, ...c, ...a, ...c, ...d); if (col) for (let k = 0; k < 6; k++) col.push(col.c.r, col.c.g, col.c.b); };
+    for (const sd of [-1, 1]) for (let i = 0; i < nSeg; i++) {
+      const t0 = i / nSeg, t1 = (i + 1) / nSeg;
+      if (t0 < gap || t1 > 1 - gap) continue;
+      const a = ts(t0), b = ts(t1);
+      const P = (s0, lat, y) => [s0.x - s0.dz * lat, s0.y + y, s0.z + s0.dx * lat];
+      const li = sd * (RL - 0.18), lo = sd * (RL + 0.18);
+      // handrail (top + inner + outer faces), kerb (inner face + top), glow band on the inner face
+      hc.c = cM;
+      quad(hand, hc, P(a, li, 1.18), P(b, li, 1.18), P(b, lo, 1.18), P(a, lo, 1.18));
+      quad(hand, hc, P(a, li, 0.98), P(b, li, 0.98), P(b, li, 1.18), P(a, li, 1.18));
+      quad(hand, hc, P(a, lo, 0.98), P(b, lo, 0.98), P(b, lo, 1.18), P(a, lo, 1.18));
+      hc.c = cG;
+      const ki = sd * (RL - 0.3);
+      quad(hand, hc, P(a, ki, 0.0), P(b, ki, 0.0), P(b, ki, 0.3), P(a, ki, 0.3));
+      quad(hand, hc, P(a, ki, 0.3), P(b, ki, 0.3), P(b, lo, 0.3), P(a, lo, 0.3));
+      const gi = sd * (RL - 0.2);
+      quad(glow, null, P(a, gi, 1.0), P(b, gi, 1.0), P(b, gi, 1.13), P(a, gi, 1.13));
+      if (i % 6) balP.push(P(ts((t0 + t1) / 2), sd * RL, 0.3));
+      if (i % 6 === 0) newP.push(P(a, sd * RL, 0));
+      colliders.push({ kind: 'seg', ax: a.x - a.dz * sd * RL, az: a.z + a.dx * sd * RL, bx: b.x - b.dz * sd * RL, bz: b.z + b.dx * sd * RL, r: 0.3, top: Math.max(a.y, b.y) + 3 });
+    }
+    const g1 = new THREE.BufferGeometry();
+    g1.setAttribute('position', new THREE.Float32BufferAttribute(hand, 3)); g1.setAttribute('color', new THREE.Float32BufferAttribute(hc, 3)); g1.computeVertexNormals();
+    add(new THREE.Mesh(g1, lambertVC({ side: THREE.DoubleSide, emissive: 0x3a3428 })));
+    const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(glow, 3));
+    add(new THREE.Mesh(g2, new THREE.MeshBasicMaterial({ color: 0xffd257, side: THREE.DoubleSide })));
+    // balusters (vase profile) and newel posts with gold caps, instanced
+    const prof = [[0.0, 0], [0.13, 0], [0.13, 0.06], [0.08, 0.14], [0.12, 0.36], [0.07, 0.62], [0.11, 0.68], [0.11, 0.7], [0, 0.7]].map(v => new THREE.Vector2(v[0], v[1]));
+    const balG = new THREE.LatheGeometry(prof, 6);
+    const bal = new THREE.InstancedMesh(balG, new THREE.MeshLambertMaterial({ color: 0xf7f3ec, emissive: 0x3a3428 }), balP.length);
+    balP.forEach((q, i) => bal.setMatrixAt(i, scHvn_m4(q[0], q[1], q[2])));
+    add(bal);
+    const NP = [];
+    NP.push({ g: new THREE.BoxGeometry(0.62, 1.3, 0.62), m: scHvn_m4(0, 0.65, 0), c: 0xf7f3ec });
+    NP.push({ g: new THREE.BoxGeometry(0.74, 0.12, 0.74), m: scHvn_m4(0, 1.34, 0), c: SCHVN_GOLD });
+    NP.push({ g: new THREE.SphereGeometry(0.2, 8, 6), m: scHvn_m4(0, 1.55, 0), c: 0xffe38a });
+    const newel = new THREE.InstancedMesh(scHvn_merge(NP), lambertVC({ emissive: 0x3a3428 }), newP.length);
+    newP.forEach((q, i) => newel.setMatrixAt(i, scHvn_m4(q[0], q[1], q[2])));
+    add(newel);
+  }
+
   // ---- pearly gates over the start line ----
   {
-    const s0 = ts(0), yaw = Math.atan2(s0.dx, s0.dz), P = [], PX = 14.5, H = 11;
+    const s0 = ts(0), yaw = Math.atan2(s0.dx, s0.dz), P = [], PX = hw + 3.5, H = 11;
     for (const sx of [-PX, PX]) {
       P.push({ g: new THREE.BoxGeometry(3.4, 1.6, 3.4), m: scHvn_m4(sx, 0.8, 0), c: SCHVN_MARBLE });
       P.push({ g: new THREE.BoxGeometry(3.0, 0.4, 3.0), m: scHvn_m4(sx, 1.8, 0), c: SCHVN_GOLD });
@@ -386,7 +437,7 @@ function scHvn_build(root, api) {
     const secs = [[0.010, 0.062], [0.388, 0.468], [0.862, 0.938]], list = [];
     for (const [a, b] of secs) {
       const n = Math.max(2, Math.round((b - a) * L / 16));
-      for (let i = 0; i <= n; i++) for (const sd of [-1, 1]) list.push(scHvn_at(ts, a + (b - a) * i / n, sd * 16.5, 0));
+      for (let i = 0; i <= n; i++) for (const sd of [-1, 1]) list.push(scHvn_at(ts, a + (b - a) * i / n, sd * (hw + 5.5), 0));
     }
     const P = [];
     P.push({ g: new THREE.CylinderGeometry(1.3, 1.5, 1.2, 12), m: scHvn_m4(0, -0.2, 0), c: 0xf3ead8 });
@@ -448,7 +499,7 @@ function scHvn_build(root, api) {
     };
     band(210, 240, -20, -30, -470, 0, 64);
     band(150, 172, 380, -20, 60, -Math.PI / 2, 56);
-    const rs = scHvn_at(ts, 0.635, 0, 0); band(17, 20, rs.x, rs.y - 3, rs.z, Math.atan2(rs.s.dx, rs.s.dz), 40);
+    const rs = scHvn_at(ts, 0.635, 0, 0); band(hw + 6, hw + 9, rs.x, rs.y - 3, rs.z, Math.atan2(rs.s.dx, rs.s.dz), 40);
     const rb = new THREE.Mesh(scHvn_merge(P), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide, fog: false }));
     add(rb);
     upd.push((dt, time) => { rb.material.opacity = 0.36 + 0.07 * Math.sin(time * 0.6); });
@@ -516,7 +567,7 @@ function scHvn_build(root, api) {
     const wings = new THREE.InstancedMesh(wingGeo, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x6a6070, side: THREE.DoubleSide }), n * 2);
     body.frustumCulled = halos.frustumCulled = wings.frustumCulled = false;
     add(body); add(halos); add(wings);
-    for (let i = 0; i < nEsc; i++) ang.list.push({ esc: true, t0: i / nEsc, lat: (i % 2 ? 1 : -1) * (22 + (i % 3) * 4), hy: 12 + (i % 3) * 3, ph: i * 1.3, sc: 1.9 });
+    for (let i = 0; i < nEsc; i++) ang.list.push({ esc: true, t0: i / nEsc, lat: (i % 2 ? 1 : -1) * (hw + 11 + (i % 3) * 4), hy: 12 + (i % 3) * 3, ph: i * 1.3, sc: 1.9 });
     for (const c of circ) ang.list.push({ esc: false, cx: c[0], cy: c[1], cz: c[2], r: c[3], w: c[4], ph: R() * 6.28, sc: c[3] > 100 ? 2.6 : 2.0 });
     const M = new THREE.Matrix4(), T = new THREE.Matrix4(), Ry = new THREE.Matrix4(), Sm = new THREE.Matrix4(), Hx = new THREE.Matrix4().makeRotationX(Math.PI / 2);
     const e = new THREE.Euler(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sv = new THREE.Vector3();

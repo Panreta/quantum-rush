@@ -4,11 +4,14 @@
 // sweeping descent through a bamboo grove. Mt Fuji fills the northern sky, a white castle stands far to the east.
 // Creatures: koi in the pond, Nara-style deer near the shrine, cranes circling overhead. Petals drift everywhere.
 
-const SCJP_PTS = [[-80, 2, 210], [-180, 5, 190], [-174, 18, 70], [-149, 32, -37], [-91, 42, -55], [-28, 47, -95], [-27, 51, -127],
-  [-44, 55, -145], [-146, 58, -165], [-159, 61, -206], [-101, 64, -249], [82, 66, -169], [152, 40, -37], [49, 10, 221]];
-const SCJP_TORII = [0.088, 0.196];      // torii tunnel t-range (straight climb on the west side)
+// v6.1 (round 2): hairpins opened up (min radius 37 m, was 26.6), ~110 m straight before hairpin 1, road half-width 12.5,
+// low stone walls on the outside of every bend tighter than ~130 m radius.
+const SCJP_PTS = [[-80, 2, 210], [-190, 5, 172], [-185, 18, 48], [-141, 30, -2], [-73, 40, -20], [-10, 46, -64], [-5, 50, -108],
+  [-28, 54, -133], [-126, 58, -149], [-155, 61, -193], [-126, 64, -249], [80, 66, -216], [128, 40, -18], [44, 10, 219]];
+const SCJP_HW = 12.5;                   // road half-width (layout.halfWidth); build() reads api.TRACK.halfWidth
+const SCJP_TORII = [0.088, 0.165];      // torii tunnel t-range (straight climb on the west side)
 const SCJP_BRIDGE = [0.913, 0.939];     // red bridge over the valley stream (water zone 0.918..0.934)
-const SCJP_FALLS = [0.606, 0.632];      // mountain stream crossing below the shrine (water zone 0.610..0.628, left half)
+const SCJP_FALLS = [0.556, 0.582];      // mountain stream crossing past the shrine (water zone 0.560..0.578, left half)
 const SCJP_BAMBOO = [0.735, 0.800];     // bamboo grove on the descent
 const SCJP_C = {
   verm: 0xd2412b, black: 0x1e1c1b, stone: 0x9b978d, stoneD: 0x77736b, wood: 0x6b4a32, plaster: 0xf1ece0, roof: 0x3a3d40,
@@ -254,20 +257,21 @@ worldRegisterScene({
   sw: ['#f4a7c0', '#d23a2c', '#f7f2ea', '#5f8f4a', '#7fa8d8'],
   pts: SCJP_PTS,
   layout: {
-    crests: [[0.775, 0.011, 2.6], [0.845, 0.011, 2.6]],
+    halfWidth: SCJP_HW,
+    crests: [[0.790, 0.011, 2.0]],  // one small hop on the straight descent; the next bend is >150 m after it
     zones: [
-      { type: 'nitro', t0: 0.034, t1: 0.049, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.150, t1: 0.165, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.520, t1: 0.535, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.700, t1: 0.714, l0: -5, l1: 5 },
-      { type: 'nitro', t0: 0.805, t1: 0.819, l0: -5, l1: 5 },
-      { type: 'water', t0: 0.918, t1: 0.934, l0: -11, l1: 11 },
-      { type: 'water', t0: 0.610, t1: 0.628, l0: -11, l1: 2 }
+      { type: 'nitro', t0: 0.030, t1: 0.044, l0: -5, l1: 5 },
+      { type: 'nitro', t0: 0.112, t1: 0.126, l0: -5, l1: 5 },
+      { type: 'nitro', t0: 0.512, t1: 0.526, l0: -5, l1: 5 },
+      { type: 'nitro', t0: 0.690, t1: 0.704, l0: -5, l1: 5 },
+      { type: 'nitro', t0: 0.810, t1: 0.824, l0: -5, l1: 5 },
+      { type: 'water', t0: 0.918, t1: 0.934, l0: -SCJP_HW, l1: SCJP_HW },
+      { type: 'water', t0: 0.560, t1: 0.578, l0: -SCJP_HW, l1: 2 }
     ],
-    obst: [[0.062, -6, 1], [0.105, 6, 0], [0.190, -6, 2], [0.240, 6, 0], [0.285, -6, 1], [0.378, 6, 2], [0.395, -6, 0],
-      [0.480, 6, 1], [0.560, -6, 0], [0.590, 6, 2], [0.660, -6, 1], [0.745, 6, 0], [0.870, -6, 2], [0.955, 6, 1]],
-    cans: [[0.090, 0], [0.200, -3], [0.200, 3], [0.270, 0], [0.365, 0], [0.505, -4], [0.505, 4], [0.645, 4], [0.775, 0],
-      [0.845, 0], [0.900, -3], [0.975, 0]],
+    obst: [[0.058, 7, 1], [0.100, 6.5, 0], [0.180, -6.5, 2], [0.232, 7, 0], [0.262, -7, 1], [0.378, 7, 2], [0.392, -7, 0],
+      [0.496, 7, 1], [0.545, -7, 0], [0.600, 7, 2], [0.665, -7, 1], [0.745, 7, 0], [0.860, -7, 2], [0.958, 7, 1]],
+    cans: [[0.080, 0], [0.200, -3], [0.200, 3], [0.250, 0], [0.365, 0], [0.505, -4], [0.505, 4], [0.640, 3], [0.775, 0],
+      [0.845, 0], [0.895, -3], [0.975, 0]],
     peaks: null, hs: 0.6, baseK: 0.8
   },
   theme: {
@@ -287,7 +291,8 @@ function scJp_build(root, api) {
   const P = (t, lat) => { const s = TS(t); return { x: s.x - s.dz * lat, z: s.z + s.dx * lat, y: s.y, yaw: Math.atan2(s.dx, s.dz), s }; };
   const reserve = (x, z, r) => reserved.push([x, z, r]);
   const isRes = (x, z, r) => { for (const q of reserved) if (Math.hypot(x - q[0], z - q[1]) < q[2] + r) return true; return false; };
-  const free = (x, z, r) => TQ(x, z).dist >= 15 + r && !isRes(x, z, r);
+  const HW = api.TRACK.halfWidth || SCJP_HW;
+  const free = (x, z, r) => TQ(x, z).dist >= HW + 4 + r && !isRes(x, z, r);
   const inT = (t, a) => t >= a[0] && t <= a[1];
   const lam = (o) => new THREE.MeshLambertMaterial(Object.assign({ vertexColors: true }, o || {}));
   const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.85, metalness: 0 }, o || {}));
@@ -302,9 +307,9 @@ function scJp_build(root, api) {
   // ---- landmark sites ----
   // pagoda: deepest point inside hairpin 1
   let pg = { x: -75, z: -108, d: 0 };
-  for (let gx = -110; gx <= -40; gx += 3) for (let gz = -135; gz <= -75; gz += 3) { const d = TQ(gx, gz).dist; if (d > pg.d) pg = { x: gx, z: gz, d }; }
+  for (let gx = -75; gx <= -20; gx += 3) for (let gz = -125; gz <= -60; gz += 3) { const d = TQ(gx, gz).dist; if (d > pg.d) pg = { x: gx, z: gz, d }; }
   // shrine hall: north of the summit straight, front facing the road
-  const shT = 0.548, shP = P(shT, -52), shRoad = P(shT, 0), shYaw = Math.atan2(shRoad.x - shP.x, shRoad.z - shP.z); // hall front faces the road
+  const shT = 0.524, shP = P(shT, -52), shRoad = P(shT, 0), shYaw = Math.atan2(shRoad.x - shP.x, shRoad.z - shP.z); // hall front faces the road
   // valley: koi pond beside the stream, inside the last bend
   const brT = (SCJP_BRIDGE[0] + SCJP_BRIDGE[1]) / 2, pond = P(brT, 44); pond.r = 13;
   const castle = { x: 470, z: 150 };
@@ -314,13 +319,14 @@ function scJp_build(root, api) {
   {
     const ms = [];
     const n = Math.floor((SCJP_TORII[1] - SCJP_TORII[0]) * L / 4.6);
+    const tl = HW + 2.5, tw = tl / 13.5; // posts 2.5 m outside the road edge (geometry is built with posts at 13.5)
     for (let i = 0; i <= n; i++) {
       const t = SCJP_TORII[0] + (SCJP_TORII[1] - SCJP_TORII[0]) * i / n, p = P(t, 0);
-      ms.push(scJp_mat4(p.x, p.y, p.z, p.yaw));
-      for (const sd of [-13.5, 13.5]) { const q = P(t, sd); colliders.push({ kind: 'circle', x: q.x, z: q.z, r: 0.8, top: p.y + 10.5 }); }
+      ms.push(scJp_mat4(p.x, p.y, p.z, p.yaw, tw, 1, 1));
+      for (const sd of [-tl, tl]) { const q = P(t, sd); colliders.push({ kind: 'circle', x: q.x, z: q.z, r: 0.8, top: p.y + 10.5 }); }
     }
-    const st = P(0.004, 0); ms.push(scJp_mat4(st.x, st.y, st.z, st.yaw, 1.08, 1.22, 1.08));
-    for (const sd of [-14.6, 14.6]) { const q = P(0.004, sd); colliders.push({ kind: 'circle', x: q.x, z: q.z, r: 0.9, top: st.y + 13 }); }
+    const st = P(0.004, 0); ms.push(scJp_mat4(st.x, st.y, st.z, st.yaw, tw * 1.08, 1.22, 1.08));
+    for (const sd of [-tl * 1.08, tl * 1.08]) { const q = P(0.004, sd); colliders.push({ kind: 'circle', x: q.x, z: q.z, r: 0.9, top: st.y + 13 }); }
     // shrine gate: stands on the approach between the road and the hall, perpendicular to the road (posts off the road)
     const g2 = P(shT, -27.5); ms.push(scJp_mat4(g2.x, GH(g2.x, g2.z) - 0.3, g2.z, shYaw, 0.4, 0.75, 0.6));
     scJp_inst(root, scJp_toriiGeo(), std({ roughness: 0.6 }), ms, null, true);
@@ -334,9 +340,9 @@ function scJp_build(root, api) {
       const n = Math.floor((b - a) * L / 21);
       for (let i = 0; i <= n; i++) {
         const t = a + (b - a) * i / n;
-        for (const sd of [-14.4, 14.4]) {
+        for (const sd of [-(HW + 3.4), HW + 3.4]) {
           const q = P(t, sd), qq = TQ(q.x, q.z);
-          if (qq.dist < 13.6 || isRes(q.x, q.z, 2) || inT(t, SCJP_FALLS) || inT(t, SCJP_BRIDGE)) continue;
+          if (qq.dist < HW + 2.6 || isRes(q.x, q.z, 2) || inT(t, SCJP_FALLS) || inT(t, SCJP_BRIDGE)) continue;
           ms.push(scJp_mat4(q.x, q.y, q.z, q.yaw)); bm.push(scJp_mat4(q.x, q.y + 2.42, q.z, q.yaw));
           colliders.push({ kind: 'circle', x: q.x, z: q.z, r: 0.75, top: q.y + 3.7 });
           lanterns.push(q);
@@ -387,7 +393,7 @@ function scJp_build(root, api) {
     pts.push(lats[lats.length - 1]);
     const pieces = [[]];
     for (const lat of pts) {
-      if (Math.abs(lat) < 12.2) { if (pieces[pieces.length - 1].length) pieces.push([]); continue; }
+      if (Math.abs(lat) < HW + 1.2) { if (pieces[pieces.length - 1].length) pieces.push([]); continue; }
       pieces[pieces.length - 1].push(lat);
     }
     for (const pc of pieces) {
@@ -397,7 +403,7 @@ function scJp_build(root, api) {
         const s = TS(tc), bend = Math.abs(lat) > 20 ? wig * Math.sin(lat * 0.11) : 0;
         const fx = s.dx, fz = s.dz; // stream runs across the road, so its width is along the road direction
         const cx = s.x - s.dz * lat + fx * bend, cz = s.z + s.dx * lat + fz * bend;
-        const w = width * (Math.abs(lat) < 16 ? 0.8 : 1);
+        const w = width * (Math.abs(lat) < HW + 4 ? 0.8 : 1);
         for (const sg of [-1, 1]) {
           const x = cx + fx * w * 0.5 * sg, z = cz + fz * w * 0.5 * sg;
           pos.push(x, Math.max(GH(x, z), GH(cx, cz)) + 0.22, z); uv.push(sg < 0 ? 0 : 1, i * 0.4);
@@ -411,8 +417,8 @@ function scJp_build(root, api) {
       const m = new THREE.Mesh(g, streamMat); m.receiveShadow = true; root.add(m);
     }
   };
-  stream(brT, [pond.r + 31, 24, 12, -12, -30, -60, -95], 6.5, 4);
-  stream((SCJP_FALLS[0] + SCJP_FALLS[1]) / 2 - 0.002, [-75, -50, -30, -14, -12, 12, 14, 30, 55], 5, 3);
+  stream(brT, [pond.r + 31, 24, HW + 1, -HW - 1, -30, -60, -95], 6.5, 4);
+  stream((SCJP_FALLS[0] + SCJP_FALLS[1]) / 2 - 0.002, [-75, -50, -30, -HW - 2, -HW - 1, HW + 1, HW + 2, 30, 55], 5, 3);
   upd.push((dt, time) => { waterTex.offset.set(time * 0.03, -time * 0.25); });
 
   // ---- red bridge: arched vermilion railings + fascia along both road edges over the valley stream ----
@@ -421,7 +427,7 @@ function scJp_build(root, api) {
     for (const sd of [-1, 1]) {
       let prev = null;
       for (let i = 0; i <= n; i++) {
-        const u = i / n, t = t0 + (t1 - t0) * u, q = P(t, sd * 12.5), h = 1.1 + 0.85 * Math.sin(Math.PI * u);
+        const u = i / n, t = t0 + (t1 - t0) * u, q = P(t, sd * (HW + 1.5)), h = 1.1 + 0.85 * Math.sin(Math.PI * u);
         parts.push([new THREE.BoxGeometry(0.34, h + 2.2, 0.34), C.verm, scJp_mat4(q.x, q.y + (h - 2.2) / 2, q.z, q.yaw)]);
         parts.push([new THREE.SphereGeometry(0.26, 8, 6), C.gold, scJp_mat4(q.x, q.y + h + 0.2, q.z)]);
         const cur = { x: q.x, y: q.y + h, z: q.z, yb: q.y };
@@ -429,7 +435,7 @@ function scJp_build(root, api) {
           const dx = cur.x - prev.x, dz = cur.z - prev.z, len = Math.hypot(dx, dz), yaw = Math.atan2(dx, dz), pitch = Math.atan2(cur.y - prev.y, len);
           parts.push([new THREE.BoxGeometry(0.22, 0.24, len + 0.1), C.verm, scJp_mat4((cur.x + prev.x) / 2, (cur.y + prev.y) / 2, (cur.z + prev.z) / 2, yaw, 1, 1, 1, -pitch)]);
           parts.push([new THREE.BoxGeometry(0.14, 0.14, len), C.verm, scJp_mat4((cur.x + prev.x) / 2, (cur.yb + prev.yb) / 2 + 0.55, (cur.z + prev.z) / 2, yaw)]);
-          const fq = P(t - (t1 - t0) / n / 2, sd * 12.1);
+          const fq = P(t - (t1 - t0) / n / 2, sd * (HW + 1.1));
           parts.push([new THREE.BoxGeometry(0.5, 1.6, len + 0.2), C.verm, scJp_mat4(fq.x, fq.y - 0.8, fq.z, yaw)]);
           colliders.push({ kind: 'seg', ax: prev.x, az: prev.z, bx: cur.x, bz: cur.z, r: 0.35, top: cur.y + 0.4 });
         }
@@ -437,6 +443,36 @@ function scJp_build(root, api) {
       }
     }
     const m = new THREE.Mesh(scJp_merge(parts), std({ roughness: 0.55 })); m.castShadow = true; m.receiveShadow = true; root.add(m);
+  }
+
+  // ---- safety: low stone walls on the OUTSIDE of every bend tighter than ~130 m (a car sliding wide bounces back) ----
+  let wallLen = 0;
+  {
+    const parts = [], ds = 4, n = Math.floor(L / ds), WL = HW + 1.2, keep = new Int8Array(n);
+    for (let i = 0; i < n; i++) { // mark bend samples (radius over a 12 m window) and which side is outside
+      const t = i / n, a = TS(t - 6 / L), b = TS(t + 6 / L), cr = a.dx * b.dz - a.dz * b.dx;
+      const R = 12 / Math.max(1e-4, Math.asin(Math.min(1, Math.abs(cr))));
+      if (R < 130) keep[i] = cr > 0 ? -1 : 1; // turning right -> outside is the left (-) side
+    }
+    const side = new Int8Array(n); // extend 16 m before and 40 m after each bend (cars run wide on the exit)
+    for (let i = 0; i < n; i++) if (keep[i]) for (let k = -4; k <= 10; k++) { const j = (i + k + n) % n; if (!side[j]) side[j] = keep[i]; }
+    let prev = null;
+    for (let i = 0; i <= n; i++) {
+      const ii = i % n, t = ii / n, sd = side[ii];
+      const ok = sd && !inT(t, [SCJP_BRIDGE[0] - 0.004, SCJP_BRIDGE[1] + 0.004]);
+      let cur = null;
+      if (ok) { const q = P(t, sd * WL); if (TQ(q.x, q.z).dist >= HW + 0.9) cur = { x: q.x, y: q.y, z: q.z, sd }; }
+      if (cur && prev && prev.sd === cur.sd) {
+        const dx = cur.x - prev.x, dz = cur.z - prev.z, len = Math.hypot(dx, dz), yaw = Math.atan2(dx, dz);
+        const mx = (cur.x + prev.x) / 2, mz = (cur.z + prev.z) / 2, my = (cur.y + prev.y) / 2, pitch = Math.atan2(cur.y - prev.y, len);
+        parts.push([new THREE.BoxGeometry(0.8, 2.7, len + 0.12), (i & 1) ? C.stone : 0x8f8b82, scJp_mat4(mx, my - 0.25, mz, yaw, 1, 1, 1, -pitch)]);
+        parts.push([new THREE.BoxGeometry(1.05, 0.22, len + 0.14), C.stoneD, scJp_mat4(mx, my + 1.18, mz, yaw, 1, 1, 1, -pitch)]);
+        colliders.push({ kind: 'seg', ax: prev.x, az: prev.z, bx: cur.x, bz: cur.z, r: 0.5, top: my + 1.3 });
+        wallLen += len;
+      }
+      prev = cur;
+    }
+    if (parts.length) { const m = new THREE.Mesh(scJp_merge(parts), std({ roughness: 0.95 })); m.castShadow = true; m.receiveShadow = true; root.add(m); }
   }
 
   // ---- koi pond: raised stone-rimmed pool, lily pads, koi, a little arched footbridge ----
@@ -541,8 +577,8 @@ function scJp_build(root, api) {
     const ms = [], cs = [];
     for (let i = 0; i < 900 && ms.length < 460; i++) {
       const t = SCJP_BAMBOO[0] + rnd() * (SCJP_BAMBOO[1] - SCJP_BAMBOO[0]), sd = rnd() < 0.5 ? -1 : 1;
-      const q = P(t, sd * (15.5 + Math.pow(rnd(), 1.4) * 34));
-      if (TQ(q.x, q.z).dist < 15 || isRes(q.x, q.z, 1)) continue;
+      const q = P(t, sd * (HW + 4.5 + Math.pow(rnd(), 1.4) * 34));
+      if (TQ(q.x, q.z).dist < HW + 4 || isRes(q.x, q.z, 1)) continue;
       ms.push(scJp_mat4(q.x, GH(q.x, q.z) - 0.3, q.z, rnd() * 6.28, 0.8 + rnd() * 0.45, 0.75 + rnd() * 0.5, 0.8 + rnd() * 0.45, (rnd() - 0.5) * 0.12, (rnd() - 0.5) * 0.12));
       const v = 0.85 + rnd() * 0.25; cs.push(new THREE.Color(v, v, v * 0.95).getHex());
     }
@@ -556,7 +592,7 @@ function scJp_build(root, api) {
     for (let i = 0; i < 1400 && ms.length < 300; i++) {
       const t = rnd();
       if (inT(t, SCJP_BAMBOO)) continue;
-      const sd = rnd() < 0.5 ? -1 : 1, lat = sd * (18 + Math.pow(rnd(), 1.6) * 55), q = P(t, lat);
+      const sd = rnd() < 0.5 ? -1 : 1, lat = sd * (HW + 7 + Math.pow(rnd(), 1.6) * 55), q = P(t, lat);
       if (!free(q.x, q.z, 3)) continue;
       add(q.x, q.z, 1.1 + rnd() * 0.8);
     }
@@ -679,6 +715,6 @@ function scJp_build(root, api) {
   return {
     colliders,
     update(dt, time, focus) { for (const u of upd) u(dt, time, focus); },
-    stats: { pagoda: pg, shrine: { x: shP.x, z: shP.z }, pond: { x: pond.x, z: pond.z }, lanterns: lanterns.length, deer: deer.length }
+    stats: { wallLen: Math.round(wallLen), pagoda: pg, shrine: { x: shP.x, z: shP.z }, pond: { x: pond.x, z: pond.z }, lanterns: lanterns.length, deer: deer.length }
   };
 }

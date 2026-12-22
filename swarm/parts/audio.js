@@ -1,6 +1,14 @@
 // audio.js: procedural synthwave music + cues (Web Audio). Public: createMusic, musicSetTheme, musicStart, musicSetMode,
 // musicSetIntensity, musicSetVolume, musicToggleMute, musicCue. Everything else is aud_/AUD_ prefixed.
-const AUD_LOOK = 0.12;
+// v6.2 (user: "sometimes when I change the map, the music just disappears"): the scheduler runs on the main thread, so
+// any stall longer than the look-ahead (shader compilation after a map switch, AI warm-up) used to leave the music with
+// nothing queued. Queue 0.5 s ahead instead of 0.12 s; mode/scene changes still fade, cues are immediate.
+const AUD_LOOK = 0.5;
+const AUD_FADE_SCHED = 0.6;   // a fading-out style keeps scheduling for this long (was 1.6 s: two full styles overlapped)
+const AUD_VOICE_CAP = 280;
+// v6.2 mixer trims, measured offline in the band laptop speakers reproduce (>150 Hz): drone-heavy styles sounded almost
+// silent (Hell / Deep Sea menus ~0.04 RMS vs 0.10-0.15 for the others). Active bus gain = 0.85 x trim.
+const AUD_TRIM = { hel_menu: 2.3, deep_menu: 2.2, mars_menu: 1.7, mars_race: 1.8, deep_race: 1.5, hvn_race: 1.5 };    // safety valve: above this many live voices new notes are skipped (audio-thread overload)
 const AUD_TICK = 25;
 const AUD_MODES = ['menu', 'race', 'finish', 'cn_menu', 'cn_race', 'cn_finish',
   'ar_menu', 'ar_race', 'ar_finish', 'ru_menu', 'ru_race', 'ru_finish'];
@@ -114,6 +122,7 @@ function aud_release(m, nodes) {
 
 // o: type, f, f2, t, dur, vol, a, r, cut, cut2, det, q
 function aud_tone(m, dest, o) {
+  if (m.voices > AUD_VOICE_CAP) return;
   const ctx = m.ctx, t = o.t, a = o.a || 0.005, r = o.r || 0.05, vol = o.vol;
   const osc = ctx.createOscillator();
   osc.type = o.type || 'sine';
@@ -151,6 +160,7 @@ function aud_tone(m, dest, o) {
 
 // o: t, dur, vol, a, type(filter), f, f2, q
 function aud_noise(m, dest, o) {
+  if (m.voices > AUD_VOICE_CAP) return;
   const ctx = m.ctx, t = o.t, a = o.a || 0.002;
   const src = ctx.createBufferSource();
   src.buffer = m.noise;
@@ -311,7 +321,7 @@ function aud_tick(m) {
     if (!sc) sc = m.sched[key] = { next: now + 0.06, step: 0 };
     if (sc.next < now - 0.2) sc.next = now + 0.03;
     let guard = 0;
-    while (sc.next < now + AUD_LOOK && guard++ < 16) {
+    while (sc.next < now + AUD_LOOK && guard++ < 48) {
       let d;
       try {
         const rg = aud_regOf(key);
@@ -341,9 +351,10 @@ function aud_applyMode(m, instant) {
     const on = k === act;
     const g = m.buses[k].gain;
     g.cancelScheduledValues(now);
-    if (instant) g.setValueAtTime(on ? 0.85 : 0, now);
-    else g.setTargetAtTime(on ? 0.85 : 0, now, 0.25);
-    if (!on) m.fadeEnd[k] = Math.max(m.fadeEnd[k], now + (instant ? 0 : 1.6));
+    const lv = on ? 0.85 * (AUD_TRIM[k] || 1) : 0;
+    if (instant) g.setValueAtTime(lv, now);
+    else g.setTargetAtTime(lv, now, 0.25);
+    if (!on) m.fadeEnd[k] = Math.max(m.fadeEnd[k], now + (instant ? 0 : AUD_FADE_SCHED));
   }
 }
 

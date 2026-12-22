@@ -242,6 +242,29 @@ function aud_deepCue(m, name, t, bus) {
     for (let k = 0; k < 10; k++) aud_deepBubble(m, bus, t + k * 0.03, 64 + k * 2.5, 0.12);
     return true;
   }
+  if (name === 'crunch') { // a shell cracking: fast high-pass click + splintering noise + a short pitched crack
+    aud_noise(m, bus, { t, dur: 0.018, type: 'highpass', f: 5200, q: 0.7, vol: 0.55, a: 0.001 });
+    aud_noise(m, bus, { t: t + 0.006, dur: 0.09, f: 2600, f2: 900, q: 1.6, vol: 0.42, a: 0.001 });
+    aud_noise(m, bus, { t: t + 0.035, dur: 0.05, f: 4200, q: 2.5, vol: 0.22, a: 0.001 });
+    aud_tone(m, bus, { type: 'square', f: 1250, f2: 380, fd: 0.05, t, dur: 0.03, vol: 0.12, a: 0.001, r: 0.05, cut: 3800 });
+    aud_tone(m, bus, { type: 'sine', f: 190, f2: 70, fd: 0.09, t, dur: 0.04, vol: 0.32, a: 0.002, r: 0.1 });
+    return true;
+  }
+  if (name === 'cthulhu') { // the warning: a deep rumbling horn-groan, rising, with a dissonant minor second
+    aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(26), f2: aud_mtof(29), fd: 2.2, t, dur: 2.4, vol: 0.2, a: 0.35, r: 0.9, cut: 260, cut2: 700, q: 2, vib: 18, vf: 5.5 });
+    aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(27), f2: aud_mtof(30), fd: 2.2, t, dur: 2.4, vol: 0.14, a: 0.45, r: 0.9, cut: 240, cut2: 600, q: 2, vib: 22, vf: 4.3 });
+    aud_tone(m, bus, { type: 'sine', f: aud_mtof(14), t, dur: 2.6, vol: 0.4, a: 0.3, r: 1.0 });
+    aud_noise(m, bus, { t, dur: 2.4, type: 'lowpass', f: 180, f2: 420, q: 0.8, vol: 0.22, a: 0.4, rise: true });
+    aud_deepPing(m, bus, t + 0.05, 880, 0.12);
+    return true;
+  }
+  if (name === 'impact') { // a heavy underwater thud + muffled debris
+    aud_tone(m, bus, { type: 'sine', f: 95, f2: 24, fd: 0.7, t, dur: 0.25, vol: 0.9, a: 0.002, r: 0.8 });
+    aud_tone(m, bus, { type: 'triangle', f: 160, f2: 45, fd: 0.25, t, dur: 0.06, vol: 0.3, a: 0.002, r: 0.3 });
+    aud_noise(m, bus, { t, dur: 0.9, type: 'lowpass', f: 1400, f2: 160, q: 0.7, vol: 0.45, a: 0.003 });
+    for (let k = 0; k < 5; k++) aud_noise(m, bus, { t: t + 0.12 + k * 0.07 + Math.random() * 0.04, dur: 0.05, f: 700 + Math.random() * 500, q: 1.2, vol: 0.12 });
+    return true;
+  }
   if (name === 'tentacle') { // the slam: a deep thud, a growl, a splash of silt
     aud_tone(m, bus, { type: 'sine', f: 70, f2: 26, fd: 0.5, t, dur: 0.2, vol: 0.75, a: 0.003, r: 0.6 });
     aud_tone(m, bus, { type: 'sawtooth', f: 46, f2: 38, fd: 0.8, t, dur: 0.5, vol: 0.16, a: 0.02, r: 0.6, cut: 240, vib: 40, vf: 9 });

@@ -82,6 +82,11 @@
     files, tests alone with `ONLY=<id>`, and nothing shared is edited in parallel (Trial 09).
 19. **Give every builder the same measuring tool.** One check script (track geometry, build time, draw calls, errors,
     screenshots) with reference numbers from the existing maps turns "make a good map" into pass/fail rules (Trial 09).
+20. **Test the way the player plays, and label stress tests.** Pass/fail at the difficulty the user actually uses (Standard);
+    harder settings are reported as a stress test. Measure what the player perceives: speaker-band loudness, not just
+    "music is running" (Trial 09 follow-ups).
+21. **Measure before you fix, with one shared tool.** `swarm/tools/hotspots.js` gave every builder the same before/after
+    numbers for "cars fall off here"; a physics-only test hook (`_test.sim`) made it fast and immune to rendering load.
 
 ## Files
 ```
@@ -89,7 +94,8 @@ index.html            the game (generated, open this)
 SWARM.md              this document (current structure)
 log/                  one human-readable file per trial + index
 swarm/CONTRACT.md     interface contract v3 → v6 (each round appends a section)
-swarm/assemble.sh     merge step
+swarm/assemble.sh     merge step (ONLY=<id> builds one scene)
+swarm/tools/          hotspots.js (where do cars leave the road?)
 swarm/parts/          world.js · landmarks.js · vehicles.js · hud_camera.js · audio.js · audio_arabic.js · audio_russian.js ·
                       scene_<id>.js + audio_<id>.js for japan, seashore, savanna, mars, undersea, heaven, hell ·
                       rl_core.js · rl_nets.js · menu.js · lab_ui.js · main.js

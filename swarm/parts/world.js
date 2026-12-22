@@ -195,7 +195,7 @@ function world_natural(x, z) {
   }
   return h;
 }
-const WORLD_FLAT = TRACK.halfWidth + 4, WORLD_BLEND = 25;
+let WORLD_FLAT = TRACK.halfWidth + 4; const WORLD_BLEND = 25; // v6.1: WORLD_FLAT follows the scene's road width
 function world_blend(q, x, z) {
   const d = q.dist - WORLD_FLAT;
   if (d <= 0) return q.y;
@@ -222,6 +222,7 @@ function world_setTrack(id) {
   curve.arcLengthDivisions = 3000;
   curve.updateArcLengths();
   TRACK.curve = curve; TRACK.length = curve.getLength(); TRACK.points = pts; TRACK.theme = id;
+  TRACK.halfWidth = L.halfWidth || 11; WORLD_FLAT = TRACK.halfWidth + 4; // v6.1: optional per-scene road width (layout.halfWidth)
   WORLD_CRESTS = L.crests.map(c => ({ t: c[0], hl: c[1], h: c[2] }));
   const sp = curve.getSpacedPoints(WORLD_N);
   const px = new Float64Array(WORLD_N), py = new Float64Array(WORLD_N), pz = new Float64Array(WORLD_N);
