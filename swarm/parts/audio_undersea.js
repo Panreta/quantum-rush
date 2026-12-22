@@ -1,0 +1,262 @@
+// ---- audio_undersea.js (v6, Trial 09): "Deep Sea" score ----
+// Original abyssal music: D Phrygian/Aeolian with chromatic-mediant chord shifts (Dm -> Bbm, Dm -> Eb) for dread,
+// synthesised heavy toms, pulsing sub-bass, bubbly blip arpeggios, low brass + drawbar organ, whale-song glides and
+// sonar pings. Race 104 BPM (A drive / B brass theme / C breakdown with whale song / D full), menu = abyssal ambient,
+// finish = Bb -> D major (ominous but triumphant). Everything private (aud_deep prefix); registers style 'deep_'.
+
+const AUD_DEEP_STEP = 60 / 104 / 4;
+const AUD_DEEP_MSTEP = 60 / 66 / 4;
+const AUD_DEEP_FSTEP = 60 / 96 / 4;
+const AUD_DEEP_SC = [0, 1, 3, 5, 7, 8, 10];               // D Phrygian (b2 = the abyss)
+// chords: bass root midi + voicing
+const AUD_DEEP_CH = {
+  Dm: { r: 38, v: [50, 53, 57, 64] },    // D F A E (add9)
+  Bbm: { r: 34, v: [49, 53, 58, 60] },   // Db F Bb C : chromatic mediant, the floor drops away
+  Gm: { r: 43, v: [50, 55, 58, 62] },
+  A7: { r: 33, v: [49, 52, 55, 58] },    // C# E G Bb (A7b9 without root)
+  Eb: { r: 39, v: [51, 55, 58, 62] },    // Eb G Bb D (Neapolitan maj7)
+  Bb: { r: 34, v: [50, 53, 58, 62] },
+  D: { r: 38, v: [50, 54, 57, 62] },     // the Picardy D major of the finish
+};
+const AUD_DEEP_PA = ['Dm', 'Dm', 'Bbm', 'Bbm', 'Gm', 'Gm', 'A7', 'A7'];
+const AUD_DEEP_PB = ['Dm', 'Dm', 'Eb', 'Eb', 'Gm', 'Bbm', 'A7', 'A7'];
+// brass theme: per bar [step, scale index (0 = D3), len steps]; original
+const AUD_DEEP_MOT = [
+  [[0, 4, 6], [6, 5, 2], [8, 4, 4], [12, 1, 4]],
+  [[0, 0, 8], [8, 2, 2], [10, 1, 2], [12, 0, 4]],
+  [[0, 7, 6], [6, 8, 2], [8, 7, 3], [11, 5, 1], [12, 4, 4]],
+  [[0, 3, 4], [4, 2, 4], [8, 1, 6], [14, -1, 2]],
+];
+const AUD_DEEP_PHR = [0, 1, 2, 3, 0, 1, 2, 3];
+const AUD_DEEP_ARP = [0, 2, 1, 3, 2, 4, 3, 1, 0, 3, 2, 4, 1, 3, 2, 0];
+function aud_deepN(i, base) { return (base || 50) + 12 * Math.floor(i / 7) + AUD_DEEP_SC[((i % 7) + 7) % 7]; }
+
+// ---------- instruments ----------
+function aud_deepTom(m, dest, t, f, vol) {
+  aud_tone(m, dest, { type: 'sine', f, f2: f * 0.45, fd: 0.4, t, dur: 0.04, vol, a: 0.002, r: 0.5 });
+  aud_tone(m, dest, { type: 'triangle', f: f * 1.5, f2: f * 0.6, fd: 0.12, t, dur: 0.01, vol: vol * 0.3, a: 0.001, r: 0.12 });
+  aud_noise(m, dest, { t, dur: 0.05, type: 'lowpass', f: 700, q: 0.7, vol: vol * 0.35 });
+}
+function aud_deepKick(m, dest, t, vol) {
+  aud_tone(m, dest, { type: 'sine', f: 120, f2: 36, fd: 0.16, t, dur: 0.1, vol, a: 0.002, r: 0.22 });
+}
+function aud_deepSplash(m, dest, t, vol) { // muffled underwater snare: band noise + a low "bloop"
+  aud_noise(m, dest, { t, dur: 0.16, f: 900, f2: 500, q: 0.7, vol });
+  aud_noise(m, dest, { t, dur: 0.05, type: 'highpass', f: 2600, q: 0.5, vol: vol * 0.4 });
+  aud_tone(m, dest, { type: 'sine', f: 180, f2: 340, fd: 0.06, t, dur: 0.03, vol: vol * 0.5, a: 0.002, r: 0.08 });
+}
+function aud_deepDrip(m, dest, t, vol) { // droplet "hat"
+  aud_tone(m, dest, { type: 'sine', f: 2200, f2: 3900, fd: 0.025, t, dur: 0.012, vol, a: 0.001, r: 0.03 });
+}
+function aud_deepSub(m, dest, t, midi, dur, vol) {
+  const f = aud_mtof(midi);
+  aud_tone(m, dest, { type: 'sine', f, t, dur, vol, a: 0.008, r: 0.08 });
+  aud_tone(m, dest, { type: 'triangle', f: f * 2, t, dur: dur * 0.6, vol: vol * 0.25, a: 0.006, r: 0.06, cut: 500 });
+}
+function aud_deepBubble(m, dest, t, midi, vol) {
+  const f = aud_mtof(midi);
+  aud_tone(m, dest, { type: 'sine', f: f * 0.62, f2: f, fd: 0.035, t, dur: 0.04, vol, a: 0.002, r: 0.12 });
+}
+function aud_deepPad(m, dest, t, notes, dur, vol, cut) {
+  for (const n of notes) {
+    const f = aud_mtof(n);
+    aud_tone(m, dest, { type: 'sawtooth', f, t, dur, vol, a: dur * 0.3, r: 1.2, det: -11, cut });
+    aud_tone(m, dest, { type: 'sawtooth', f, t, dur, vol, a: dur * 0.3, r: 1.2, det: 11, cut });
+  }
+}
+function aud_deepBrass(m, dest, t, midi, dur, vol) { // low brass swell
+  const f = aud_mtof(midi), I = m.intensity;
+  aud_tone(m, dest, { type: 'sawtooth', f, t, dur, vol, a: Math.min(0.12, dur * 0.3), r: 0.25, cut: 260, cut2: 900 + I * 900, q: 1.4, vib: 7, vf: 5 });
+  aud_tone(m, dest, { type: 'square', f: f * 0.5, t, dur, vol: vol * 0.35, a: 0.05, r: 0.2, cut: 400 });
+}
+function aud_deepOrgan(m, dest, t, midi, dur, vol) { // drawbar organ: 16' 8' 4' 2 2/3'
+  const f = aud_mtof(midi);
+  aud_tone(m, dest, { type: 'sine', f: f * 0.5, t, dur, vol: vol * 0.7, a: 0.03, r: 0.3 });
+  aud_tone(m, dest, { type: 'sine', f, t, dur, vol, a: 0.03, r: 0.3, vib: 5, vf: 6.5 });
+  aud_tone(m, dest, { type: 'sine', f: f * 2, t, dur, vol: vol * 0.45, a: 0.03, r: 0.25 });
+  aud_tone(m, dest, { type: 'sine', f: f * 3, t, dur, vol: vol * 0.2, a: 0.03, r: 0.2 });
+}
+function aud_deepWhale(m, dest, t, m1, m2, dur, vol) { // a moan: glide up, hold, sag down
+  const f1 = aud_mtof(m1), f2 = aud_mtof(m2);
+  aud_tone(m, dest, { type: 'sine', f: f1, f2, fd: dur * 0.45, t, dur: dur * 0.55, vol, a: dur * 0.25, r: 0.15, vib: 22, vf: 3.6 });
+  aud_tone(m, dest, { type: 'sine', f: f2, f2: f1 * 0.84, fd: dur * 0.45, t: t + dur * 0.55, dur: dur * 0.45, vol: vol * 0.9, a: 0.08, r: 0.5, vib: 30, vf: 4.2 });
+  aud_tone(m, dest, { type: 'triangle', f: f1 * 2, f2: f2 * 2, fd: dur * 0.45, t, dur: dur * 0.55, vol: vol * 0.12, a: dur * 0.3, r: 0.3, cut: 1800 });
+}
+function aud_deepPing(m, dest, t, f, vol) { // sonar
+  aud_tone(m, dest, { type: 'sine', f, t, dur: 0.02, vol, a: 0.002, r: 1.5 });
+  aud_tone(m, dest, { type: 'sine', f: f * 2.01, t, dur: 0.01, vol: vol * 0.18, a: 0.002, r: 0.5 });
+}
+function aud_deepDread(m, dest, t, dur, vol) { // minor-second cluster in the depths, slowly beating
+  aud_tone(m, dest, { type: 'sawtooth', f: aud_mtof(38), t, dur, vol, a: dur * 0.4, r: 1.0, cut: 380, vib: 9, vf: 0.3 });
+  aud_tone(m, dest, { type: 'sawtooth', f: aud_mtof(39), t, dur, vol: vol * 0.8, a: dur * 0.5, r: 1.0, cut: 380, vib: 9, vf: 0.23 });
+  aud_tone(m, dest, { type: 'sine', f: aud_mtof(26), t, dur, vol: vol * 1.6, a: dur * 0.3, r: 1.0 });
+}
+function aud_deepRush(m, dest, t, dur, vol) { // rushing water riser
+  aud_noise(m, dest, { t, dur, f: 220, f2: 4200, q: 2.2, vol, a: dur * 0.85, rise: true });
+}
+
+// ---------- RACE (104 BPM) ----------
+function aud_deepRace(m, t, s, bus, send) {
+  const S = AUD_DEEP_STEP, bar = Math.floor(s / 16), p = s % 16;
+  const sec = Math.floor(bar / 8) % 4, bi = bar % 8, I = m.intensity, calm = m.voices > 75;
+  const ch = AUD_DEEP_CH[(sec === 1 || sec === 3 ? AUD_DEEP_PB : AUD_DEEP_PA)[bi]];
+  const fill = bi === 7 && p >= 8;
+
+  // --- drums ---
+  if (sec !== 2) {
+    if (!fill) {
+      if (p === 0 || p === 8 || (p === 10 && sec === 3)) aud_deepKick(m, bus, t, p === 0 ? 0.85 : 0.7);
+      if (p === 4 || p === 12) aud_deepSplash(m, bus, t, 0.3);
+      if (p === 3) aud_deepTom(m, bus, t, 118, 0.42);
+      if (p === 6) aud_deepTom(m, bus, t, 92, 0.5);
+      if (p === 10 && sec !== 3) aud_deepTom(m, bus, t, 72, 0.6);
+      if (p === 14) aud_deepTom(m, bus, t, 92, 0.45);
+      if (p === 15 && (bi % 2 === 1 || I > 0.5)) aud_deepTom(m, bus, t, 68, 0.38);
+    } else { // descending tom roll into the next section
+      aud_deepTom(m, bus, t, 150 - (p - 8) * 11, 0.38 + (p - 8) * 0.04);
+      if (p >= 12) aud_deepTom(m, bus, t + S * 0.5, 140 - (p - 8) * 11, 0.3);
+      if (p === 8) aud_deepKick(m, bus, t, 0.9);
+    }
+    if (p % 4 === 2) aud_deepDrip(m, bus, t, 0.07);
+    if ((sec === 3 || I > 0.45) && p % 2 === 1) aud_deepDrip(m, bus, t, 0.035 + 0.03 * I);
+    if (p === 0 && bi === 0) aud_noise(m, bus, { t, dur: 0.9, type: 'lowpass', f: 1200, q: 0.6, vol: 0.12, a: 0.01 }); // section wash
+  } else { // breakdown: slow heartbeat, toms gather at the end
+    if (p === 0 || p === 3) aud_deepKick(m, bus, t, p === 0 ? 0.55 : 0.35);
+    if (bi === 7 && p % 2 === 0) aud_deepTom(m, bus, t, 70 + p * 4, 0.2 + p * 0.025);
+    if (bi === 7 && p === 0) aud_deepRush(m, bus, t, 16 * S, 0.2);
+  }
+
+  // --- pulsing sub-bass ---
+  if (sec === 2) {
+    if (p === 0 && bi % 2 === 0) aud_deepSub(m, bus, t, ch.r, 32 * S - 0.15, 0.24);
+  } else if (p % 2 === 0) {
+    const duck = (p === 0 || p === 8) ? 0.7 : 1;
+    const up = (p === 14 && bi % 2 === 1) ? 12 : (p === 6 && sec === 3 ? 7 : 0);
+    aud_deepSub(m, bus, t + 0.01, ch.r + up, S * 1.5, 0.2 * duck);
+  }
+
+  // --- pad (every chord change) ---
+  if (p === 0 && bi % 2 === 0 && !calm) aud_deepPad(m, bus, t, ch.v, 32 * S - 0.2, sec === 2 ? 0.032 : 0.024, 520 + I * 900 + (sec === 2 ? 300 : 0));
+
+  // --- bubbly arpeggio ---
+  if ((sec === 0 || sec === 3 || (sec === 1 && I > 0.35)) && !calm) {
+    const k = AUD_DEEP_ARP[p], n = ch.v[k % 4] + 12 + (k >= 4 ? 12 : 0);
+    if (sec !== 0 || p % 2 === 0 || bi >= 4) aud_deepBubble(m, send, t, n, (sec === 3 ? 0.07 : 0.06) * (p % 4 === 0 ? 1.15 : 0.85));
+    if (I > 0.6 && p % 2 === 1) aud_deepBubble(m, send, t, n + 12, 0.03 * I);
+  }
+
+  // --- brass theme (B, D); organ doubles it in D ---
+  if (sec === 1 || sec === 3) {
+    const mo = AUD_DEEP_MOT[AUD_DEEP_PHR[bi]];
+    for (const nt of mo) {
+      if (nt[0] !== p) continue;
+      const midi = aud_deepN(nt[1], 50), len = nt[2] * S;
+      aud_deepBrass(m, send, t, midi, len * 0.92, sec === 3 ? 0.085 : 0.1);
+      if (sec === 3) aud_deepOrgan(m, send, t, midi + 12, len * 0.9, 0.035 + 0.02 * I);
+    }
+  }
+  // A-section answer: organ stabs on the off-beat of bars 3 and 7
+  if (sec === 0 && (bi === 3 || bi === 7) && (p === 6 || p === 10)) aud_deepOrgan(m, send, t, ch.v[p === 6 ? 2 : 1] + 12, S * 1.6, 0.05);
+
+  // --- sonar pings + whale song ---
+  if (p === 0 && ((sec === 0 && bi % 4 === 0) || sec === 2)) aud_deepPing(m, send, t, bi % 2 ? 1568 : 1760, 0.09);
+  if (sec === 2 && p === 0 && (bi === 1 || bi === 5)) aud_deepWhale(m, send, t, bi === 1 ? 62 : 65, bi === 1 ? 69 : 74, 3.2, 0.11);
+  if (sec === 3 && bi === 6 && p === 0 && I > 0.5) aud_deepWhale(m, send, t, 74, 81, 2.4, 0.07);
+
+  // --- dread: swells as the race intensifies ---
+  if (I > 0.25 && p === 0 && bi % 4 === 0 && sec !== 2) aud_deepDread(m, bus, t, 64 * S - 0.3, 0.035 + 0.05 * I);
+  if (I > 0.7 && p % 4 === 0 && sec === 3) aud_tone(m, send, { type: 'sawtooth', f: aud_mtof(ch.v[3] + 12), t, dur: S * 0.8, vol: 0.022, a: 0.01, r: 0.1, cut: 2400 }); // tremolo strings
+  return S;
+}
+
+// ---------- MENU / OUTRO: abyssal ambient ----------
+function aud_deepCalm(m, t, s, bright, bus, send) {
+  const S = bright ? AUD_DEEP_FSTEP : AUD_DEEP_MSTEP, bar = Math.floor(s / 16), p = s % 16;
+  const prog = bright ? ['D', 'Bb', 'Gm', 'D'] : ['Dm', 'Bbm', 'Gm', 'Eb'];
+  const ch = AUD_DEEP_CH[prog[Math.floor(bar / 2) % 4]];
+  if (p === 0 && bar % 4 === 0) { // the deep drone
+    aud_tone(m, bus, { type: 'sine', f: aud_mtof(26), t, dur: 64 * S - 0.4, vol: 0.26, a: 3, r: 2 });
+    aud_tone(m, bus, { type: 'sine', f: aud_mtof(38), t, dur: 64 * S - 0.4, vol: 0.14, a: 3, r: 2, vib: 4, vf: 0.2 });
+  }
+  if (p === 0 && bar % 2 === 0) aud_deepPad(m, bus, t, ch.v.map((n) => n + (bright ? 12 : 0)), 32 * S - 0.3, bright ? 0.028 : 0.03, bright ? 1300 : 650);
+  if (p === 0 && bar % 2 === 1) aud_deepPing(m, send, t, bright ? 2093 : 1568, 0.1);
+  if (p === 0 || p === 3) aud_deepKick(m, bus, t, (p === 0 ? 0.24 : 0.14) * (bright ? 1.2 : 1)); // slow heartbeat
+  if (bar % 8 === 3 && p === 0) aud_deepWhale(m, send, t, bright ? 69 : 62, bright ? 76 : 70, 4.2, 0.12);
+  if (bar % 8 === 6 && p === 8) aud_deepWhale(m, send, t, 57, 64, 3.4, 0.09);
+  // sparse bubble melody drifting upward
+  if (p % 2 === 0 && Math.random() < (bright ? 0.35 : 0.18)) {
+    const k = Math.floor(Math.random() * 4), oct = Math.random() < 0.4 ? 24 : 12;
+    aud_deepBubble(m, send, t, ch.v[k] + oct, bright ? 0.06 : 0.05);
+  }
+  if (bright && p % 4 === 2) aud_deepDrip(m, bus, t, 0.04);
+  if (bright && p === 8 && bar % 2 === 0) aud_deepOrgan(m, send, t, ch.v[2] + 12, 8 * S, 0.04);
+  return S;
+}
+
+// ---------- FINISH: ominous but triumphant ----------
+function aud_deepFinish(m, t, s, bus, send) {
+  const S = AUD_DEEP_FSTEP;
+  if (s >= 32) return aud_deepCalm(m, t, s - 32, true, bus, send);
+  if (s < 16) { // tom roll + organ climbing over a Bb pedal
+    aud_deepTom(m, bus, t, 70 + s * 5, 0.3 + s * 0.02);
+    if (s % 4 === 0) aud_deepKick(m, bus, t, 0.85);
+    if (s % 2 === 0) aud_deepOrgan(m, send, t, aud_deepN(s / 2 + 3, 50), S * 1.8, 0.05);
+    if (s === 0) { aud_deepPad(m, bus, t, AUD_DEEP_CH.Bb.v, 16 * S, 0.03, 900); aud_deepSub(m, bus, t, 34, 16 * S, 0.28); }
+    if (s >= 8) aud_deepBubble(m, send, t, 74 + (s - 8) * 2, 0.05);
+  } else if (s === 16) { // the Picardy D major, brass + organ + gong
+    aud_deepKick(m, bus, t, 1); aud_deepTom(m, bus, t, 60, 0.7);
+    aud_noise(m, bus, { t, dur: 2.2, f: 420, q: 0.9, vol: 0.18, a: 0.01 });
+    aud_noise(m, bus, { t, dur: 1.4, type: 'highpass', f: 3500, q: 0.5, vol: 0.06, a: 0.01 });
+    for (const n of AUD_DEEP_CH.D.v) { aud_deepBrass(m, bus, t, n, 1.8, 0.06); aud_deepOrgan(m, send, t, n + 12, 1.9, 0.03); }
+    aud_deepSub(m, bus, t, 26, 2.2, 0.34);
+    aud_deepPing(m, send, t, 1760, 0.08);
+  } else if (s === 22) {
+    aud_deepWhale(m, send, t, 69, 78, 2.6, 0.1);
+  } else if (s === 28) {
+    aud_deepPing(m, send, t, 2349, 0.07);
+  }
+  return S;
+}
+
+// ---------- cues ----------
+function aud_deepCue(m, name, t, bus) {
+  if (name === 'count') { aud_deepPing(m, bus, t, 1046, 0.32); aud_deepTom(m, bus, t, 90, 0.35); return true; }
+  if (name === 'go') {
+    aud_deepPing(m, bus, t, 2093, 0.3); aud_deepKick(m, bus, t, 0.9); aud_deepTom(m, bus, t, 70, 0.6);
+    for (let k = 0; k < 8; k++) aud_deepBubble(m, bus, t + 0.03 + k * 0.035, 72 + k * 3, 0.14);
+    return true;
+  }
+  if (name === 'lap') {
+    aud_deepBrass(m, bus, t, 62, 0.16, 0.2); aud_deepBrass(m, bus, t + 0.17, 65, 0.16, 0.2); aud_deepBrass(m, bus, t + 0.34, 69, 0.4, 0.22);
+    aud_deepPing(m, bus, t + 0.34, 1760, 0.15);
+    return true;
+  }
+  if (name === 'finish') {
+    aud_deepKick(m, bus, t, 1); aud_deepTom(m, bus, t, 60, 0.6);
+    for (const n of AUD_DEEP_CH.D.v) aud_deepBrass(m, bus, t, n + 12, 0.9, 0.1);
+    aud_noise(m, bus, { t, dur: 1.5, f: 420, q: 0.9, vol: 0.18, a: 0.01 });
+    return true;
+  }
+  if (name === 'nitro') {
+    aud_deepRush(m, bus, t, 0.45, 0.22);
+    for (let k = 0; k < 10; k++) aud_deepBubble(m, bus, t + k * 0.03, 64 + k * 2.5, 0.12);
+    return true;
+  }
+  if (name === 'tentacle') { // the slam: a deep thud, a growl, a splash of silt
+    aud_tone(m, bus, { type: 'sine', f: 70, f2: 26, fd: 0.5, t, dur: 0.2, vol: 0.75, a: 0.003, r: 0.6 });
+    aud_tone(m, bus, { type: 'sawtooth', f: 46, f2: 38, fd: 0.8, t, dur: 0.5, vol: 0.16, a: 0.02, r: 0.6, cut: 240, vib: 40, vf: 9 });
+    aud_noise(m, bus, { t, dur: 0.5, type: 'lowpass', f: 900, f2: 200, q: 0.7, vol: 0.3 });
+    return true;
+  }
+  return false;
+}
+
+audRegisterStyle('deep_', {
+  scenes: ['undersea'],
+  bpm: { race: 104, menu: 66, finish: 96 },
+  race: aud_deepRace,
+  menu(m, t, s, bus, send) { return aud_deepCalm(m, t, s, false, bus, send); },
+  finish: aud_deepFinish,
+  cue: aud_deepCue,
+  send: { race: [0.34, 2600], menu: [0.5, 1800], finish: [0.4, 3000] }
+});

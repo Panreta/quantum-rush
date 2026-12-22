@@ -13,6 +13,7 @@ game: who did what, in what order, what went wrong, and what we learned. There i
 | [06](trial-06-scenes-and-score.md) | 2026-12-20 | 4 scenes, a track per scene, score system | Contract v4 → 4 builders → 2 mid-flight changes (resume builders, fence off QA) → published | 7 | ✅ Shipped and online |
 | [07](trial-07-solid-walls-and-music.md) | 2026-12-20 | Solid walls + Chinese-style music on the Great Wall | Contract v4.3 → 4 resumed builders in parallel → test → deploy | 5 | ✅ Shipped and deployed. Walls hold at 216 km/h |
 | [08](trial-08-ai-lab-and-world-music.md) | 2026-12-20 | AI Lab: 8 driving methods (bandit, Q-learning, SARSA, evolution, REINFORCE, PPO, DQN vs rules), Arabic + Russian music, lapping bonus | Contract v5 (agent interface as the seam) → 5 new builders on new files in parallel → music shipped early → merge → trained-race test → deploy | 6 | ✅ Shipped. PPO lapped fastest (29.4 s vs rules 44.8 s) |
+| [09](trial-09-seven-new-worlds.md) | 2026-12-21 | 7 new maps (Japan, Seashore, Savanna, Mars, Deep Sea with Cthulhu + tentacle hazard, Heaven, Hell), each with its own music | Registry plumbing + probe → contract v6 + shared check tool → 7 parallel builders, each owning one map + its music → integrate → deploy | 8 | ✅ Shipped. 11 maps, 0 errors, no leaks |
 
 ## How to read a trial file
 
@@ -44,6 +45,8 @@ Trial 06   contract v4 ─► 4 builders ─► requirements changed twice mid-f
 Trial 07   contract v4.3 ─► 4 resumed builders (colliders · grid · collision physics · Chinese music) ─► test ─► push
 Trial 08   contract v5 = an interface seam ─► 5 NEW-file builders in parallel (private test builds, mocks) ─►
            user-requested slice (music) deployed early ─► merge ─► trained-race test ─► deploy
+Trial 09   registry plumbing + throwaway probe ─► contract v6 + shared check tool ─► 7 builders, each owning a whole
+           vertical slice (map + music) in its own files ─► review screenshots ─► integrate all 11 maps ─► deploy
 ```
 
 The core idea stayed the same: **one contract, one owner per file, builders in parallel, an independent tester.**

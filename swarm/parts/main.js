@@ -681,6 +681,11 @@ function frame() {
   });
   main_frameN = (main_frameN + 1) % 4;
   // the Lab covers the scene and the warm-up is a still frame: render less, train more
+  // v6: a rival right beside the camera had a name tag filling the screen -> fade tags out closer than 12 m
+  for (const c of rivals) if (c._tag) {
+    const d = camera.position.distanceTo(c.mesh.position), k = Math.max(0, Math.min(1, (d - 7) / 5));
+    c._tag.spr.material.opacity = k; c._tag.spr.visible = k > 0.02;
+  }
   if ((!labOpen && race.state !== 'WARMUP') || main_frameN === 0) renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

@@ -13,15 +13,19 @@ No install. Runs in any modern desktop browser.
 | ↑ ↓ ← → (or WASD) | Drive |
 | Shift / N | Nitro (collect canisters; a taken one re-appears at a random spot, usually just ahead of a car chasing whoever took it) |
 | R | Restart race |
-| Esc | Settings menu (scene, laps, music) |
+| Esc | Pause (resume / restart / main menu) |
 | M | Mute music |
 
 ## Features
-- **4 scenes, each with its own track:** Alien Pass, Moscow (snow and ice), Arabian Desert, Great Wall
+- **11 scenes, each with its own track and its own music:** Alien Pass, Moscow (snow and ice), Arabian Desert, Great Wall,
+  Sakura Japan (torii tunnel, pagoda, Mt Fuji), Seashore (island coast road, crashing waves), African Savanna (elephants,
+  giraffes, lions, stampede crossings), Mars (colony, canyon run, dust devils), Deep Sea (sunken ruins, giant sea creatures,
+  Cthulhu, and tentacles that slam onto the road), Heaven (marble road above the clouds) and Hell (lava, fire geysers)
 - Hills, jumps and hidden sections. Ice, snow, water, fire and nitro pads change how the car drives
 - **Nitro takedowns:** ram a rival while your nitro burns and it spins out (+150). Rivals on nitro can crash you too (50% chance)
 - Difficulty: Easy (your car 1.3× faster, nitro bursts 1.6×) / Standard / Hard (your car 0.8× speed)
-- 5 AI rivals, choose 1–10 laps, original procedural music in four styles (synthwave, Chinese, Arabic, Russian folk)
+- 5 AI rivals, choose 1–10 laps, original procedural music in eleven styles (synthwave, Chinese, Arabic, Russian folk, Japanese festival, surf/steel drum,
+  West-African drums, Mars synth score, deep-sea dread, heavenly choir, heavy metal)
 - **AI Lab:** pick a driving method for each rival (rules, multi-armed bandit, Q-learning, SARSA, cross-entropy evolution,
   REINFORCE, PPO, Double DQN), train them in your browser, and compare learning curves, benchmark laps and race results
   → **[How each AI driver works](RL_MODELS.md)**

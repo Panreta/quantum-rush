@@ -54,6 +54,7 @@
 | Neural RL (Trial 08) | `parts/rl_nets.js` | tiny MLP; REINFORCE, PPO, Double DQN |
 | Lab UI (Trial 08) | `parts/lab_ui.js`, `parts/menu.js` | AI LAB screen, RIVALS menu row |
 | Music styles (Trial 08) | `parts/audio_arabic.js`, `parts/audio_russian.js` | desert and Moscow scores plugged into `audio.js` |
+| Scene builders ×7 (Trial 09) | `parts/scene_<id>.js` + `parts/audio_<id>.js` each | one whole map (track, theme, scenery, creatures, hazards) via `worldRegisterScene`, and its music via `audRegisterStyle` |
 | QA | fixes in any `parts/*.js` | test report + evidence |
 
 ## Rules
@@ -76,15 +77,21 @@
 16. **For learning features, the contract is the experiment design**: sensors, actions, reward and compute budget are fixed once, so every method is compared fairly (Trial 08).
 17. **"Bug or skill?" goes to an independent analyst.** A read-only agent measures before anyone changes code. When the answer is
     "skill", fix the game design (a visible difficulty setting), not the physics (Trial 08).
+18. **Registries beat shared tables.** When many builders add the same kind of thing (maps, music styles), the orchestrator first
+    builds a registry + hooks and proves it with a throwaway probe; then each builder owns a whole vertical slice in its own
+    files, tests alone with `ONLY=<id>`, and nothing shared is edited in parallel (Trial 09).
+19. **Give every builder the same measuring tool.** One check script (track geometry, build time, draw calls, errors,
+    screenshots) with reference numbers from the existing maps turns "make a good map" into pass/fail rules (Trial 09).
 
 ## Files
 ```
 index.html            the game (generated, open this)
 SWARM.md              this document (current structure)
 log/                  one human-readable file per trial + index
-swarm/CONTRACT.md     interface contract v3 → v5 (each round appends a section)
+swarm/CONTRACT.md     interface contract v3 → v6 (each round appends a section)
 swarm/assemble.sh     merge step
 swarm/parts/          world.js · landmarks.js · vehicles.js · hud_camera.js · audio.js · audio_arabic.js · audio_russian.js ·
+                      scene_<id>.js + audio_<id>.js for japan, seashore, savanna, mars, undersea, heaven, hell ·
                       rl_core.js · rl_nets.js · menu.js · lab_ui.js · main.js
 swarm/v1/             the original Trial 01 contract and parts, kept for reference
 ```
