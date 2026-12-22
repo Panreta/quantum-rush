@@ -207,3 +207,13 @@ chaser, but the leader often drove through that spot too, so the taker is now ex
 - 70 s races (Classic rivals): desert pickups 18 → 24 (non-leaders 13 → 20); Alien 24 → 24. Rival gains are small because rivals
   don't aim for canisters; the player, who can, gains most.
 - All four maps race with no errors.
+
+## Follow-up 9 (same day): Easy = 1.3× speed, faster nitro
+**Request:** "Change Easy mode to a 1.3 speed change, but nitro speed can be faster."
+**Shape:** orchestrator alone (while the Trial 09 scene builders were running): `main.js`, `vehicles.js`, `menu.js` → test → deploy
+(the half-written scene files were left out of the build with `ONLY=none` and out of the commit).
+**Change:** Easy is now 1.3× your normal speed, and during a nitro burst your car boosts to 1.6×.
+**What went wrong:** the first test showed Easy stuck at exactly 90 with and without nitro. A hard velocity clamp (90 m/s) after all
+the scaled caps had been limiting Easy all along, including the old 1.5× version. The clamp now scales too.
+**Check (desert, automatic driver using nitro):** Standard top speed 85 road / 88 nitro → Easy 101 road / 130 nitro. No errors.
+The machine was heavily loaded by seven builders (load ≈ 50), so one run crashed and one launch timed out before this run.

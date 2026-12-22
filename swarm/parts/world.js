@@ -482,6 +482,16 @@ const WORLD_THEMES = {
   }
 };
 
+// ---- v6 scene registry (orchestrator): each extra scene is a self-contained part (parts/scene_<id>.js) that calls
+// worldRegisterScene(def) at load. def = { id, name, desc, sw, pts, layout, theme, music, build }. See CONTRACT.md v6.
+const WORLD_SCENES = {};
+const WORLD_SCENE_LIST = [];
+function worldRegisterScene(def) {
+  if (!def || !def.id || !def.pts || !def.layout || !def.theme) { console.error('worldRegisterScene: bad def', def && def.id); return; }
+  WORLD_PTS[def.id] = def.pts; WORLD_LAYOUT[def.id] = def.layout; WORLD_THEMES[def.id] = def.theme;
+  if (!WORLD_SCENES[def.id]) WORLD_SCENE_LIST.push(def);
+  WORLD_SCENES[def.id] = def;
+}
 
 function world_stoneRoadTex() {
   const c = world_canvas(512, 192), g = c.getContext('2d');
@@ -611,6 +621,7 @@ function createWorld(scene, themeId) {
     tg.computeVertexNormals();
     const terrain = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
     terrain.receiveShadow = true;
+    if (th.hideTerrain) terrain.visible = false; // v6: e.g. a cloud sea drawn by the scene instead
     root.add(terrain);
   }
 
@@ -630,15 +641,21 @@ function createWorld(scene, themeId) {
   // ---- road ribbon + edges ----
   {
     let roadMap, vs = 2 * hw * 2;
-    if (th.road === 'stone') { roadMap = world_stoneRoadTex(); vs = 8; }
+    if (th.roadTex) { roadMap = th.roadTex(); vs = th.roadVS || vs; } // v6: scene-supplied road texture
+    else if (th.road === 'stone') { roadMap = world_stoneRoadTex(); vs = 8; }
     else if (th.road === 'winter') roadMap = world_roadTex('#363b45', 'rgba(255,255,255,0.7)', 'rgba(235,240,255,0.55)');
     else if (th.road === 'desert') roadMap = world_roadTex('#6d6e70', 'rgba(255,225,110,0.9)', 'rgba(255,255,255,0.75)');
     else roadMap = world_roadTex();
     const road = new THREE.Mesh(world_strip(0, 1, -hw, hw, 0.03, 1600, vs),
-      new THREE.MeshStandardMaterial({ map: roadMap, roughness: th.roadRough, metalness: th.roadMetal }));
+      new THREE.MeshStandardMaterial({ map: roadMap, roughness: th.roadRough, metalness: th.roadMetal,
+        emissive: th.roadEmissive || 0x000000, emissiveMap: th.roadEmissive ? roadMap : null, emissiveIntensity: th.roadEmissiveK || 0 }));
     road.receiveShadow = true; root.add(road);
   }
-  if (th.edge === 'neon') {
+  if (th.edge === 'custom') { // v6: two glowing edge strips in scene colours
+    const ec = th.edgeColors || [0xffffff, 0xffffff];
+    root.add(new THREE.Mesh(world_strip(0, 1, -hw - 0.8, -hw, 0.09, 1600, 10), new THREE.MeshBasicMaterial({ color: ec[0] })));
+    root.add(new THREE.Mesh(world_strip(0, 1, hw, hw + 0.8, 0.09, 1600, 10), new THREE.MeshBasicMaterial({ color: ec[1] })));
+  } else if (th.edge === 'neon') {
     root.add(new THREE.Mesh(world_strip(0, 1, -hw - 0.8, -hw, 0.09, 1600, 10), new THREE.MeshBasicMaterial({ color: 0x20f0ff })));
     root.add(new THREE.Mesh(world_strip(0, 1, hw, hw + 0.8, 0.09, 1600, 10), new THREE.MeshBasicMaterial({ color: 0xff30d8 })));
   } else {
@@ -953,6 +970,18 @@ function createWorld(scene, themeId) {
   const lm = (typeof buildLandmarks === 'function') ? buildLandmarks(themeId, root) : null;
   const all = own.slice();
   if (lm && Array.isArray(lm.colliders)) for (const c of lm.colliders) all.push(c);
+  // ---- v6: the registered scene's own builder (scenery, creatures, scene hazards) ----
+  const sdef = WORLD_SCENES[themeId];
+  let sx = null;
+  if (sdef && typeof sdef.build === 'function') {
+    const t0 = performance.now();
+    try {
+      sx = sdef.build(root, { scene, theme: th, layout: LAY, TRACK, trackSample, trackQuery, groundHeight, surfaceAt,
+        obstacles, zones, nitros, glowTex: world_glowTex, canvas: world_canvas, tex: world_tex, strip: world_strip, polyOff: world_polyOff }) || null;
+    } catch (e) { console.error('scene build failed: ' + themeId, e); sx = null; }
+    if (sx) sx.buildMs = performance.now() - t0;
+    if (sx && Array.isArray(sx.colliders)) for (const c of sx.colliders) all.push(c);
+  }
   world_buildGrid(all);
   const myGrid = world_grid;
   if (dome) upd.push((dt, time, f) => { if (f) dome.position.set(f.x, 0, f.z); });
@@ -960,6 +989,7 @@ function createWorld(scene, themeId) {
   let disposed = false;
   function dispose() {
     if (disposed) return; disposed = true;
+    if (sx && sx.dispose) { try { sx.dispose(); } catch (e) { /* ignore */ } }
     scene.remove(root);
     root.traverse(o => {
       if (o.geometry && !o.isSprite) o.geometry.dispose();
@@ -977,7 +1007,15 @@ function createWorld(scene, themeId) {
   }
 
   return {
-    obstacles, zones, nitros, collectNitro, resetNitros, theme: themeId, root, dispose,
-    update(dt, time, focus) { for (const u of upd) u(dt, time, focus); if (lm && lm.update) lm.update(dt, time); }
+    obstacles, zones, nitros, collectNitro, resetNitros, theme: themeId, root, dispose, sceneX: sx,
+    update(dt, time, focus) {
+      for (const u of upd) u(dt, time, focus); if (lm && lm.update) lm.update(dt, time);
+      if (sx && sx.update) { try { sx.update(dt, time, focus); } catch (e) { if (!sx._err) { sx._err = 1; console.error('scene update failed', e); } } }
+    },
+    // v6: race-time scene hazards (e.g. undersea tentacles). Called by main each race step with the cars and an fx helper.
+    sceneStep(dt, cars, fx) {
+      if (sx && sx.step) { try { sx.step(dt, cars, fx); } catch (e) { if (!sx._serr) { sx._serr = 1; console.error('scene step failed', e); } } }
+    },
+    resetScene() { if (sx && sx.reset) { try { sx.reset(); } catch (e) { /* ignore */ } } }
   };
 }

@@ -485,3 +485,110 @@ unchanged by difficulty. Best scores are kept per difficulty (key suffix `-easy`
   failed tries it goes back to its layout spot. New canisters pop in (scale-up).
 - world API gains `resetNitros()` (all canisters back to the layout spots); main `resetRace` calls it. Each `nitros[i]` also carries
   `t`, `lat`, `active`. The minimap shows only live canisters.
+
+## v6: seven new scenes (Trial 09), each a self-contained part
+
+User request: Japan, seashore, African animals, Mars, undersea (giant bizarre sea creatures incl. Cthulhu, tentacles in the
+gameplay), Heaven, Hell: each its own map and its own music.
+
+### Ownership (one builder per scene; a builder owns exactly two files)
+| Scene id | Menu name | Scene file | Music file | Private prefixes | Music style prefix |
+|---|---|---|---|---|---|
+| `japan` | Sakura Japan | `parts/scene_japan.js` | `parts/audio_japan.js` | `scJp_` / `aud_jp` | `jp_` |
+| `seashore` | Seashore | `parts/scene_seashore.js` | `parts/audio_seashore.js` | `scSea_` / `aud_sea` | `sea_` |
+| `savanna` | African Savanna | `parts/scene_savanna.js` | `parts/audio_savanna.js` | `scSav_` / `aud_sav` | `sav_` |
+| `mars` | Mars | `parts/scene_mars.js` | `parts/audio_mars.js` | `scMars_` / `aud_mars` | `mars_` |
+| `undersea` | Deep Sea | `parts/scene_undersea.js` | `parts/audio_undersea.js` | `scDeep_` / `aud_deep` | `deep_` |
+| `heaven` | Heaven | `parts/scene_heaven.js` | `parts/audio_heaven.js` | `scHvn_` / `aud_hvn` | `hvn_` |
+| `hell` | Hell | `parts/scene_hell.js` | `parts/audio_hell.js` | `scHel_` / `aud_hel` | `hel_` |
+
+Every top-level name in your files starts with your prefix (except the two registration calls). Never edit another file;
+ask the orchestrator for any change to shared code. Assembly order: world → landmarks → scene_* → vehicles → hud_camera →
+audio → audio_arabic → audio_russian → audio_* → rl_core → rl_nets → menu → lab_ui → main. So at load time a scene file can
+use everything in world.js (THREE, WORLD_*, trackSample, world_* helpers) and an audio file everything in audio.js.
+
+### Scene file: `worldRegisterScene(def)` (called once at top level)
+```js
+worldRegisterScene({
+  id: 'japan', name: 'Sakura Japan', desc: 'one line for the menu', sw: ['#hex', x5],   // menu colour swatches
+  pts: [[x, y, z], ...],      // closed loop control points (centripetal Catmull-Rom), pts[0] = start/finish, pts[0]→pts[1] = start straight
+  layout: { crests, zones, obst, cans, peaks: null, hs, baseK },   // same format as WORLD_LAYOUT entries in world.js
+  theme: { ... },             // same fields as WORLD_THEMES entries + the v6 extras below
+  build(root, api) { ...; return { colliders, update, step, reset, dispose }; }   // optional, see below
+});
+```
+**Track rules** (checked by /tmp/scenekit/check.js; reference: existing maps length 1267–1503 m, min radius 19–95 m,
+max 30 m-grade 14–29 % incl. jump crests, min separation 67–78 m):
+- 10–14 control points, |x|, |z| ≤ 260, y in 0–70. Length 1200–1600 m. Min radius (10 m window) ≥ 25 m.
+- Max grade over 30 m ≤ 25 % (crests may push it to ~29 %). Non-adjacent sections ≥ 60 m apart (road is 22 m wide).
+- No self-intersection. A fairly straight first ~60 m (the starting grid).
+- Give it a shape and elevation profile that suit the scene; don't copy an existing track.
+**Layout rules:**
+- zones: types `nitro` / `ice` / `snow` / `water` / `fire` only (their physics are shared); at least 4 nitro pads.
+- obst: [t, lateral, kind 0–2] are the standard obstacles (re-skinned by `theme.skin`). Keep them at |lateral| ≥ 5.
+- cans: ≥ 8 nitro canisters, |lateral| ≤ 6. Canisters respawn at random spots during the race (v5.7).
+- Hazards must leave a drivable line. Learning rivals get a −0.4 penalty in fire (so fire zones also steer the AI).
+**Theme:** the WORLD_THEMES fields are sky, fog [col, near, far], hemi, amb, sun [col, k, [x, y, z]], ramp (terrain
+colours), road ('stone' | 'winter' | 'desert' | default), edge ('neon' | 'white' | 'curb' | 'stone'), shoulder, skyDome
+[top, horizon], sunGlow [col, k], snow / sand (particles), sci (alien beacons + portal + planet), roadRough, roadMetal and
+skin {body, metal, tip, ring, crate, band, beam, post, cap}. Read createWorld in world.js for exactly what each does. v6 extras:
+- `roadTex: () => THREE.Texture` replaces the road texture; `roadVS` sets its v-repeat scale.
+- `roadEmissive` (colour) + `roadEmissiveK` give a glowing road.
+- `edge: 'custom'` + `edgeColors: [left, right]` give two glowing edge strips.
+- `hideTerrain: true` hides the terrain mesh. The ground height still exists (e.g. for a cloud sea the scene draws itself).
+**build(root, api)** runs inside createWorld after the shared world (road, zones, obstacles, canisters, terrain) is built.
+- Add everything to `root`; it is disposed for you.
+- `api` = { scene, theme, layout, TRACK, trackSample(t) → {x, y, z, dx, dz}, trackQuery(x, z) → {t, lateral, dist, onTrack, y},
+  groundHeight(x, z), surfaceAt, obstacles, zones, nitros, glowTex(inner, outer), canvas(w, h), tex(canvas, rx, ry),
+  strip(t0, t1, l0, l1, y, segs, vScale) → road-following ribbon geometry, polyOff(mat, n) }.
+- Lateral sign: + = right of the driving direction. Point at (t, lat) = (s.x − s.dz·lat, s.z + s.dx·lat).
+- Return any of:
+  - `colliders`: solid things cars bounce off: {kind: 'circle', x, z, r, top} or {kind: 'seg', ax, az, bx, bz, r, top}.
+    Add `moving: true` if you move it every frame. Never put a collider on the road surface (|lateral| < 12) unless it is a
+    deliberate, dodgeable hazard.
+  - `update(dt, time, focusCar)`: every rendered frame (menu preview too). Animate creatures, particles, water here.
+  - `step(dt, cars, fx)`: every RACE physics step (not in the menu, not in AI training). Scene hazards that act on cars go
+    here. `fx.hit(car, {stun, push, nx, nz, keep, vy, label, color, cooldown})` knocks a car: stun seconds, push m/s along
+    (nx, nz), keep = speed fraction kept (default 0.35), vy = upward kick. It returns false while that car is immune (ghost,
+    stunned, recent hit). `fx.toast(car, text, color)` shows text only if `car.isPlayer`. Also `fx.cue(name)`, `fx.raceTime`,
+    `fx.player`. Car fields you may read: x, y, z, vx, vz, speed, angle, isPlayer, name, prog, finished, ghostT, stun, burn.
+    You may set `car.burn = 1.5` (fire effect).
+  - `reset()`: at every race start (put hazards back in their start state).
+  - `dispose()`: extra cleanup beyond `root` (rarely needed).
+- **Budget** (measured by check.js on swiftshader): scene build ≤ 1500 ms; draw calls ≤ 330 at the start grid (the existing
+  maps use 178–324). Use InstancedMesh or merged geometry for anything repeated. Keep FPS within ~20% of the existing maps.
+- Keep big scenery ≥ 15 m from the road centre-line unless it is an arch over the road (posts at |lateral| ≥ 13). Walls and
+  guard rails along the edge are allowed (lateral ±12…±14), as on the Great Wall.
+
+### Music file: `audRegisterStyle(prefix, def)` (called once at top level)
+```js
+audRegisterStyle('jp_', {
+  scenes: ['japan'],
+  bpm: { race: 120, menu: 80, finish: 120 },    // used for the delay send
+  race(m, t, step, bus, send)   { ...; return secondsUntilNextStep; },  // one 16th-note step scheduled at time t
+  menu(m, t, step, bus, send)   { ... },        // calm music behind the menu
+  finish(m, t, step, bus, send) { ... },        // results screen
+  cue(m, name, t, bus) { return false; },       // optional: 'count' | 'go' | 'nitro' | 'lap' | 'finish'...; true = handled
+  send: { race: [wet, cutoffHz], menu: [...], finish: [...] }     // optional delay-send settings
+});
+```
+- Write to `bus`, and to `send` for echo. Use the audio.js helpers `aud_tone(m, dest, {type, f, f2, fd, t, dur, vol, a, r,
+  cut, cut2, q})`, `aud_noise(m, dest, {...})`, `aud_kick(m, bus, t, vol)` and `aud_mtof`. Read audio.js and
+  audio_arabic.js (a complete style) first.
+- `m.intensity` (0–1) rises in the final lap; the race music should build with it.
+- Original melodies only, recognisably in the requested style, and clearly different from the other ten styles. Match the
+  loudness of the existing styles (A/B against audio_arabic.js), with no clipping and no runaway voice counts.
+
+### Testing (every builder)
+- `ONLY=<id> sh swarm/assemble.sh /tmp/<id>/index.html` builds the game with only your scene and music.
+- `node /tmp/scenekit/check.js /tmp/<id>/index.html <id> /tmp/<id>/shots` prints errors, track geometry, build time, draw
+  calls and FPS, and saves screenshots (grid, 30 s of automatic driving, an 8-point tour of the lap). LOOK at the screenshots.
+- Pass: zero page errors, track rules met, budget met, the automatic driver gets round without being stuck, and the scene
+  reads clearly in the screenshots.
+- `window.__game` = { cars, player, race, world, input, startRace, main_setTheme, music, renderer, lab, _test: { trackSample,
+  trackQuery, TRACK, groundHeight } }. world.sceneX is what your build() returned (+ buildMs).
+
+### v5.8 (user request, orchestrator alone): Easy = 1.3× speed, nitro bursts 1.6×
+main sets `player.capScale` = 1.3 and `player.nitroScale` = 1.6 on Easy. In `updateCar`, `kScale` = nitroScale while a nitro burst
+is on (if set), otherwise capScale; it scales caps, acceleration, slope pull, bleed, ceiling and now also the hard velocity clamp
+(was a fixed 90 m/s, which silently capped Easy).

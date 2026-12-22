@@ -40,7 +40,7 @@ menu.onStart = (st) => { startRace(st); };
 let main_themeTimer = 0;
 
 // ---- World: one per scene; switching scenes disposes the old one (track layout is identical in all scenes) ----
-const MAIN_THEMES = ['alien', 'moscow_winter', 'desert', 'greatwall'];
+const MAIN_THEMES = ['alien', 'moscow_winter', 'desert', 'greatwall'].concat(WORLD_SCENE_LIST.map((d) => d.id)); // v6: + registered scenes
 let world = createWorld(scene, MAIN_THEMES.includes(main_initial.theme) ? main_initial.theme : 'alien');
 const hud = createHUD(world);
 musicSetTheme(music, world.theme);
@@ -123,7 +123,8 @@ function main_updateBest() {
   race.bestModel = bestId ? { name: main_algoDef(bestId).name, color: main_algoDef(bestId).color || '#ffd24a', lap: bestLap } : null;
   for (const c of rivals) { const on = c.rlAlgo === bestId; if (on !== !!c.isBest) { c.isBest = on; if (c._tag) main_drawTag(c); } }
 }
-const MAIN_DIFF_SCALE = { easy: 1.5, standard: 0, hard: 0.8 };
+const MAIN_DIFF_SCALE = { easy: 1.3, standard: 0, hard: 0.8 };
+const MAIN_DIFF_NITRO = { easy: 1.6 }; // v5.8: Easy = 1.3× speed, but nitro bursts boost to 1.6×
 function main_diffName() { return (race.difficulty || 'standard').toUpperCase(); }
 // ---- v5.6 (user request): NITRO TAKEDOWNS. A car with nitro burning that rams another car hard enough makes it crash
 // (spin-out: 1.4 s without control, most speed lost, knocked away). Your nitro rams always work; a rival's nitro ram
@@ -162,6 +163,26 @@ function main_checkRams() {
     }
   }
 }
+// ---- v6: helpers a scene's step() may use on cars (CONTRACT v6) ----
+const main_sceneFx = {
+  // knock a car: stun seconds, push (m/s) along (nx, nz), keep = fraction of its speed kept. Returns false if immune right now.
+  hit(car, o) {
+    o = o || {};
+    if (!car || car.finished || car.ghostT > 0 || car.penaltyT > 0 || car.stun > 0 || car.crashCD > 0) return false;
+    const keep = o.keep != null ? o.keep : 0.35, push = o.push || 0;
+    car.stun = o.stun != null ? o.stun : 1.0;
+    car.vx = car.vx * keep + (o.nx || 0) * push; car.vz = car.vz * keep + (o.nz || 0) * push;
+    if (o.vy) { car.vy = (car.vy || 0) + o.vy; car.airborne = true; }
+    car.speed = car.vx * Math.sin(car.angle) + car.vz * Math.cos(car.angle);
+    car.nitroT = 0; car.crashCD = o.cooldown != null ? o.cooldown : 2.0;
+    if (car.isPlayer && o.label) hudToast(hud, o.label, o.color || '#ff4d4d');
+    return true;
+  },
+  toast(car, text, color) { if (car && car.isPlayer) hudToast(hud, text, color || '#ffffff'); },
+  cue(name) { musicCue(music, name); },
+  get raceTime() { return race.time; },
+  get player() { return player; },
+};
 function main_learnersInSlots() { return [...new Set(rivals.map((c) => c.rlAlgo))].filter((id) => id !== 'classic'); }
 
 const race = { state: 'MENU', laps: main_initial.laps, prevNitroT: 0, time: 0, countdown: 3.5, lapStart: 0, best: null, lastLap: null,
@@ -354,7 +375,8 @@ function resetRace() {
   if (race.state === 'WARMUP') rlTrainStop(rl);
   race.recorded = false;
   main_placeGrid();
-  if (world.resetNitros) world.resetNitros(); // [v5.7] random canisters: each race starts from the layout spots
+  if (world.resetNitros) world.resetNitros();
+  if (world.resetScene) world.resetScene(); // v6: scene hazards back to their start state // [v5.7] random canisters: each race starts from the layout spots
   main_resetScore();
   main_initPassState();
   hudHideResults(hud);
@@ -371,8 +393,9 @@ function startRace(settings) {
   main_setTheme(settings.theme);
   race.laps = settings.laps;
   race.difficulty = settings.difficulty || 'standard';
-  // v5.5 (user request): difficulty = YOUR car's speed. Easy 1.5×, Standard 1×, Hard 0.8× (top speeds + acceleration).
+  // v5.5 (user request): difficulty = YOUR car's speed. Easy 1.3× (nitro bursts 1.6×, v5.8), Standard 1×, Hard 0.8× (top speeds + acceleration).
   player.capScale = MAIN_DIFF_SCALE[race.difficulty] || 0;
+  player.nitroScale = MAIN_DIFF_NITRO[race.difficulty] || 0;
   musicSetVolume(music, settings.musicVolume);
   musicStart(music);
   menuHide(menu);
@@ -582,6 +605,7 @@ function step(dt) {
   main_checkRams(); // v5.6: before the bounce, so the closing speed is the real impact speed
   resolveCarCollisions(cars.filter((c) => !(c.ghostT > 0)));
   collectNitros();
+  world.sceneStep(dt, cars, main_sceneFx); // v6: scene hazards (e.g. undersea tentacles)
 
   for (const car of cars) updateProgress(car);
   const order = rankCars();
@@ -621,7 +645,7 @@ function step(dt) {
 openMenu();
 updateCamera(camera, player, 1 / 60);
 
-window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, _test: { main_checkOvertakes, main_grade, trackSample, trackQuery } };
+window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, renderer, _test: { main_checkOvertakes, main_grade, trackSample, trackQuery, TRACK, groundHeight } };
 
 // Menu camera: slow orbit around the starting grid, kept above the terrain
 function main_menuCamera(time) {

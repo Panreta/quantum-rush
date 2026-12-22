@@ -6,6 +6,19 @@ const AUD_MODES = ['menu', 'race', 'finish', 'cn_menu', 'cn_race', 'cn_finish',
   'ar_menu', 'ar_race', 'ar_finish', 'ru_menu', 'ru_race', 'ru_finish'];
 // [orchestrator v5] scene -> music style prefix (synthwave = '')
 const AUD_STYLE = { greatwall: 'cn_', desert: 'ar_', moscow_winter: 'ru_' };
+// v6 style registry: parts/audio_<style>.js call audRegisterStyle(prefix, def) at load. def = { scenes: [sceneId..],
+// bpm: { race, menu, finish }, race(m, t, step, bus, send), menu(m, t, step, bus, send), finish(m, t, step, bus, send),
+// cue(m, name, t, bus) -> true if handled, send: { race:[wet,cut], menu:[..], finish:[..] } (optional) }. Each step
+// function schedules one 16th-note step at time t and returns its duration in seconds. See CONTRACT.md v6.
+const AUD_REG = {};
+function audRegisterStyle(prefix, def) {
+  if (!prefix || !def || typeof def.race !== 'function') { console.error('audRegisterStyle: bad def', prefix); return; }
+  if (prefix[prefix.length - 1] !== '_') prefix += '_';
+  AUD_REG[prefix] = def;
+  for (const mode of ['menu', 'race', 'finish']) if (!AUD_MODES.includes(prefix + mode)) AUD_MODES.push(prefix + mode);
+  for (const id of def.scenes || []) AUD_STYLE[id] = prefix;
+}
+function aud_regOf(key) { const i = key.indexOf('_'); return i > 0 ? AUD_REG[key.slice(0, i + 1)] : null; }
 const AUD_RACE_STEP = 60 / 128 / 4;
 const AUD_MENU_STEP = 60 / 96 / 4;
 const AUD_FIN_STEP = 60 / 120 / 4;
@@ -64,6 +77,11 @@ function aud_build(m) {
   m.sends.ru_race = aud_makeSend(ctx, m.buses.ru_race, 0.75 * 60 / 136, 0.28, 3600);
   m.sends.ru_menu = aud_makeSend(ctx, m.buses.ru_menu, 0.75 * 60 / 72, 0.42, 3000);
   m.sends.ru_finish = aud_makeSend(ctx, m.buses.ru_finish, 0.75 * 60 / 120, 0.35, 3800);
+  for (const p in AUD_REG) { // v6 registered styles
+    const d = AUD_REG[p], b = d.bpm || {}, sd = d.send || {};
+    const mk = (mode, bpm, dw, dc) => { const o = sd[mode] || [dw, dc]; m.sends[p + mode] = aud_makeSend(ctx, m.buses[p + mode], 0.75 * 60 / (bpm || 110), o[0], o[1]); };
+    mk('race', b.race, 0.3, 3800); mk('menu', b.menu, 0.38, 3200); mk('finish', b.finish || b.race, 0.35, 3800);
+  }
   // shared noise buffer (2 s)
   const len = ctx.sampleRate * 2;
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -296,7 +314,9 @@ function aud_tick(m) {
     while (sc.next < now + AUD_LOOK && guard++ < 16) {
       let d;
       try {
-        if (key === 'race') d = aud_raceStep(m, sc.next, sc.step);
+        const rg = aud_regOf(key);
+        if (rg) { const mode = key.slice(key.indexOf('_') + 1), fn = rg[mode] || rg.race; d = fn(m, sc.next, sc.step, m.buses[key], m.sends[key]); if (!(d > 0.005)) d = 0.1; }
+        else if (key === 'race') d = aud_raceStep(m, sc.next, sc.step);
         else if (key === 'menu') d = aud_calmStep(m, sc.next, sc.step, false, m.buses.menu, m.sends.menu);
         else if (key === 'finish') d = aud_finishStep(m, sc.next, sc.step);
         else if (key === 'cn_race') d = aud_cnRaceStep(m, sc.next, sc.step);
@@ -394,6 +414,7 @@ function musicCue(m, name) {
     if (m.theme === 'greatwall' && aud_cnCue(m, name, t, bus)) return;
     if (m.theme === 'desert' && aud_arCue(m, name, t, bus)) return;
     if (m.theme === 'moscow_winter' && aud_ruCue(m, name, t, bus)) return;
+    { const rg = AUD_REG[AUD_STYLE[m.theme]]; if (rg && rg.cue && rg.cue(m, name, t, bus)) return; } // v6
     if (name === 'count') {
       aud_tone(m, bus, { type: 'sine', f: 660, t, dur: 0.14, vol: 0.4, a: 0.005, r: 0.06 });
       aud_tone(m, bus, { type: 'square', f: 660, t, dur: 0.1, vol: 0.05, a: 0.005, r: 0.05, cut: 2500 });

@@ -495,6 +495,16 @@ const WORLD_THEMES = {
   }
 };
 
+// ---- v6 scene registry (orchestrator): each extra scene is a self-contained part (parts/scene_<id>.js) that calls
+// worldRegisterScene(def) at load. def = { id, name, desc, sw, pts, layout, theme, music, build }. See CONTRACT.md v6.
+const WORLD_SCENES = {};
+const WORLD_SCENE_LIST = [];
+function worldRegisterScene(def) {
+  if (!def || !def.id || !def.pts || !def.layout || !def.theme) { console.error('worldRegisterScene: bad def', def && def.id); return; }
+  WORLD_PTS[def.id] = def.pts; WORLD_LAYOUT[def.id] = def.layout; WORLD_THEMES[def.id] = def.theme;
+  if (!WORLD_SCENES[def.id]) WORLD_SCENE_LIST.push(def);
+  WORLD_SCENES[def.id] = def;
+}
 
 function world_stoneRoadTex() {
   const c = world_canvas(512, 192), g = c.getContext('2d');
@@ -624,6 +634,7 @@ function createWorld(scene, themeId) {
     tg.computeVertexNormals();
     const terrain = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
     terrain.receiveShadow = true;
+    if (th.hideTerrain) terrain.visible = false; // v6: e.g. a cloud sea drawn by the scene instead
     root.add(terrain);
   }
 
@@ -643,15 +654,21 @@ function createWorld(scene, themeId) {
   // ---- road ribbon + edges ----
   {
     let roadMap, vs = 2 * hw * 2;
-    if (th.road === 'stone') { roadMap = world_stoneRoadTex(); vs = 8; }
+    if (th.roadTex) { roadMap = th.roadTex(); vs = th.roadVS || vs; } // v6: scene-supplied road texture
+    else if (th.road === 'stone') { roadMap = world_stoneRoadTex(); vs = 8; }
     else if (th.road === 'winter') roadMap = world_roadTex('#363b45', 'rgba(255,255,255,0.7)', 'rgba(235,240,255,0.55)');
     else if (th.road === 'desert') roadMap = world_roadTex('#6d6e70', 'rgba(255,225,110,0.9)', 'rgba(255,255,255,0.75)');
     else roadMap = world_roadTex();
     const road = new THREE.Mesh(world_strip(0, 1, -hw, hw, 0.03, 1600, vs),
-      new THREE.MeshStandardMaterial({ map: roadMap, roughness: th.roadRough, metalness: th.roadMetal }));
+      new THREE.MeshStandardMaterial({ map: roadMap, roughness: th.roadRough, metalness: th.roadMetal,
+        emissive: th.roadEmissive || 0x000000, emissiveMap: th.roadEmissive ? roadMap : null, emissiveIntensity: th.roadEmissiveK || 0 }));
     road.receiveShadow = true; root.add(road);
   }
-  if (th.edge === 'neon') {
+  if (th.edge === 'custom') { // v6: two glowing edge strips in scene colours
+    const ec = th.edgeColors || [0xffffff, 0xffffff];
+    root.add(new THREE.Mesh(world_strip(0, 1, -hw - 0.8, -hw, 0.09, 1600, 10), new THREE.MeshBasicMaterial({ color: ec[0] })));
+    root.add(new THREE.Mesh(world_strip(0, 1, hw, hw + 0.8, 0.09, 1600, 10), new THREE.MeshBasicMaterial({ color: ec[1] })));
+  } else if (th.edge === 'neon') {
     root.add(new THREE.Mesh(world_strip(0, 1, -hw - 0.8, -hw, 0.09, 1600, 10), new THREE.MeshBasicMaterial({ color: 0x20f0ff })));
     root.add(new THREE.Mesh(world_strip(0, 1, hw, hw + 0.8, 0.09, 1600, 10), new THREE.MeshBasicMaterial({ color: 0xff30d8 })));
   } else {
@@ -966,6 +983,18 @@ function createWorld(scene, themeId) {
   const lm = (typeof buildLandmarks === 'function') ? buildLandmarks(themeId, root) : null;
   const all = own.slice();
   if (lm && Array.isArray(lm.colliders)) for (const c of lm.colliders) all.push(c);
+  // ---- v6: the registered scene's own builder (scenery, creatures, scene hazards) ----
+  const sdef = WORLD_SCENES[themeId];
+  let sx = null;
+  if (sdef && typeof sdef.build === 'function') {
+    const t0 = performance.now();
+    try {
+      sx = sdef.build(root, { scene, theme: th, layout: LAY, TRACK, trackSample, trackQuery, groundHeight, surfaceAt,
+        obstacles, zones, nitros, glowTex: world_glowTex, canvas: world_canvas, tex: world_tex, strip: world_strip, polyOff: world_polyOff }) || null;
+    } catch (e) { console.error('scene build failed: ' + themeId, e); sx = null; }
+    if (sx) sx.buildMs = performance.now() - t0;
+    if (sx && Array.isArray(sx.colliders)) for (const c of sx.colliders) all.push(c);
+  }
   world_buildGrid(all);
   const myGrid = world_grid;
   if (dome) upd.push((dt, time, f) => { if (f) dome.position.set(f.x, 0, f.z); });
@@ -973,6 +1002,7 @@ function createWorld(scene, themeId) {
   let disposed = false;
   function dispose() {
     if (disposed) return; disposed = true;
+    if (sx && sx.dispose) { try { sx.dispose(); } catch (e) { /* ignore */ } }
     scene.remove(root);
     root.traverse(o => {
       if (o.geometry && !o.isSprite) o.geometry.dispose();
@@ -990,8 +1020,16 @@ function createWorld(scene, themeId) {
   }
 
   return {
-    obstacles, zones, nitros, collectNitro, resetNitros, theme: themeId, root, dispose,
-    update(dt, time, focus) { for (const u of upd) u(dt, time, focus); if (lm && lm.update) lm.update(dt, time); }
+    obstacles, zones, nitros, collectNitro, resetNitros, theme: themeId, root, dispose, sceneX: sx,
+    update(dt, time, focus) {
+      for (const u of upd) u(dt, time, focus); if (lm && lm.update) lm.update(dt, time);
+      if (sx && sx.update) { try { sx.update(dt, time, focus); } catch (e) { if (!sx._err) { sx._err = 1; console.error('scene update failed', e); } } }
+    },
+    // v6: race-time scene hazards (e.g. undersea tentacles). Called by main each race step with the cars and an fx helper.
+    sceneStep(dt, cars, fx) {
+      if (sx && sx.step) { try { sx.step(dt, cars, fx); } catch (e) { if (!sx._serr) { sx._serr = 1; console.error('scene step failed', e); } } }
+    },
+    resetScene() { if (sx && sx.reset) { try { sx.reset(); } catch (e) { /* ignore */ } } }
   };
 }
 
@@ -2549,7 +2587,9 @@ function updateCar(car, input, dt, obstacles) {
   const nitroOn = car.nitroT > 0;
   if (nitroOn && cap >= VEH_MAX_ROAD) cap = VEH_MAX_NITRO;
   if (car.burn > 0) cap *= 0.7;
-  if (car.capScale) cap *= car.capScale; // [orchestrator v5.4] rival difficulty (AI Lab "Rival top speed"); the player's car never has it
+  // [orchestrator v5.8] Easy: during a nitro burst car.nitroScale (if set) replaces capScale, so nitro gets a bigger boost
+  const kScale = (nitroOn && car.nitroScale) ? car.nitroScale : (car.capScale || 0);
+  if (kScale) cap *= kScale; // [orchestrator v5.4] rival difficulty (AI Lab "Rival top speed"); the player's car never has it
 
   const sp0 = car.speed;
   const steer = stunned ? 0 : (inp.left ? 1 : 0) - (inp.right ? 1 : 0);
@@ -2587,7 +2627,7 @@ function updateCar(car, input, dt, obstacles) {
       f = Math.abs(f) <= d ? 0 : f - Math.sign(f) * d;
     } else {
       if ((inp.up || nitroOn) && !(inp.down && f > 0)) { // [QA] brake overrides a nitro burst
-        const a = (f < 0 ? VEH_BRAKE : (nitroOn ? VEH_NITRO_ACCEL : VEH_ACCEL * accelMul)) * (f < 0 ? 1 : (car.capScale || 1)); // [orchestrator v5.5] difficulty scales acceleration with top speed
+        const a = (f < 0 ? VEH_BRAKE : (nitroOn ? VEH_NITRO_ACCEL : VEH_ACCEL * accelMul)) * (f < 0 ? 1 : (kScale || 1)); // [orchestrator v5.5] difficulty scales acceleration with top speed
         if (f < cap || f < 0) f += a * dt;
       } else if (inp.down) {
         f -= (f > 0 ? VEH_BRAKE : VEH_ACCEL * 0.6 * accelMul) * dt;
@@ -2596,7 +2636,7 @@ function updateCar(car, input, dt, obstacles) {
         f = Math.abs(f) <= fr ? 0 : f - Math.sign(f) * fr;
       }
     }
-    const ks = car.capScale || 1; // [orchestrator v5.5] difficulty: the whole speed profile scales (slope pull, bleed, ceiling)
+    const ks = kScale || 1; // [orchestrator v5.5] difficulty: the whole speed profile scales (slope pull, bleed, ceiling)
     f -= VEH_G * slope * dt * ks;
     // gradual bleed down to the surface cap (no snapping)
     if (f > cap) f = Math.max(cap, f - drag * dt * ks);
@@ -2621,7 +2661,8 @@ function updateCar(car, input, dt, obstacles) {
     car.vx = nvx; car.vz = nvz;
   }
   const vm = Math.hypot(car.vx, car.vz);
-  if (vm > 90) { car.vx *= 90 / vm; car.vz *= 90 / vm; }
+  const vMax = 90 * (kScale || 1); // [orchestrator v5.8] the hard speed clamp scales too (it silently capped Easy at 90)
+  if (vm > vMax) { car.vx *= vMax / vm; car.vz *= vMax / vm; }
 
   // move in sub-steps of <= 1.2 units so walls can't be tunnelled, resolving walls each step
   let wallImpact = 0;
@@ -3342,6 +3383,19 @@ const AUD_MODES = ['menu', 'race', 'finish', 'cn_menu', 'cn_race', 'cn_finish',
   'ar_menu', 'ar_race', 'ar_finish', 'ru_menu', 'ru_race', 'ru_finish'];
 // [orchestrator v5] scene -> music style prefix (synthwave = '')
 const AUD_STYLE = { greatwall: 'cn_', desert: 'ar_', moscow_winter: 'ru_' };
+// v6 style registry: parts/audio_<style>.js call audRegisterStyle(prefix, def) at load. def = { scenes: [sceneId..],
+// bpm: { race, menu, finish }, race(m, t, step, bus, send), menu(m, t, step, bus, send), finish(m, t, step, bus, send),
+// cue(m, name, t, bus) -> true if handled, send: { race:[wet,cut], menu:[..], finish:[..] } (optional) }. Each step
+// function schedules one 16th-note step at time t and returns its duration in seconds. See CONTRACT.md v6.
+const AUD_REG = {};
+function audRegisterStyle(prefix, def) {
+  if (!prefix || !def || typeof def.race !== 'function') { console.error('audRegisterStyle: bad def', prefix); return; }
+  if (prefix[prefix.length - 1] !== '_') prefix += '_';
+  AUD_REG[prefix] = def;
+  for (const mode of ['menu', 'race', 'finish']) if (!AUD_MODES.includes(prefix + mode)) AUD_MODES.push(prefix + mode);
+  for (const id of def.scenes || []) AUD_STYLE[id] = prefix;
+}
+function aud_regOf(key) { const i = key.indexOf('_'); return i > 0 ? AUD_REG[key.slice(0, i + 1)] : null; }
 const AUD_RACE_STEP = 60 / 128 / 4;
 const AUD_MENU_STEP = 60 / 96 / 4;
 const AUD_FIN_STEP = 60 / 120 / 4;
@@ -3400,6 +3454,11 @@ function aud_build(m) {
   m.sends.ru_race = aud_makeSend(ctx, m.buses.ru_race, 0.75 * 60 / 136, 0.28, 3600);
   m.sends.ru_menu = aud_makeSend(ctx, m.buses.ru_menu, 0.75 * 60 / 72, 0.42, 3000);
   m.sends.ru_finish = aud_makeSend(ctx, m.buses.ru_finish, 0.75 * 60 / 120, 0.35, 3800);
+  for (const p in AUD_REG) { // v6 registered styles
+    const d = AUD_REG[p], b = d.bpm || {}, sd = d.send || {};
+    const mk = (mode, bpm, dw, dc) => { const o = sd[mode] || [dw, dc]; m.sends[p + mode] = aud_makeSend(ctx, m.buses[p + mode], 0.75 * 60 / (bpm || 110), o[0], o[1]); };
+    mk('race', b.race, 0.3, 3800); mk('menu', b.menu, 0.38, 3200); mk('finish', b.finish || b.race, 0.35, 3800);
+  }
   // shared noise buffer (2 s)
   const len = ctx.sampleRate * 2;
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -3632,7 +3691,9 @@ function aud_tick(m) {
     while (sc.next < now + AUD_LOOK && guard++ < 16) {
       let d;
       try {
-        if (key === 'race') d = aud_raceStep(m, sc.next, sc.step);
+        const rg = aud_regOf(key);
+        if (rg) { const mode = key.slice(key.indexOf('_') + 1), fn = rg[mode] || rg.race; d = fn(m, sc.next, sc.step, m.buses[key], m.sends[key]); if (!(d > 0.005)) d = 0.1; }
+        else if (key === 'race') d = aud_raceStep(m, sc.next, sc.step);
         else if (key === 'menu') d = aud_calmStep(m, sc.next, sc.step, false, m.buses.menu, m.sends.menu);
         else if (key === 'finish') d = aud_finishStep(m, sc.next, sc.step);
         else if (key === 'cn_race') d = aud_cnRaceStep(m, sc.next, sc.step);
@@ -3730,6 +3791,7 @@ function musicCue(m, name) {
     if (m.theme === 'greatwall' && aud_cnCue(m, name, t, bus)) return;
     if (m.theme === 'desert' && aud_arCue(m, name, t, bus)) return;
     if (m.theme === 'moscow_winter' && aud_ruCue(m, name, t, bus)) return;
+    { const rg = AUD_REG[AUD_STYLE[m.theme]]; if (rg && rg.cue && rg.cue(m, name, t, bus)) return; } // v6
     if (name === 'count') {
       aud_tone(m, bus, { type: 'sine', f: 660, t, dur: 0.14, vol: 0.4, a: 0.005, r: 0.06 });
       aud_tone(m, bus, { type: 'square', f: 660, t, dur: 0.1, vol: 0.05, a: 0.005, r: 0.05, cut: 2500 });
@@ -5725,7 +5787,7 @@ const MENU_KEY = 'quantumRushSettings';
 const MENU_ROWS = ['scene', 'laps', 'music', 'difficulty', 'rivals', 'start'];
 // [orchestrator v5.5] difficulty = YOUR car's speed (rivals unchanged)
 const MENU_DIFFS = [
-  { id: 'easy', name: 'EASY', desc: 'your car 1.5× faster' },
+  { id: 'easy', name: 'EASY', desc: 'your car 1.3× faster, nitro 1.6×' },
   { id: 'standard', name: 'STANDARD', desc: 'no change' },
   { id: 'hard', name: 'HARD', desc: 'your car 0.8× speed' },
 ];
@@ -5735,6 +5797,10 @@ const MENU_SCENES = [
   { id: 'desert', name: 'Arabian Desert', desc: 'Dunes, cacti, palm oases and mud-brick forts', sw: ['#f2d49b', '#d9a85c', '#7fc4ee', '#5b8a3c', '#a8663a'] },
   { id: 'greatwall', name: 'Great Wall', desc: 'Race along the wall through misty peaks', sw: ['#b9c9cf', '#7d9a8f', '#a58a62', '#4e6b5a', '#d9d2c0'] },
 ];
+// v6: scenes registered by parts/scene_*.js join the list (menu order = registration order)
+for (const d of (typeof WORLD_SCENE_LIST !== 'undefined' ? WORLD_SCENE_LIST : [])) {
+  if (!MENU_SCENES.some((x) => x.id === d.id)) MENU_SCENES.push({ id: d.id, name: d.name || d.id, desc: d.desc || '', sw: d.sw || ['#888', '#aaa', '#ccc', '#666', '#444'] });
+}
 function menu_themeId(v) {
   if (v === 'moscow_summer') return 'desert'; return MENU_SCENES.some((x) => x.id === v) ? v : 'alien'; }
 
@@ -6514,7 +6580,7 @@ menu.onStart = (st) => { startRace(st); };
 let main_themeTimer = 0;
 
 // ---- World: one per scene; switching scenes disposes the old one (track layout is identical in all scenes) ----
-const MAIN_THEMES = ['alien', 'moscow_winter', 'desert', 'greatwall'];
+const MAIN_THEMES = ['alien', 'moscow_winter', 'desert', 'greatwall'].concat(WORLD_SCENE_LIST.map((d) => d.id)); // v6: + registered scenes
 let world = createWorld(scene, MAIN_THEMES.includes(main_initial.theme) ? main_initial.theme : 'alien');
 const hud = createHUD(world);
 musicSetTheme(music, world.theme);
@@ -6597,7 +6663,8 @@ function main_updateBest() {
   race.bestModel = bestId ? { name: main_algoDef(bestId).name, color: main_algoDef(bestId).color || '#ffd24a', lap: bestLap } : null;
   for (const c of rivals) { const on = c.rlAlgo === bestId; if (on !== !!c.isBest) { c.isBest = on; if (c._tag) main_drawTag(c); } }
 }
-const MAIN_DIFF_SCALE = { easy: 1.5, standard: 0, hard: 0.8 };
+const MAIN_DIFF_SCALE = { easy: 1.3, standard: 0, hard: 0.8 };
+const MAIN_DIFF_NITRO = { easy: 1.6 }; // v5.8: Easy = 1.3× speed, but nitro bursts boost to 1.6×
 function main_diffName() { return (race.difficulty || 'standard').toUpperCase(); }
 // ---- v5.6 (user request): NITRO TAKEDOWNS. A car with nitro burning that rams another car hard enough makes it crash
 // (spin-out: 1.4 s without control, most speed lost, knocked away). Your nitro rams always work; a rival's nitro ram
@@ -6636,6 +6703,26 @@ function main_checkRams() {
     }
   }
 }
+// ---- v6: helpers a scene's step() may use on cars (CONTRACT v6) ----
+const main_sceneFx = {
+  // knock a car: stun seconds, push (m/s) along (nx, nz), keep = fraction of its speed kept. Returns false if immune right now.
+  hit(car, o) {
+    o = o || {};
+    if (!car || car.finished || car.ghostT > 0 || car.penaltyT > 0 || car.stun > 0 || car.crashCD > 0) return false;
+    const keep = o.keep != null ? o.keep : 0.35, push = o.push || 0;
+    car.stun = o.stun != null ? o.stun : 1.0;
+    car.vx = car.vx * keep + (o.nx || 0) * push; car.vz = car.vz * keep + (o.nz || 0) * push;
+    if (o.vy) { car.vy = (car.vy || 0) + o.vy; car.airborne = true; }
+    car.speed = car.vx * Math.sin(car.angle) + car.vz * Math.cos(car.angle);
+    car.nitroT = 0; car.crashCD = o.cooldown != null ? o.cooldown : 2.0;
+    if (car.isPlayer && o.label) hudToast(hud, o.label, o.color || '#ff4d4d');
+    return true;
+  },
+  toast(car, text, color) { if (car && car.isPlayer) hudToast(hud, text, color || '#ffffff'); },
+  cue(name) { musicCue(music, name); },
+  get raceTime() { return race.time; },
+  get player() { return player; },
+};
 function main_learnersInSlots() { return [...new Set(rivals.map((c) => c.rlAlgo))].filter((id) => id !== 'classic'); }
 
 const race = { state: 'MENU', laps: main_initial.laps, prevNitroT: 0, time: 0, countdown: 3.5, lapStart: 0, best: null, lastLap: null,
@@ -6828,7 +6915,8 @@ function resetRace() {
   if (race.state === 'WARMUP') rlTrainStop(rl);
   race.recorded = false;
   main_placeGrid();
-  if (world.resetNitros) world.resetNitros(); // [v5.7] random canisters: each race starts from the layout spots
+  if (world.resetNitros) world.resetNitros();
+  if (world.resetScene) world.resetScene(); // v6: scene hazards back to their start state // [v5.7] random canisters: each race starts from the layout spots
   main_resetScore();
   main_initPassState();
   hudHideResults(hud);
@@ -6845,8 +6933,9 @@ function startRace(settings) {
   main_setTheme(settings.theme);
   race.laps = settings.laps;
   race.difficulty = settings.difficulty || 'standard';
-  // v5.5 (user request): difficulty = YOUR car's speed. Easy 1.5×, Standard 1×, Hard 0.8× (top speeds + acceleration).
+  // v5.5 (user request): difficulty = YOUR car's speed. Easy 1.3× (nitro bursts 1.6×, v5.8), Standard 1×, Hard 0.8× (top speeds + acceleration).
   player.capScale = MAIN_DIFF_SCALE[race.difficulty] || 0;
+  player.nitroScale = MAIN_DIFF_NITRO[race.difficulty] || 0;
   musicSetVolume(music, settings.musicVolume);
   musicStart(music);
   menuHide(menu);
@@ -7056,6 +7145,7 @@ function step(dt) {
   main_checkRams(); // v5.6: before the bounce, so the closing speed is the real impact speed
   resolveCarCollisions(cars.filter((c) => !(c.ghostT > 0)));
   collectNitros();
+  world.sceneStep(dt, cars, main_sceneFx); // v6: scene hazards (e.g. undersea tentacles)
 
   for (const car of cars) updateProgress(car);
   const order = rankCars();
@@ -7095,7 +7185,7 @@ function step(dt) {
 openMenu();
 updateCamera(camera, player, 1 / 60);
 
-window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, _test: { main_checkOvertakes, main_grade, trackSample, trackQuery } };
+window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, renderer, _test: { main_checkOvertakes, main_grade, trackSample, trackQuery, TRACK, groundHeight } };
 
 // Menu camera: slow orbit around the starting grid, kept above the terrain
 function main_menuCamera(time) {

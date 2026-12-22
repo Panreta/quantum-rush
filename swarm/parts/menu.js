@@ -3,7 +3,7 @@ const MENU_KEY = 'quantumRushSettings';
 const MENU_ROWS = ['scene', 'laps', 'music', 'difficulty', 'rivals', 'start'];
 // [orchestrator v5.5] difficulty = YOUR car's speed (rivals unchanged)
 const MENU_DIFFS = [
-  { id: 'easy', name: 'EASY', desc: 'your car 1.5× faster' },
+  { id: 'easy', name: 'EASY', desc: 'your car 1.3× faster, nitro 1.6×' },
   { id: 'standard', name: 'STANDARD', desc: 'no change' },
   { id: 'hard', name: 'HARD', desc: 'your car 0.8× speed' },
 ];
@@ -13,6 +13,10 @@ const MENU_SCENES = [
   { id: 'desert', name: 'Arabian Desert', desc: 'Dunes, cacti, palm oases and mud-brick forts', sw: ['#f2d49b', '#d9a85c', '#7fc4ee', '#5b8a3c', '#a8663a'] },
   { id: 'greatwall', name: 'Great Wall', desc: 'Race along the wall through misty peaks', sw: ['#b9c9cf', '#7d9a8f', '#a58a62', '#4e6b5a', '#d9d2c0'] },
 ];
+// v6: scenes registered by parts/scene_*.js join the list (menu order = registration order)
+for (const d of (typeof WORLD_SCENE_LIST !== 'undefined' ? WORLD_SCENE_LIST : [])) {
+  if (!MENU_SCENES.some((x) => x.id === d.id)) MENU_SCENES.push({ id: d.id, name: d.name || d.id, desc: d.desc || '', sw: d.sw || ['#888', '#aaa', '#ccc', '#666', '#444'] });
+}
 function menu_themeId(v) {
   if (v === 'moscow_summer') return 'desert'; return MENU_SCENES.some((x) => x.id === v) ? v : 'alien'; }
 

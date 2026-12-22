@@ -257,7 +257,9 @@ function updateCar(car, input, dt, obstacles) {
   const nitroOn = car.nitroT > 0;
   if (nitroOn && cap >= VEH_MAX_ROAD) cap = VEH_MAX_NITRO;
   if (car.burn > 0) cap *= 0.7;
-  if (car.capScale) cap *= car.capScale; // [orchestrator v5.4] rival difficulty (AI Lab "Rival top speed"); the player's car never has it
+  // [orchestrator v5.8] Easy: during a nitro burst car.nitroScale (if set) replaces capScale, so nitro gets a bigger boost
+  const kScale = (nitroOn && car.nitroScale) ? car.nitroScale : (car.capScale || 0);
+  if (kScale) cap *= kScale; // [orchestrator v5.4] rival difficulty (AI Lab "Rival top speed"); the player's car never has it
 
   const sp0 = car.speed;
   const steer = stunned ? 0 : (inp.left ? 1 : 0) - (inp.right ? 1 : 0);
@@ -295,7 +297,7 @@ function updateCar(car, input, dt, obstacles) {
       f = Math.abs(f) <= d ? 0 : f - Math.sign(f) * d;
     } else {
       if ((inp.up || nitroOn) && !(inp.down && f > 0)) { // [QA] brake overrides a nitro burst
-        const a = (f < 0 ? VEH_BRAKE : (nitroOn ? VEH_NITRO_ACCEL : VEH_ACCEL * accelMul)) * (f < 0 ? 1 : (car.capScale || 1)); // [orchestrator v5.5] difficulty scales acceleration with top speed
+        const a = (f < 0 ? VEH_BRAKE : (nitroOn ? VEH_NITRO_ACCEL : VEH_ACCEL * accelMul)) * (f < 0 ? 1 : (kScale || 1)); // [orchestrator v5.5] difficulty scales acceleration with top speed
         if (f < cap || f < 0) f += a * dt;
       } else if (inp.down) {
         f -= (f > 0 ? VEH_BRAKE : VEH_ACCEL * 0.6 * accelMul) * dt;
@@ -304,7 +306,7 @@ function updateCar(car, input, dt, obstacles) {
         f = Math.abs(f) <= fr ? 0 : f - Math.sign(f) * fr;
       }
     }
-    const ks = car.capScale || 1; // [orchestrator v5.5] difficulty: the whole speed profile scales (slope pull, bleed, ceiling)
+    const ks = kScale || 1; // [orchestrator v5.5] difficulty: the whole speed profile scales (slope pull, bleed, ceiling)
     f -= VEH_G * slope * dt * ks;
     // gradual bleed down to the surface cap (no snapping)
     if (f > cap) f = Math.max(cap, f - drag * dt * ks);
@@ -329,7 +331,8 @@ function updateCar(car, input, dt, obstacles) {
     car.vx = nvx; car.vz = nvz;
   }
   const vm = Math.hypot(car.vx, car.vz);
-  if (vm > 90) { car.vx *= 90 / vm; car.vz *= 90 / vm; }
+  const vMax = 90 * (kScale || 1); // [orchestrator v5.8] the hard speed clamp scales too (it silently capped Easy at 90)
+  if (vm > vMax) { car.vx *= vMax / vm; car.vz *= vMax / vm; }
 
   // move in sub-steps of <= 1.2 units so walls can't be tunnelled, resolving walls each step
   let wallImpact = 0;
