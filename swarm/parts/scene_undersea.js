@@ -1319,6 +1319,7 @@ function scDeep_build(root, api) {
   };
   const dropStep = (dt, cars, fx) => {
     drop.timer -= dt;
+    if (drop.state === 'sink') squashZone(fx, SINK - drop.timer < 0.4 ? drop.R : idolCol.r); // r4: shockwave window, then anything walking under the idol
     if (drop.state === 'wait') { if (drop.timer <= 0) dropBegin(fx); return; }
     if (drop.timer > 0) return;
     if (drop.state === 'warn') { drop.state = 'fall'; drop.timer = FALL; tether.visible = false; return; }
@@ -1335,6 +1336,7 @@ function scDeep_build(root, api) {
       for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283; puff(drop.zx + Math.cos(a) * 4, drop.zy + 1.5, drop.zz + Math.sin(a) * 4); }
       emit(drop.zx, drop.zy + 0.5, drop.zz, 70, 7);
       fx.cue('impact');
+      squashZone(fx, drop.R); // r4: crabs, prawns and Deep Ones under the idol are squashed (no score: the idol did it)
       return;
     }
     if (drop.state === 'sink') dropReset();
@@ -1420,7 +1422,7 @@ function scDeep_build(root, api) {
       if (c.cross) { c.lat0 = -(HW - 1.5); c.lat1 = HW - 1.5; } else { c.lat0 = sd * HW * 0.55; c.lat1 = sd * (HW + 6); }
       c.lat = c.lat0 + (c.lat1 - c.lat0) * Math.random(); c.dir = Math.random() < 0.5 ? -1 : 1; c.sp = 0.8 + Math.random() * 0.7;
     } else { c.lat = sd * HW * (0.55 + Math.random() * 0.35); c.u = 0; c.dir = Math.random() < 0.5 ? -1 : 1; c.sp = 2.2 + Math.random() * 1.2; c.t0 = c.t; }
-    c.active = true; c.respawn = 0; c.pause = 0;
+    c.active = true; c.respawn = 0; c.pause = 0; c.splat = 0;
   };
   for (let i = 0; i < CR_N; i++) crit.push({ kind: 0, idx: i, cross: i < 3, R: 2.0, ph: Math.random() * 6 });
   for (let i = 0; i < SH_N; i++) crit.push({ kind: 1, idx: i, R: 1.5, ph: Math.random() * 6 });
@@ -1473,7 +1475,12 @@ function scDeep_build(root, api) {
       const im = c.kind ? shrBody : crabBody, il = c.kind ? shrLegs : crabLegs;
       if (!c.active) {
         c.respawn -= dt;
-        if (c.respawn <= 0) critPlace(c, false);
+        if (c.respawn <= 0) { critPlace(c, false); }
+        else if (c.splat > 0) { // r4: flattened splat under the idol, then gone until the respawn
+          c.splat -= dt; const k = Math.min(1, c.splat / 0.4);
+          q.setFromAxisAngle(scDeep_V.set(0, 1, 0), c.yaw || 0);
+          m4.compose(ps.set(c.x, c.y + 0.05, c.z), q, sc3.set(2.2 * k, 0.15 * k, 2.2 * k)); im.setMatrixAt(c.idx, m4); il.setMatrixAt(c.idx, m4); continue;
+        }
         m4.makeScale(0, 0, 0); im.setMatrixAt(c.idx, m4); il.setMatrixAt(c.idx, m4); continue;
       }
       let p, yaw, hop = 0;
@@ -1493,7 +1500,7 @@ function scDeep_build(root, api) {
         hop = Math.abs(Math.sin(time * 4 + c.ph)) * 1.3;
       }
       const onRoad = Math.abs(c.lat) <= HW + 0.5;
-      c.x = p.x; c.z = p.z; c.y = onRoad ? p.y : gh(p.x, p.z);
+      c.x = p.x; c.z = p.z; c.y = onRoad ? p.y : gh(p.x, p.z); c.yaw = yaw;
       q.setFromAxisAngle(scDeep_V.set(0, 1, 0), yaw);
       m4.compose(ps.set(c.x, c.y + hop + 0.05, c.z), q, sc3.set(1.2, 1.2, 1.2));
       im.setMatrixAt(c.idx, m4); il.setMatrixAt(c.idx, m4);
@@ -1617,6 +1624,7 @@ function scDeep_build(root, api) {
   };
   const DGy = gh(DG.x, DG.z);
   const CTHP = { x: scDeep_CTH.x, z: scDeep_CTH.z };
+  const lurkers = []; let lurkIM = null, lurkDirty = false; // r4: squashable records of the roadside lurkers
   {
     const kneelM = [], lurkM = [];
     const face = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
@@ -1635,11 +1643,12 @@ function scDeep_build(root, api) {
     for (let i = 0; i < 70 && lurkM.length < 26; i++) { // lurkers on the ruins beside the road, watching the cars
       const t = Math.random() < 0.7 ? 0.37 + Math.random() * 0.27 : Math.random(), sd = Math.random() < 0.5 ? -1 : 1, p = F(t, sd * (HW + 7 + Math.random() * 22));
       if (!clear(p.x, p.z, 1) || inTunnel(t, 0.01)) continue;
-      const s = 1.5 + Math.random() * 0.6, rp = F(t, 0);
-      lurkM.push(scDeep_mat(p.x, gh(p.x, p.z) - 0.05, p.z, 0, face(p.x, p.z, rp.x, rp.z) + (Math.random() - 0.5) * 0.6, 0, s, s, s));
+      const s = 1.5 + Math.random() * 0.6, rp = F(t, 0), yw = face(p.x, p.z, rp.x, rp.z) + (Math.random() - 0.5) * 0.6, y = gh(p.x, p.z) - 0.05;
+      lurkers.push({ i: lurkM.length, x: p.x, y, z: p.z, yaw: yw, s, splat: 0, respawn: 0 });
+      lurkM.push(scDeep_mat(p.x, y, p.z, 0, yw, 0, s, s, s));
     }
     const KN = mkDO('kneel', kneelM.length, BOW, 'K'), LK = mkDO('stand', lurkM.length, SWAY, 'S');
-    kneelM.forEach((m, i) => KN.set(i, m)); lurkM.forEach((m, i) => LK.set(i, m)); KN.done(); LK.done();
+    kneelM.forEach((m, i) => KN.set(i, m)); lurkM.forEach((m, i) => LK.set(i, m)); KN.done(); LK.done(); lurkIM = LK;
     // schools swimming overhead
     const SW = mkDO('swim', 27, KICK, 'W'), sch = [];
     for (let k = 0; k < 3; k++) { const p = F(0.42 + k * 0.09, (k - 1) * 30); sch.push({ x: p.x, y: p.y + 22 + k * 5, z: p.z, r: 26 + k * 6, sp: 0.16 + k * 0.03, off: Array.from({ length: 9 }, () => [Math.random() * 6.28, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 8]) }); }
@@ -1657,7 +1666,7 @@ function scDeep_build(root, api) {
   // the lurchers: a few Deep Ones that lunge from the roadside onto part of the road as cars approach
   const LUR = mkDO('stand', 6, SWAY, 'L'), lur = [];
   [[0.06, 1], [0.22, -1], [0.47, 1], [0.585, -1], [0.70, 1], [0.83, -1]].forEach(([t, sd], i) => lur.push({ i, t, sd, lat: sd * (HW + 5), state: 'idle', timer: 0, cd: 4 + i * 2, R: 1.4, x: 0, y: 0, z: 0, fall: 0 }));
-  const lurReset = () => lur.forEach((u) => { u.state = 'idle'; u.lat = u.sd * (HW + 5); u.cd = 4 + u.i * 2; u.fall = 0; });
+  const lurReset = () => { lur.forEach((u) => { u.state = 'idle'; u.lat = u.sd * (HW + 5); u.cd = 4 + u.i * 2; u.fall = 0; u.splat = 0; }); for (const k of lurkers) { k.splat = 0; k.respawn = 0; } lurkDirty = true; };
   const lurDraw = (dt, time) => {
     const ft = tq(focus.x, focus.z).t;
     for (const u of lur) {
@@ -1670,11 +1679,14 @@ function scDeep_build(root, api) {
       else if (u.state === 'hold') { u.timer -= dt; if (u.timer <= 0) u.state = 'back'; }
       else if (u.state === 'back') { u.lat -= (reach - home) / 2.6 * dt; if ((u.lat - home) * u.sd >= 0) { u.lat = home; u.state = 'idle'; } }
       else if (u.state === 'down') { u.fall = Math.min(1, u.fall + dt * 2.5); u.timer -= dt; if (u.timer <= 0) { u.state = 'idle'; u.lat = home; u.fall = 0; } }
+      else if (u.state === 'splat') { u.splat -= dt; u.timer -= dt; if (u.timer <= 0) { u.state = 'idle'; u.lat = home; u.splat = 0; } }
       const p = F(u.t, u.lat); u.x = p.x; u.z = p.z; u.y = Math.abs(u.lat) <= HW + 0.5 ? p.y : gh(p.x, p.z);
       const lunge = u.state === 'out' || u.state === 'hold' ? 0.35 : 0;
       scDeep_E.set(lunge + u.fall * 1.45, p.a - u.sd * Math.PI / 2, 0, 'YXZ'); scDeep_Q.setFromEuler(scDeep_E);
       const s = u.state === 'down' && u.timer < 1 ? 1.6 * Math.max(0, u.timer) : 1.6;
-      scDeep_M4.compose(scDeep_P3.set(u.x, u.y - u.fall * 0.6, u.z), scDeep_Q, scDeep_S3.set(s, s, s)); LUR.set(u.i, scDeep_M4);
+      if (u.state === 'splat') { const k = u.splat > 0 ? Math.min(1, u.splat / 0.4) : 0; scDeep_E.set(0, p.a - u.sd * Math.PI / 2, 0, 'YXZ'); scDeep_Q.setFromEuler(scDeep_E); scDeep_S3.set(3.0 * k, 0.2 * k, 3.0 * k); }
+      else scDeep_S3.set(s, s, s);
+      scDeep_M4.compose(scDeep_P3.set(u.x, u.y - u.fall * 0.6, u.z), scDeep_Q, scDeep_S3); LUR.set(u.i, scDeep_M4);
     }
     LUR.done();
   };
@@ -1683,7 +1695,7 @@ function scDeep_build(root, api) {
     grabToast -= dt;
     const Pl = fx.player;
     for (const u of lur) {
-      if (u.state === 'down' || u.state === 'idle' && Math.abs(u.lat) > HW + 2) continue;
+      if (u.state === 'down' || u.state === 'splat' || u.state === 'idle' && Math.abs(u.lat) > HW + 2) continue;
       for (const car of cars) {
         if (!car || car.finished || car.ghostT > 0 || car.penaltyT > 0) continue;
         const dx = car.x - u.x, dz = car.z - u.z, R = u.R + 1.5;
@@ -1705,6 +1717,30 @@ function scDeep_build(root, api) {
     }
   };
   upd.push((dt, time) => lurDraw(dt, time));
+  // r4: the idol squashes every crab, prawn and Deep One inside its impact circle (flattened splat + shell burst, no score)
+  const squashZone = (fx, R) => {
+    const zx = drop.zx, zz = drop.zz, zy = drop.zy;
+    const inZ = (x, z, y, r) => Math.hypot(x - zx, z - zz) < R + r && Math.abs(y - zy) < 6;
+    let n = 0;
+    for (const c of crit) if (c.active && inZ(c.x, c.z, c.y, c.R * 0.6)) { c.active = false; c.respawn = 8; c.splat = 1.6; crushFx(c); n++; }
+    for (const u of lur) if (u.state !== 'down' && u.state !== 'splat' && inZ(u.x, u.z, u.y, u.R * 0.6)) { u.state = 'splat'; u.timer = 9; u.splat = 1.6; crushFx(u); n++; }
+    for (const k of lurkers) if (!(k.respawn > 0) && inZ(k.x, k.z, k.y, 1)) { k.splat = 1.6; k.respawn = 10; crushFx(k); lurkDirty = true; n++; }
+    if (n && fx && fx.player && Math.hypot(fx.player.x - zx, fx.player.z - zz) < 60) fx.cue('crunch');
+    return n;
+  };
+  upd.push((dt) => {
+    if (!lurkDirty || !lurkIM) return;
+    let any = false;
+    for (const k of lurkers) {
+      if (!(k.respawn > 0) && !(k.splat > 0)) continue;
+      k.splat -= dt; k.respawn -= dt; any = true;
+      scDeep_Q.setFromAxisAngle(scDeep_V.set(0, 1, 0), k.yaw);
+      if (k.respawn <= 0) { k.respawn = 0; k.splat = 0; scDeep_S3.set(k.s, k.s, k.s); }
+      else { const f = k.splat > 0 ? Math.min(1, k.splat / 0.4) : 0; scDeep_S3.set(k.s * 1.9 * f, k.s * 0.12 * f, k.s * 1.9 * f); }
+      scDeep_M4.compose(scDeep_P3.set(k.x, k.y, k.z), scDeep_Q, scDeep_S3); lurkIM.set(k.i, scDeep_M4);
+    }
+    lurkIM.done(); lurkDirty = any;
+  });
 
   // ===== r3: DAGON: a colossal scaled fish-god in the dark beyond the city; rears up as the player passes =====
   const dagon = { state: 'idle', timer: 0, rise: 0.45, cd: 0, mouth: 0, lastT: -1 };
@@ -1856,7 +1892,7 @@ function scDeep_build(root, api) {
     },
     dispose() { for (const t of ownTex) t.dispose(); },
     reset() { resetSites(); dropReset(); critReset(); lurReset(); dagonReset(); blk.clear(); for (let i = 0; i < BN; i++) { bLife[i] = 0; bPos[i * 3 + 1] = -9999; } },
-    _sites: sites, _drop: drop, _crit: crit, _lur: lur, _dagon: dagon, _dropBegin: dropBegin, // (for tests)
+    _sites: sites, _drop: drop, _crit: crit, _lur: lur, _lurkers: lurkers, _dagon: dagon, _dropBegin: dropBegin, // (for tests)
     buildInfo: { ms: performance.now() - T0 }
   };
 }

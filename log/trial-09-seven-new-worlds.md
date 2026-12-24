@@ -286,3 +286,49 @@ constraint: the fog may hide scenery but never hazards.
 - **Measure before fixing perception reports.** A per-frame pitch log settled "the camera looks up" in one run.
 - **Fog is a gameplay change.** It went in together with explicit readability cues for every hazard.
 - **Cleanup checks need repeated visits.** A one-pass memory check can't tell a leak from caching; five round trips can.
+
+## Follow-up 3 (2026-12-24): monster howls in the music; the idol squashes creatures
+
+### 1. The requests
+1. "Can you sometimes put the big monster howling into the music?"
+2. "When Cthulhu drops down on some Deep One, crab and shrimp, they are not squashed. Make them squash."
+
+### 2. The team
+The Deep Sea builder was resumed again (round 4) with both items. It owns both files involved (scene + music), so no
+contract change was needed.
+
+### 3. What was built
+- **Howls** (`audio_undersea.js`):
+  - Three variants: a long moan sliding down, a guttural roar (fast vibrato as a throat rattle plus roaring band noise), and
+    a distant call answered by another further off.
+  - Each is a few gliding saws through band-pass formants at 200–1150 Hz, mostly into the echo send so it sounds huge and far
+    away.
+  - In the race they rise every 20–45 s on a 4-bar boundary, never the same variant twice in a row. In the menu they're
+    rarer and quieter.
+  - The music thins out under a howl (arpeggio and choir drop out). No howl plays within 8 s of the Cthulhu or Dagon cues.
+- **Squash** (`scene_undersea.js`):
+  - When the idol lands, every crab, prawn and Deep One inside the circle is flattened, with a shell burst and the crunch cue
+    if the player is within 60 m.
+  - Creatures that walk in during the 0.4 s after impact, or under the sinking idol, are squashed too.
+  - Squashed creatures stop blocking cars and respawn later. The player gets no score, because the idol did it.
+
+### 4. Measurements
+**Howls** (offline render, RMS above 150 Hz, which is what laptop speakers reproduce):
+
+| Variant | Music alone | Howl alone | Music + howl | Peak | Max voices |
+|---|---|---|---|---|---|
+| Moan | 0.063 | 0.067 | 0.090 | 0.73 | 32 |
+| Roar | 0.063 | 0.054 | 0.082 | 0.68 | 33 |
+| Call | 0.063 | 0.061 | 0.083 | 0.71 | 32 |
+
+Each howl is as loud as the music itself and stands out clearly, with no clipping and only about 5 extra sound nodes.
+
+**Squash test** (physics-only `sim` hook): a forced drop onto a crab, a prawn and a Deep One, plus a crab 8 m outside the
+circle that walked in during the impact window.
+- All four were squashed, and the only cues were the impact and the crunch, with no score.
+- A car then drove through the spot unblocked, and all four respawned.
+
+**Integration:**
+- All 11 maps loaded with 0 errors.
+- Memory stayed flat over 5 Deep Sea round trips (13 textures).
+- Off-road test on Standard, 90 s: 2.9 laps, 0 off-road events, 0 resets, 0 errors.

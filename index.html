@@ -7186,6 +7186,7 @@ function scDeep_build(root, api) {
   };
   const dropStep = (dt, cars, fx) => {
     drop.timer -= dt;
+    if (drop.state === 'sink') squashZone(fx, SINK - drop.timer < 0.4 ? drop.R : idolCol.r); // r4: shockwave window, then anything walking under the idol
     if (drop.state === 'wait') { if (drop.timer <= 0) dropBegin(fx); return; }
     if (drop.timer > 0) return;
     if (drop.state === 'warn') { drop.state = 'fall'; drop.timer = FALL; tether.visible = false; return; }
@@ -7202,6 +7203,7 @@ function scDeep_build(root, api) {
       for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283; puff(drop.zx + Math.cos(a) * 4, drop.zy + 1.5, drop.zz + Math.sin(a) * 4); }
       emit(drop.zx, drop.zy + 0.5, drop.zz, 70, 7);
       fx.cue('impact');
+      squashZone(fx, drop.R); // r4: crabs, prawns and Deep Ones under the idol are squashed (no score: the idol did it)
       return;
     }
     if (drop.state === 'sink') dropReset();
@@ -7287,7 +7289,7 @@ function scDeep_build(root, api) {
       if (c.cross) { c.lat0 = -(HW - 1.5); c.lat1 = HW - 1.5; } else { c.lat0 = sd * HW * 0.55; c.lat1 = sd * (HW + 6); }
       c.lat = c.lat0 + (c.lat1 - c.lat0) * Math.random(); c.dir = Math.random() < 0.5 ? -1 : 1; c.sp = 0.8 + Math.random() * 0.7;
     } else { c.lat = sd * HW * (0.55 + Math.random() * 0.35); c.u = 0; c.dir = Math.random() < 0.5 ? -1 : 1; c.sp = 2.2 + Math.random() * 1.2; c.t0 = c.t; }
-    c.active = true; c.respawn = 0; c.pause = 0;
+    c.active = true; c.respawn = 0; c.pause = 0; c.splat = 0;
   };
   for (let i = 0; i < CR_N; i++) crit.push({ kind: 0, idx: i, cross: i < 3, R: 2.0, ph: Math.random() * 6 });
   for (let i = 0; i < SH_N; i++) crit.push({ kind: 1, idx: i, R: 1.5, ph: Math.random() * 6 });
@@ -7340,7 +7342,12 @@ function scDeep_build(root, api) {
       const im = c.kind ? shrBody : crabBody, il = c.kind ? shrLegs : crabLegs;
       if (!c.active) {
         c.respawn -= dt;
-        if (c.respawn <= 0) critPlace(c, false);
+        if (c.respawn <= 0) { critPlace(c, false); }
+        else if (c.splat > 0) { // r4: flattened splat under the idol, then gone until the respawn
+          c.splat -= dt; const k = Math.min(1, c.splat / 0.4);
+          q.setFromAxisAngle(scDeep_V.set(0, 1, 0), c.yaw || 0);
+          m4.compose(ps.set(c.x, c.y + 0.05, c.z), q, sc3.set(2.2 * k, 0.15 * k, 2.2 * k)); im.setMatrixAt(c.idx, m4); il.setMatrixAt(c.idx, m4); continue;
+        }
         m4.makeScale(0, 0, 0); im.setMatrixAt(c.idx, m4); il.setMatrixAt(c.idx, m4); continue;
       }
       let p, yaw, hop = 0;
@@ -7360,7 +7367,7 @@ function scDeep_build(root, api) {
         hop = Math.abs(Math.sin(time * 4 + c.ph)) * 1.3;
       }
       const onRoad = Math.abs(c.lat) <= HW + 0.5;
-      c.x = p.x; c.z = p.z; c.y = onRoad ? p.y : gh(p.x, p.z);
+      c.x = p.x; c.z = p.z; c.y = onRoad ? p.y : gh(p.x, p.z); c.yaw = yaw;
       q.setFromAxisAngle(scDeep_V.set(0, 1, 0), yaw);
       m4.compose(ps.set(c.x, c.y + hop + 0.05, c.z), q, sc3.set(1.2, 1.2, 1.2));
       im.setMatrixAt(c.idx, m4); il.setMatrixAt(c.idx, m4);
@@ -7484,6 +7491,7 @@ function scDeep_build(root, api) {
   };
   const DGy = gh(DG.x, DG.z);
   const CTHP = { x: scDeep_CTH.x, z: scDeep_CTH.z };
+  const lurkers = []; let lurkIM = null, lurkDirty = false; // r4: squashable records of the roadside lurkers
   {
     const kneelM = [], lurkM = [];
     const face = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
@@ -7502,11 +7510,12 @@ function scDeep_build(root, api) {
     for (let i = 0; i < 70 && lurkM.length < 26; i++) { // lurkers on the ruins beside the road, watching the cars
       const t = Math.random() < 0.7 ? 0.37 + Math.random() * 0.27 : Math.random(), sd = Math.random() < 0.5 ? -1 : 1, p = F(t, sd * (HW + 7 + Math.random() * 22));
       if (!clear(p.x, p.z, 1) || inTunnel(t, 0.01)) continue;
-      const s = 1.5 + Math.random() * 0.6, rp = F(t, 0);
-      lurkM.push(scDeep_mat(p.x, gh(p.x, p.z) - 0.05, p.z, 0, face(p.x, p.z, rp.x, rp.z) + (Math.random() - 0.5) * 0.6, 0, s, s, s));
+      const s = 1.5 + Math.random() * 0.6, rp = F(t, 0), yw = face(p.x, p.z, rp.x, rp.z) + (Math.random() - 0.5) * 0.6, y = gh(p.x, p.z) - 0.05;
+      lurkers.push({ i: lurkM.length, x: p.x, y, z: p.z, yaw: yw, s, splat: 0, respawn: 0 });
+      lurkM.push(scDeep_mat(p.x, y, p.z, 0, yw, 0, s, s, s));
     }
     const KN = mkDO('kneel', kneelM.length, BOW, 'K'), LK = mkDO('stand', lurkM.length, SWAY, 'S');
-    kneelM.forEach((m, i) => KN.set(i, m)); lurkM.forEach((m, i) => LK.set(i, m)); KN.done(); LK.done();
+    kneelM.forEach((m, i) => KN.set(i, m)); lurkM.forEach((m, i) => LK.set(i, m)); KN.done(); LK.done(); lurkIM = LK;
     // schools swimming overhead
     const SW = mkDO('swim', 27, KICK, 'W'), sch = [];
     for (let k = 0; k < 3; k++) { const p = F(0.42 + k * 0.09, (k - 1) * 30); sch.push({ x: p.x, y: p.y + 22 + k * 5, z: p.z, r: 26 + k * 6, sp: 0.16 + k * 0.03, off: Array.from({ length: 9 }, () => [Math.random() * 6.28, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 8]) }); }
@@ -7524,7 +7533,7 @@ function scDeep_build(root, api) {
   // the lurchers: a few Deep Ones that lunge from the roadside onto part of the road as cars approach
   const LUR = mkDO('stand', 6, SWAY, 'L'), lur = [];
   [[0.06, 1], [0.22, -1], [0.47, 1], [0.585, -1], [0.70, 1], [0.83, -1]].forEach(([t, sd], i) => lur.push({ i, t, sd, lat: sd * (HW + 5), state: 'idle', timer: 0, cd: 4 + i * 2, R: 1.4, x: 0, y: 0, z: 0, fall: 0 }));
-  const lurReset = () => lur.forEach((u) => { u.state = 'idle'; u.lat = u.sd * (HW + 5); u.cd = 4 + u.i * 2; u.fall = 0; });
+  const lurReset = () => { lur.forEach((u) => { u.state = 'idle'; u.lat = u.sd * (HW + 5); u.cd = 4 + u.i * 2; u.fall = 0; u.splat = 0; }); for (const k of lurkers) { k.splat = 0; k.respawn = 0; } lurkDirty = true; };
   const lurDraw = (dt, time) => {
     const ft = tq(focus.x, focus.z).t;
     for (const u of lur) {
@@ -7537,11 +7546,14 @@ function scDeep_build(root, api) {
       else if (u.state === 'hold') { u.timer -= dt; if (u.timer <= 0) u.state = 'back'; }
       else if (u.state === 'back') { u.lat -= (reach - home) / 2.6 * dt; if ((u.lat - home) * u.sd >= 0) { u.lat = home; u.state = 'idle'; } }
       else if (u.state === 'down') { u.fall = Math.min(1, u.fall + dt * 2.5); u.timer -= dt; if (u.timer <= 0) { u.state = 'idle'; u.lat = home; u.fall = 0; } }
+      else if (u.state === 'splat') { u.splat -= dt; u.timer -= dt; if (u.timer <= 0) { u.state = 'idle'; u.lat = home; u.splat = 0; } }
       const p = F(u.t, u.lat); u.x = p.x; u.z = p.z; u.y = Math.abs(u.lat) <= HW + 0.5 ? p.y : gh(p.x, p.z);
       const lunge = u.state === 'out' || u.state === 'hold' ? 0.35 : 0;
       scDeep_E.set(lunge + u.fall * 1.45, p.a - u.sd * Math.PI / 2, 0, 'YXZ'); scDeep_Q.setFromEuler(scDeep_E);
       const s = u.state === 'down' && u.timer < 1 ? 1.6 * Math.max(0, u.timer) : 1.6;
-      scDeep_M4.compose(scDeep_P3.set(u.x, u.y - u.fall * 0.6, u.z), scDeep_Q, scDeep_S3.set(s, s, s)); LUR.set(u.i, scDeep_M4);
+      if (u.state === 'splat') { const k = u.splat > 0 ? Math.min(1, u.splat / 0.4) : 0; scDeep_E.set(0, p.a - u.sd * Math.PI / 2, 0, 'YXZ'); scDeep_Q.setFromEuler(scDeep_E); scDeep_S3.set(3.0 * k, 0.2 * k, 3.0 * k); }
+      else scDeep_S3.set(s, s, s);
+      scDeep_M4.compose(scDeep_P3.set(u.x, u.y - u.fall * 0.6, u.z), scDeep_Q, scDeep_S3); LUR.set(u.i, scDeep_M4);
     }
     LUR.done();
   };
@@ -7550,7 +7562,7 @@ function scDeep_build(root, api) {
     grabToast -= dt;
     const Pl = fx.player;
     for (const u of lur) {
-      if (u.state === 'down' || u.state === 'idle' && Math.abs(u.lat) > HW + 2) continue;
+      if (u.state === 'down' || u.state === 'splat' || u.state === 'idle' && Math.abs(u.lat) > HW + 2) continue;
       for (const car of cars) {
         if (!car || car.finished || car.ghostT > 0 || car.penaltyT > 0) continue;
         const dx = car.x - u.x, dz = car.z - u.z, R = u.R + 1.5;
@@ -7572,6 +7584,30 @@ function scDeep_build(root, api) {
     }
   };
   upd.push((dt, time) => lurDraw(dt, time));
+  // r4: the idol squashes every crab, prawn and Deep One inside its impact circle (flattened splat + shell burst, no score)
+  const squashZone = (fx, R) => {
+    const zx = drop.zx, zz = drop.zz, zy = drop.zy;
+    const inZ = (x, z, y, r) => Math.hypot(x - zx, z - zz) < R + r && Math.abs(y - zy) < 6;
+    let n = 0;
+    for (const c of crit) if (c.active && inZ(c.x, c.z, c.y, c.R * 0.6)) { c.active = false; c.respawn = 8; c.splat = 1.6; crushFx(c); n++; }
+    for (const u of lur) if (u.state !== 'down' && u.state !== 'splat' && inZ(u.x, u.z, u.y, u.R * 0.6)) { u.state = 'splat'; u.timer = 9; u.splat = 1.6; crushFx(u); n++; }
+    for (const k of lurkers) if (!(k.respawn > 0) && inZ(k.x, k.z, k.y, 1)) { k.splat = 1.6; k.respawn = 10; crushFx(k); lurkDirty = true; n++; }
+    if (n && fx && fx.player && Math.hypot(fx.player.x - zx, fx.player.z - zz) < 60) fx.cue('crunch');
+    return n;
+  };
+  upd.push((dt) => {
+    if (!lurkDirty || !lurkIM) return;
+    let any = false;
+    for (const k of lurkers) {
+      if (!(k.respawn > 0) && !(k.splat > 0)) continue;
+      k.splat -= dt; k.respawn -= dt; any = true;
+      scDeep_Q.setFromAxisAngle(scDeep_V.set(0, 1, 0), k.yaw);
+      if (k.respawn <= 0) { k.respawn = 0; k.splat = 0; scDeep_S3.set(k.s, k.s, k.s); }
+      else { const f = k.splat > 0 ? Math.min(1, k.splat / 0.4) : 0; scDeep_S3.set(k.s * 1.9 * f, k.s * 0.12 * f, k.s * 1.9 * f); }
+      scDeep_M4.compose(scDeep_P3.set(k.x, k.y, k.z), scDeep_Q, scDeep_S3); lurkIM.set(k.i, scDeep_M4);
+    }
+    lurkIM.done(); lurkDirty = any;
+  });
 
   // ===== r3: DAGON: a colossal scaled fish-god in the dark beyond the city; rears up as the player passes =====
   const dagon = { state: 'idle', timer: 0, rise: 0.45, cd: 0, mouth: 0, lastT: -1 };
@@ -7723,7 +7759,7 @@ function scDeep_build(root, api) {
     },
     dispose() { for (const t of ownTex) t.dispose(); },
     reset() { resetSites(); dropReset(); critReset(); lurReset(); dagonReset(); blk.clear(); for (let i = 0; i < BN; i++) { bLife[i] = 0; bPos[i * 3 + 1] = -9999; } },
-    _sites: sites, _drop: drop, _crit: crit, _lur: lur, _dagon: dagon, _dropBegin: dropBegin, // (for tests)
+    _sites: sites, _drop: drop, _crit: crit, _lur: lur, _lurkers: lurkers, _dagon: dagon, _dropBegin: dropBegin, // (for tests)
     buildInfo: { ms: performance.now() - T0 }
   };
 }
@@ -12877,12 +12913,57 @@ function aud_deepChant(m, dest, t, root, vol, speed) { // several murmuring voic
   }
 }
 
+// r4: leviathan howls rising through the music. A handful of long nodes each: pitch glides through band-pass formants
+// (200-900 Hz, audible on laptop speakers) + noise texture, mostly into the echo send so they sound huge and far away.
+function aud_deepHowlSt(m, t) {
+  let h = m.deepH;
+  if (!h || h.next > t + 400 || h.next < t - 400) h = m.deepH = { next: t + 16 + Math.random() * 14, prev: -1, lastBig: -99, duck: 0 };
+  return h;
+}
+function aud_deepHowl(m, bus, send, t, kind, far) { // returns its length (s)
+  const g = (far ? 0.7 : 1.6) * (kind === 2 ? 1.2 : 1), c = far ? 0.6 : 1; // the menu hears it further away: quieter, darker
+  if (kind === 0) { // long whale-like moan sliding down
+    const d = 4.6;
+    aud_tone(m, send, { type: 'sawtooth', f: 233, f2: 104, fd: d, t, dur: d, vol: 0.34 * g, a: 1.1, r: 1.4, ft: 'bandpass', cut: 640 * c, cut2: 330 * c, q: 3.5, vib: 28, vf: 2.6 });
+    aud_tone(m, send, { type: 'sawtooth', f: 236, f2: 106, fd: d, t: t + 0.05, dur: d, vol: 0.22 * g, a: 1.2, r: 1.4, ft: 'bandpass', cut: 1150 * c, cut2: 720 * c, q: 5, vib: 34, vf: 3.1 });
+    aud_tone(m, bus, { type: 'triangle', f: 117, f2: 52, fd: d, t, dur: d, vol: 0.16 * g, a: 1.0, r: 1.2 });
+    aud_noise(m, send, { t: t + 0.3, dur: d - 0.6, f: 420 * c, f2: 260 * c, q: 2.5, vol: 0.12 * g, a: 1.2 });
+    return d + 1.4;
+  }
+  if (kind === 1) { // guttural roar: growling saws (fast vibrato = throat rattle) + roaring band noise
+    const d = 3.0;
+    aud_tone(m, send, { type: 'sawtooth', f: 82, f2: 66, fd: d, t, dur: d, vol: 0.32 * g, a: 0.45, r: 1.0, ft: 'bandpass', cut: 520 * c, cut2: 380 * c, q: 2.2, vib: 55, vf: 23 });
+    aud_tone(m, send, { type: 'sawtooth', f: 123, f2: 98, fd: d, t: t + 0.03, dur: d, vol: 0.2 * g, a: 0.5, r: 1.0, ft: 'bandpass', cut: 880 * c, cut2: 600 * c, q: 3, vib: 60, vf: 19 });
+    aud_noise(m, send, { t, dur: d, f: 380 * c, f2: 240 * c, q: 1.6, vol: 0.28 * g, a: 0.6 });
+    aud_noise(m, bus, { t: t + 0.2, dur: d * 0.7, type: 'lowpass', f: 700 * c, f2: 300 * c, q: 0.7, vol: 0.14 * g, a: 0.4 });
+    return d + 1.0;
+  }
+  // distant echoing call ... answered by another, further off
+  aud_tone(m, send, { type: 'sawtooth', f: 330, f2: 262, fd: 1.3, t, dur: 1.4, vol: 0.26 * g, a: 0.35, r: 0.9, ft: 'bandpass', cut: 760 * c, cut2: 520 * c, q: 4, vib: 22, vf: 4.4 });
+  aud_tone(m, send, { type: 'triangle', f: 660, f2: 524, fd: 1.3, t, dur: 1.4, vol: 0.06 * g, a: 0.4, r: 0.9 });
+  const t2 = t + 2.1;
+  aud_tone(m, send, { type: 'sawtooth', f: 247, f2: 185, fd: 1.6, t: t2, dur: 1.8, vol: 0.18 * g, a: 0.5, r: 1.2, ft: 'bandpass', cut: 560 * c, cut2: 380 * c, q: 4, vib: 26, vf: 3.6 });
+  aud_noise(m, send, { t: t2, dur: 1.6, f: 340 * c, q: 3, vol: 0.06 * g, a: 0.5 });
+  return 2.1 + 1.8 + 1.2;
+}
+// on a phrase boundary: maybe howl (race every ~20-45 s, menu every ~45-80 s), never right after the Cthulhu/Dagon cues
+function aud_deepMaybeHowl(m, bus, send, t, far) {
+  const h = aud_deepHowlSt(m, t);
+  if (t < h.next) return;
+  if (t - h.lastBig < 8) { h.next = t + 6; return; }
+  let k = Math.floor(Math.random() * 3); if (k === h.prev) k = (k + 1) % 3; h.prev = k;
+  const d = aud_deepHowl(m, bus, send, t + 0.05, k, far);
+  h.duck = t + d; h.next = t + d + (far ? 45 + Math.random() * 35 : 20 + Math.random() * 25);
+}
+
 // ---------- RACE (104 BPM) ----------
 function aud_deepRace(m, t, s, bus, send) {
   const S = AUD_DEEP_STEP, bar = Math.floor(s / 16), p = s % 16;
   const sec = Math.floor(bar / 8) % 4, bi = bar % 8, I = m.intensity, calm = m.voices > 75;
   const ch = AUD_DEEP_CH[(sec === 1 || sec === 3 ? AUD_DEEP_PB : AUD_DEEP_PA)[bi]];
   const fill = bi === 7 && p >= 8;
+  if (p === 0 && bi % 4 === 0) aud_deepMaybeHowl(m, bus, send, t, 0);
+  const howling = m.deepH && t < m.deepH.duck; // duck: thin the texture under a howl
 
   // --- drums ---
   if (sec !== 2) {
@@ -12921,7 +13002,7 @@ function aud_deepRace(m, t, s, bus, send) {
   if (p === 0 && bi % 2 === 0 && !calm) aud_deepPad(m, bus, t, ch.v, 32 * S - 0.2, sec === 2 ? 0.032 : 0.024, 520 + I * 900 + (sec === 2 ? 300 : 0));
 
   // --- bubbly arpeggio ---
-  if ((sec === 0 || sec === 3 || (sec === 1 && I > 0.35)) && !calm) {
+  if ((sec === 0 || sec === 3 || (sec === 1 && I > 0.35)) && !calm && !howling) {
     const k = AUD_DEEP_ARP[p], n = ch.v[k % 4] + 12 + (k >= 4 ? 12 : 0);
     if (sec !== 0 || p % 2 === 0 || bi >= 4) aud_deepBubble(m, send, t, n, (sec === 3 ? 0.07 : 0.06) * (p % 4 === 0 ? 1.15 : 0.85));
     if (I > 0.6 && p % 2 === 1) aud_deepBubble(m, send, t, n + 12, 0.03 * I);
@@ -12946,7 +13027,7 @@ function aud_deepRace(m, t, s, bus, send) {
   if (sec === 3 && bi === 6 && p === 0 && I > 0.5) aud_deepWhale(m, send, t, 74, 81, 2.4, 0.07);
 
   // --- r3: the drowned choir: a low vowel pad every 4 bars (audible on laptops), murmur chants in the breakdown ---
-  if (p === 0 && bi % 4 === 0 && !calm) { aud_deepVoice(m, bus, t, 50, 64 * S - 0.4, 0.03 + 0.02 * I, 'u'); aud_deepVoice(m, bus, t + 0.05, 51, 64 * S - 0.4, 0.018 + 0.02 * I, 'o'); }
+  if (p === 0 && bi % 4 === 0 && !calm && !howling) { aud_deepVoice(m, bus, t, 50, 64 * S - 0.4, 0.03 + 0.02 * I, 'u'); aud_deepVoice(m, bus, t + 0.05, 51, 64 * S - 0.4, 0.018 + 0.02 * I, 'o'); }
   if (sec === 2 && p === 0 && (bi === 2 || bi === 6)) aud_deepChant(m, send, t, 50, 0.05, 1.1);
   if (sec === 3 && p === 8 && bi === 3 && I > 0.4) aud_deepChant(m, send, t, 62, 0.035, 0.8);
   // --- dread: swells as the race intensifies ---
@@ -12970,6 +13051,7 @@ function aud_deepCalm(m, t, s, bright, bus, send) {
   if (bar % 8 === 3 && p === 0) aud_deepWhale(m, send, t, bright ? 69 : 62, bright ? 76 : 70, 4.2, 0.12);
   if (bar % 8 === 6 && p === 8) aud_deepWhale(m, send, t, 57, 64, 3.4, 0.09);
   if (!bright && bar % 8 === 1 && p === 0) aud_deepChant(m, send, t, 50, 0.045, 1.3);
+  if (!bright && bar % 4 === 2 && p === 0) aud_deepMaybeHowl(m, bus, send, t, 1);
   // sparse bubble melody drifting upward
   if (p % 2 === 0 && Math.random() < (bright ? 0.35 : 0.18)) {
     const k = Math.floor(Math.random() * 4), oct = Math.random() < 0.4 ? 24 : 12;
@@ -13037,7 +13119,7 @@ function aud_deepCue(m, name, t, bus) {
     aud_tone(m, bus, { type: 'sine', f: 190, f2: 70, fd: 0.09, t, dur: 0.04, vol: 0.32, a: 0.002, r: 0.1 });
     return true;
   }
-  if (name === 'cthulhu') { // the warning: a deep rumbling horn-groan, rising, with a dissonant minor second
+  if (name === 'cthulhu') { aud_deepHowlSt(m, t).lastBig = t; // the warning: a deep rumbling horn-groan, rising, with a dissonant minor second
     aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(26), f2: aud_mtof(29), fd: 2.2, t, dur: 2.4, vol: 0.2, a: 0.35, r: 0.9, cut: 260, cut2: 700, q: 2, vib: 18, vf: 5.5 });
     aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(27), f2: aud_mtof(30), fd: 2.2, t, dur: 2.4, vol: 0.14, a: 0.45, r: 0.9, cut: 240, cut2: 600, q: 2, vib: 22, vf: 4.3 });
     aud_tone(m, bus, { type: 'sine', f: aud_mtof(14), t, dur: 2.6, vol: 0.4, a: 0.3, r: 1.0 });
@@ -13046,7 +13128,7 @@ function aud_deepCue(m, name, t, bus) {
     aud_deepChant(m, bus, t + 0.15, 50, 0.07, 1.0); // the murmur rises with it
     return true;
   }
-  if (name === 'dagon') { // a vast drowned groan: low horn through a throat formant, gurgling, bubbles
+  if (name === 'dagon') { aud_deepHowlSt(m, t).lastBig = t; // a vast drowned groan: low horn through a throat formant, gurgling, bubbles
     aud_tone(m, bus, { type: 'sawtooth', f: 62, f2: 49, fd: 2.4, t, dur: 2.6, vol: 0.26, a: 0.5, r: 1.0, ft: 'bandpass', cut: 300, cut2: 520, q: 3, vib: 25, vf: 3.1 });
     aud_tone(m, bus, { type: 'sawtooth', f: 93, f2: 74, fd: 2.4, t, dur: 2.6, vol: 0.12, a: 0.6, r: 1.0, ft: 'bandpass', cut: 640, q: 4, vib: 30, vf: 2.7 });
     aud_tone(m, bus, { type: 'sine', f: 31, t, dur: 2.6, vol: 0.32, a: 0.4, r: 1.0 });

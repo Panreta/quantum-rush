@@ -112,12 +112,57 @@ function aud_deepChant(m, dest, t, root, vol, speed) { // several murmuring voic
   }
 }
 
+// r4: leviathan howls rising through the music. A handful of long nodes each: pitch glides through band-pass formants
+// (200-900 Hz, audible on laptop speakers) + noise texture, mostly into the echo send so they sound huge and far away.
+function aud_deepHowlSt(m, t) {
+  let h = m.deepH;
+  if (!h || h.next > t + 400 || h.next < t - 400) h = m.deepH = { next: t + 16 + Math.random() * 14, prev: -1, lastBig: -99, duck: 0 };
+  return h;
+}
+function aud_deepHowl(m, bus, send, t, kind, far) { // returns its length (s)
+  const g = (far ? 0.7 : 1.6) * (kind === 2 ? 1.2 : 1), c = far ? 0.6 : 1; // the menu hears it further away: quieter, darker
+  if (kind === 0) { // long whale-like moan sliding down
+    const d = 4.6;
+    aud_tone(m, send, { type: 'sawtooth', f: 233, f2: 104, fd: d, t, dur: d, vol: 0.34 * g, a: 1.1, r: 1.4, ft: 'bandpass', cut: 640 * c, cut2: 330 * c, q: 3.5, vib: 28, vf: 2.6 });
+    aud_tone(m, send, { type: 'sawtooth', f: 236, f2: 106, fd: d, t: t + 0.05, dur: d, vol: 0.22 * g, a: 1.2, r: 1.4, ft: 'bandpass', cut: 1150 * c, cut2: 720 * c, q: 5, vib: 34, vf: 3.1 });
+    aud_tone(m, bus, { type: 'triangle', f: 117, f2: 52, fd: d, t, dur: d, vol: 0.16 * g, a: 1.0, r: 1.2 });
+    aud_noise(m, send, { t: t + 0.3, dur: d - 0.6, f: 420 * c, f2: 260 * c, q: 2.5, vol: 0.12 * g, a: 1.2 });
+    return d + 1.4;
+  }
+  if (kind === 1) { // guttural roar: growling saws (fast vibrato = throat rattle) + roaring band noise
+    const d = 3.0;
+    aud_tone(m, send, { type: 'sawtooth', f: 82, f2: 66, fd: d, t, dur: d, vol: 0.32 * g, a: 0.45, r: 1.0, ft: 'bandpass', cut: 520 * c, cut2: 380 * c, q: 2.2, vib: 55, vf: 23 });
+    aud_tone(m, send, { type: 'sawtooth', f: 123, f2: 98, fd: d, t: t + 0.03, dur: d, vol: 0.2 * g, a: 0.5, r: 1.0, ft: 'bandpass', cut: 880 * c, cut2: 600 * c, q: 3, vib: 60, vf: 19 });
+    aud_noise(m, send, { t, dur: d, f: 380 * c, f2: 240 * c, q: 1.6, vol: 0.28 * g, a: 0.6 });
+    aud_noise(m, bus, { t: t + 0.2, dur: d * 0.7, type: 'lowpass', f: 700 * c, f2: 300 * c, q: 0.7, vol: 0.14 * g, a: 0.4 });
+    return d + 1.0;
+  }
+  // distant echoing call ... answered by another, further off
+  aud_tone(m, send, { type: 'sawtooth', f: 330, f2: 262, fd: 1.3, t, dur: 1.4, vol: 0.26 * g, a: 0.35, r: 0.9, ft: 'bandpass', cut: 760 * c, cut2: 520 * c, q: 4, vib: 22, vf: 4.4 });
+  aud_tone(m, send, { type: 'triangle', f: 660, f2: 524, fd: 1.3, t, dur: 1.4, vol: 0.06 * g, a: 0.4, r: 0.9 });
+  const t2 = t + 2.1;
+  aud_tone(m, send, { type: 'sawtooth', f: 247, f2: 185, fd: 1.6, t: t2, dur: 1.8, vol: 0.18 * g, a: 0.5, r: 1.2, ft: 'bandpass', cut: 560 * c, cut2: 380 * c, q: 4, vib: 26, vf: 3.6 });
+  aud_noise(m, send, { t: t2, dur: 1.6, f: 340 * c, q: 3, vol: 0.06 * g, a: 0.5 });
+  return 2.1 + 1.8 + 1.2;
+}
+// on a phrase boundary: maybe howl (race every ~20-45 s, menu every ~45-80 s), never right after the Cthulhu/Dagon cues
+function aud_deepMaybeHowl(m, bus, send, t, far) {
+  const h = aud_deepHowlSt(m, t);
+  if (t < h.next) return;
+  if (t - h.lastBig < 8) { h.next = t + 6; return; }
+  let k = Math.floor(Math.random() * 3); if (k === h.prev) k = (k + 1) % 3; h.prev = k;
+  const d = aud_deepHowl(m, bus, send, t + 0.05, k, far);
+  h.duck = t + d; h.next = t + d + (far ? 45 + Math.random() * 35 : 20 + Math.random() * 25);
+}
+
 // ---------- RACE (104 BPM) ----------
 function aud_deepRace(m, t, s, bus, send) {
   const S = AUD_DEEP_STEP, bar = Math.floor(s / 16), p = s % 16;
   const sec = Math.floor(bar / 8) % 4, bi = bar % 8, I = m.intensity, calm = m.voices > 75;
   const ch = AUD_DEEP_CH[(sec === 1 || sec === 3 ? AUD_DEEP_PB : AUD_DEEP_PA)[bi]];
   const fill = bi === 7 && p >= 8;
+  if (p === 0 && bi % 4 === 0) aud_deepMaybeHowl(m, bus, send, t, 0);
+  const howling = m.deepH && t < m.deepH.duck; // duck: thin the texture under a howl
 
   // --- drums ---
   if (sec !== 2) {
@@ -156,7 +201,7 @@ function aud_deepRace(m, t, s, bus, send) {
   if (p === 0 && bi % 2 === 0 && !calm) aud_deepPad(m, bus, t, ch.v, 32 * S - 0.2, sec === 2 ? 0.032 : 0.024, 520 + I * 900 + (sec === 2 ? 300 : 0));
 
   // --- bubbly arpeggio ---
-  if ((sec === 0 || sec === 3 || (sec === 1 && I > 0.35)) && !calm) {
+  if ((sec === 0 || sec === 3 || (sec === 1 && I > 0.35)) && !calm && !howling) {
     const k = AUD_DEEP_ARP[p], n = ch.v[k % 4] + 12 + (k >= 4 ? 12 : 0);
     if (sec !== 0 || p % 2 === 0 || bi >= 4) aud_deepBubble(m, send, t, n, (sec === 3 ? 0.07 : 0.06) * (p % 4 === 0 ? 1.15 : 0.85));
     if (I > 0.6 && p % 2 === 1) aud_deepBubble(m, send, t, n + 12, 0.03 * I);
@@ -181,7 +226,7 @@ function aud_deepRace(m, t, s, bus, send) {
   if (sec === 3 && bi === 6 && p === 0 && I > 0.5) aud_deepWhale(m, send, t, 74, 81, 2.4, 0.07);
 
   // --- r3: the drowned choir: a low vowel pad every 4 bars (audible on laptops), murmur chants in the breakdown ---
-  if (p === 0 && bi % 4 === 0 && !calm) { aud_deepVoice(m, bus, t, 50, 64 * S - 0.4, 0.03 + 0.02 * I, 'u'); aud_deepVoice(m, bus, t + 0.05, 51, 64 * S - 0.4, 0.018 + 0.02 * I, 'o'); }
+  if (p === 0 && bi % 4 === 0 && !calm && !howling) { aud_deepVoice(m, bus, t, 50, 64 * S - 0.4, 0.03 + 0.02 * I, 'u'); aud_deepVoice(m, bus, t + 0.05, 51, 64 * S - 0.4, 0.018 + 0.02 * I, 'o'); }
   if (sec === 2 && p === 0 && (bi === 2 || bi === 6)) aud_deepChant(m, send, t, 50, 0.05, 1.1);
   if (sec === 3 && p === 8 && bi === 3 && I > 0.4) aud_deepChant(m, send, t, 62, 0.035, 0.8);
   // --- dread: swells as the race intensifies ---
@@ -205,6 +250,7 @@ function aud_deepCalm(m, t, s, bright, bus, send) {
   if (bar % 8 === 3 && p === 0) aud_deepWhale(m, send, t, bright ? 69 : 62, bright ? 76 : 70, 4.2, 0.12);
   if (bar % 8 === 6 && p === 8) aud_deepWhale(m, send, t, 57, 64, 3.4, 0.09);
   if (!bright && bar % 8 === 1 && p === 0) aud_deepChant(m, send, t, 50, 0.045, 1.3);
+  if (!bright && bar % 4 === 2 && p === 0) aud_deepMaybeHowl(m, bus, send, t, 1);
   // sparse bubble melody drifting upward
   if (p % 2 === 0 && Math.random() < (bright ? 0.35 : 0.18)) {
     const k = Math.floor(Math.random() * 4), oct = Math.random() < 0.4 ? 24 : 12;
@@ -272,7 +318,7 @@ function aud_deepCue(m, name, t, bus) {
     aud_tone(m, bus, { type: 'sine', f: 190, f2: 70, fd: 0.09, t, dur: 0.04, vol: 0.32, a: 0.002, r: 0.1 });
     return true;
   }
-  if (name === 'cthulhu') { // the warning: a deep rumbling horn-groan, rising, with a dissonant minor second
+  if (name === 'cthulhu') { aud_deepHowlSt(m, t).lastBig = t; // the warning: a deep rumbling horn-groan, rising, with a dissonant minor second
     aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(26), f2: aud_mtof(29), fd: 2.2, t, dur: 2.4, vol: 0.2, a: 0.35, r: 0.9, cut: 260, cut2: 700, q: 2, vib: 18, vf: 5.5 });
     aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(27), f2: aud_mtof(30), fd: 2.2, t, dur: 2.4, vol: 0.14, a: 0.45, r: 0.9, cut: 240, cut2: 600, q: 2, vib: 22, vf: 4.3 });
     aud_tone(m, bus, { type: 'sine', f: aud_mtof(14), t, dur: 2.6, vol: 0.4, a: 0.3, r: 1.0 });
@@ -281,7 +327,7 @@ function aud_deepCue(m, name, t, bus) {
     aud_deepChant(m, bus, t + 0.15, 50, 0.07, 1.0); // the murmur rises with it
     return true;
   }
-  if (name === 'dagon') { // a vast drowned groan: low horn through a throat formant, gurgling, bubbles
+  if (name === 'dagon') { aud_deepHowlSt(m, t).lastBig = t; // a vast drowned groan: low horn through a throat formant, gurgling, bubbles
     aud_tone(m, bus, { type: 'sawtooth', f: 62, f2: 49, fd: 2.4, t, dur: 2.6, vol: 0.26, a: 0.5, r: 1.0, ft: 'bandpass', cut: 300, cut2: 520, q: 3, vib: 25, vf: 3.1 });
     aud_tone(m, bus, { type: 'sawtooth', f: 93, f2: 74, fd: 2.4, t, dur: 2.6, vol: 0.12, a: 0.6, r: 1.0, ft: 'bandpass', cut: 640, q: 4, vib: 30, vf: 2.7 });
     aud_tone(m, bus, { type: 'sine', f: 31, t, dur: 2.6, vol: 0.32, a: 0.4, r: 1.0 });
