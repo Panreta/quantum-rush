@@ -95,6 +95,23 @@ function aud_deepRush(m, dest, t, dur, vol) { // rushing water riser
   aud_noise(m, dest, { t, dur, f: 220, f2: 4200, q: 2.2, vol, a: dur * 0.85, rise: true });
 }
 
+// r3: a drowned murmur choir: formant-filtered voices (vowel = two band-pass formants), an original chant cell
+const AUD_DEEP_VOW = { u: [330, 820], o: [480, 900], a: [720, 1150], e: [430, 1700] };
+function aud_deepVoice(m, dest, t, midi, dur, vol, v) {
+  const f = aud_mtof(midi), F = AUD_DEEP_VOW[v] || AUD_DEEP_VOW.o;
+  aud_tone(m, dest, { type: 'sawtooth', f, t, dur, vol, a: Math.min(0.12, dur * 0.3), r: 0.25, ft: 'bandpass', cut: F[0], q: 4, det: -6, vib: 14, vf: 4.7 });
+  aud_tone(m, dest, { type: 'sawtooth', f, t, dur, vol: vol * 0.6, a: Math.min(0.12, dur * 0.3), r: 0.25, ft: 'bandpass', cut: F[1], q: 6, det: 7 });
+}
+const AUD_DEEP_CHANT = [[0, 'u', 0, 0.3], [0.32, 'a', 1, 0.3], [0.64, 'o', 0, 0.45], [1.12, 'a', -2, 0.3], [1.44, 'u', 0, 0.3], [1.76, 'e', 1, 0.25], [2.04, 'o', -1, 0.7]];
+function aud_deepChant(m, dest, t, root, vol, speed) { // several murmuring voices in octaves, slightly out of step
+  const k = speed || 1;
+  for (const [dt, v, st, d] of AUD_DEEP_CHANT) {
+    aud_deepVoice(m, dest, t + dt * k, root + st, d * k, vol, v);
+    aud_deepVoice(m, dest, t + dt * k + 0.025, root + st - 12, d * k, vol * 0.8, v);
+    aud_noise(m, dest, { t: t + dt * k, dur: d * k * 0.7, f: 1800, q: 1.2, vol: vol * 0.25, a: 0.04 }); // breath
+  }
+}
+
 // ---------- RACE (104 BPM) ----------
 function aud_deepRace(m, t, s, bus, send) {
   const S = AUD_DEEP_STEP, bar = Math.floor(s / 16), p = s % 16;
@@ -163,6 +180,10 @@ function aud_deepRace(m, t, s, bus, send) {
   if (sec === 2 && p === 0 && (bi === 1 || bi === 5)) aud_deepWhale(m, send, t, bi === 1 ? 62 : 65, bi === 1 ? 69 : 74, 3.2, 0.11);
   if (sec === 3 && bi === 6 && p === 0 && I > 0.5) aud_deepWhale(m, send, t, 74, 81, 2.4, 0.07);
 
+  // --- r3: the drowned choir: a low vowel pad every 4 bars (audible on laptops), murmur chants in the breakdown ---
+  if (p === 0 && bi % 4 === 0 && !calm) { aud_deepVoice(m, bus, t, 50, 64 * S - 0.4, 0.03 + 0.02 * I, 'u'); aud_deepVoice(m, bus, t + 0.05, 51, 64 * S - 0.4, 0.018 + 0.02 * I, 'o'); }
+  if (sec === 2 && p === 0 && (bi === 2 || bi === 6)) aud_deepChant(m, send, t, 50, 0.05, 1.1);
+  if (sec === 3 && p === 8 && bi === 3 && I > 0.4) aud_deepChant(m, send, t, 62, 0.035, 0.8);
   // --- dread: swells as the race intensifies ---
   if (I > 0.25 && p === 0 && bi % 4 === 0 && sec !== 2) aud_deepDread(m, bus, t, 64 * S - 0.3, 0.035 + 0.05 * I);
   if (I > 0.7 && p % 4 === 0 && sec === 3) aud_tone(m, send, { type: 'sawtooth', f: aud_mtof(ch.v[3] + 12), t, dur: S * 0.8, vol: 0.022, a: 0.01, r: 0.1, cut: 2400 }); // tremolo strings
@@ -183,6 +204,7 @@ function aud_deepCalm(m, t, s, bright, bus, send) {
   if (p === 0 || p === 3) aud_deepKick(m, bus, t, (p === 0 ? 0.24 : 0.14) * (bright ? 1.2 : 1)); // slow heartbeat
   if (bar % 8 === 3 && p === 0) aud_deepWhale(m, send, t, bright ? 69 : 62, bright ? 76 : 70, 4.2, 0.12);
   if (bar % 8 === 6 && p === 8) aud_deepWhale(m, send, t, 57, 64, 3.4, 0.09);
+  if (!bright && bar % 8 === 1 && p === 0) aud_deepChant(m, send, t, 50, 0.045, 1.3);
   // sparse bubble melody drifting upward
   if (p % 2 === 0 && Math.random() < (bright ? 0.35 : 0.18)) {
     const k = Math.floor(Math.random() * 4), oct = Math.random() < 0.4 ? 24 : 12;
@@ -256,6 +278,20 @@ function aud_deepCue(m, name, t, bus) {
     aud_tone(m, bus, { type: 'sine', f: aud_mtof(14), t, dur: 2.6, vol: 0.4, a: 0.3, r: 1.0 });
     aud_noise(m, bus, { t, dur: 2.4, type: 'lowpass', f: 180, f2: 420, q: 0.8, vol: 0.22, a: 0.4, rise: true });
     aud_deepPing(m, bus, t + 0.05, 880, 0.12);
+    aud_deepChant(m, bus, t + 0.15, 50, 0.07, 1.0); // the murmur rises with it
+    return true;
+  }
+  if (name === 'dagon') { // a vast drowned groan: low horn through a throat formant, gurgling, bubbles
+    aud_tone(m, bus, { type: 'sawtooth', f: 62, f2: 49, fd: 2.4, t, dur: 2.6, vol: 0.26, a: 0.5, r: 1.0, ft: 'bandpass', cut: 300, cut2: 520, q: 3, vib: 25, vf: 3.1 });
+    aud_tone(m, bus, { type: 'sawtooth', f: 93, f2: 74, fd: 2.4, t, dur: 2.6, vol: 0.12, a: 0.6, r: 1.0, ft: 'bandpass', cut: 640, q: 4, vib: 30, vf: 2.7 });
+    aud_tone(m, bus, { type: 'sine', f: 31, t, dur: 2.6, vol: 0.32, a: 0.4, r: 1.0 });
+    for (let k = 0; k < 9; k++) aud_deepBubble(m, bus, t + 0.4 + k * 0.17 + Math.random() * 0.05, 52 + Math.floor(Math.random() * 12), 0.08);
+    aud_noise(m, bus, { t, dur: 2.2, type: 'lowpass', f: 300, f2: 700, q: 0.8, vol: 0.18, a: 0.6, rise: true });
+    return true;
+  }
+  if (name === 'croak') { // a Deep One: a wet, pulsing croak
+    for (let k = 0; k < 7; k++) aud_tone(m, bus, { type: 'square', f: 105 - k * 4, t: t + k * 0.028, dur: 0.014, vol: 0.4, a: 0.001, r: 0.025, ft: 'bandpass', cut: 900, q: 2 });
+    aud_tone(m, bus, { type: 'sawtooth', f: 180, f2: 120, fd: 0.25, t, dur: 0.22, vol: 0.28, a: 0.01, r: 0.1, ft: 'bandpass', cut: 700, q: 3 });
     return true;
   }
   if (name === 'impact') { // a heavy underwater thud + muffled debris

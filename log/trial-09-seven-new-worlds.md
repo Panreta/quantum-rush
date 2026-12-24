@@ -228,3 +228,61 @@ also stops it, so the live game can't leak into permanent silence.
 - **Measure what the user perceives.** "The music is running" was true. "The music is audible on a laptop" was false for two
   styles.
 - **Resume the builders.** Each of the five fixed its own map in one round, with the context of its own file intact.
+
+## Follow-up 2 (2026-12-24): Deep Sea round 3, "more evil, where are Dagon and the Deep Ones?"
+
+### 1. The requests
+1. "The vision for Deep Sea is not right anymore, because it's 仰角 (looking upward)."
+2. "For Cthulhu, it can be more evil, and it doesn't feel like the real Cthulhu, because I don't see Dagon or the Deep Ones.
+   Maybe we can add some fog to make a more mysterious, scary scene."
+
+### 2. Investigation: is the camera tilted up?
+Nothing in the Deep Sea scene touches the camera, so the orchestrator measured instead of guessing:
+- **Pitch log:** a lane-keeping test driver did a lap on Standard while a wrapper around `renderer.render` logged the camera
+  pitch every frame. Deep Sea ranged from −18° to −8° (always looking down), the same as the Desert (−18° to −7°), including
+  inside all three tunnels.
+- **Before/after screenshots:** the old build (69b43fa) and the new one, from the same 7 track positions, have identical
+  camera height and angle.
+
+There was no tilt to fix. Two things could have looked wrong: a giant crab parked in front of the camera fills the screen, and
+on tunnel bends the trailing camera can sit outside the wall. The user was asked for a screenshot and then moved on to
+request 2, which ties in: with a clear 300 m view the map looked open and bright rather than deep.
+
+### 3. The team
+The Deep Sea builder was **resumed** (it kept the context of its own two files) with a brief covering four parts. The main
+constraint: the fog may hide scenery but never hazards.
+
+### 4. What was built
+- **Fog and mood:**
+  - Fog [0x0b3d48, 8, 300] → [0x0a2a25, 4, 165], greener and darker; caustics and light shafts dimmed by about half.
+  - 28 slow murk banks drift at road level, and the water darkens and thickens while Cthulhu's warning is up.
+  - Additive glows fade with the new fog distance.
+- **Hazards stay readable:** crab and prawn eyes glow, a glowing column marks the idol's rune circle, and the tentacle
+  runes, road edges and obstacle accents cut through the fog.
+- **Deep Ones** (original fish-frog design: bulging glowing eyes, gills, fins, webbed claws):
+  - 52 kneel and bow toward Dagon and the colossus, 26 lurk beside the road, and 27 swim overhead.
+  - Six lunge partway onto the road. Nitro bowls them over (+75); without nitro one grabs you for a one-off slow-down, with
+    no stun.
+- **Dagon:** a scaled fish-god (fin crest, needle teeth, huge eyes, webbed hands) in a pit outside the city, watching the
+  player. Leaving the first tunnel, it rears up beside the road with a groan and a "DAGON RISES" warning.
+- **A more evil Cthulhu:** near-black skin, horns, burning orange eyes, writhing face tentacles, bat wings that spread as it
+  rises, and a pulsing aura.
+- **Audio:** an original murmur-choir chant (kept above 150 Hz so laptop speakers carry it), new `dagon` and `croak` cues,
+  and a low choir layer in the race music.
+
+### 5. Results and what integration caught
+- **Builder numbers:** draw calls 172 → 186, build 106 → 88 ms, check.js 0 errors.
+- **Full build:** the all-maps check passed on all 11 maps with 0 errors.
+- **A leak:** after two passes the geometry/texture counts were slightly higher than last round, so a focused test (Deep Sea ↔
+  Alien Pass, 5 round trips) was run. Textures grew by 1 per visit. The murk banks' texture lives in a ShaderMaterial
+  *uniform*, and the world's cleanup only disposes textures held directly on material properties. The scene now keeps a list
+  of such textures and disposes them in its own `dispose()`. After the fix the count stays flat (13).
+- **Off-road test (Standard, 90 s, final build):** 2.7 laps, 0 off-road events, 0 resets, 0 errors. The Deep Ones' grabs
+  and the fog didn't push the test driver off the road.
+- **Integration slip:** `sh swarm/assemble.sh index.html` resolves a relative path inside `swarm/`, so the first integration
+  run tested the old build. Always pass an absolute output path.
+
+### 6. Lessons
+- **Measure before fixing perception reports.** A per-frame pitch log settled "the camera looks up" in one run.
+- **Fog is a gameplay change.** It went in together with explicit readability cues for every hazard.
+- **Cleanup checks need repeated visits.** A one-pass memory check can't tell a leak from caching; five round trips can.

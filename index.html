@@ -6173,9 +6173,10 @@ const scDeep_LAYOUT = {
   peaks: null, hs: 0.12, baseK: 0.55
 };
 const scDeep_THEME = {
-  sky: 0x07303a, fog: [0x0b3d48, 8, 300], road: 'stone', edge: 'custom', edgeColors: [0x5affe6, 0xc0a4ff],
-  skyDome: [0x2a95a2, 0x0b3d48], sunGlow: [0x9ff6ff, 0.55],
-  hemi: [0x7fdce0, 0x10302a, 1.05], amb: [0x2a6a70, 0.55], sun: [0xa8f0ff, 1.0, [60, 420, -60]],
+  // r3: murkier, greener, gloomier water; visibility ~165 m (the far fog hides scenery; hazards carry their own glow)
+  sky: 0x05201c, fog: [0x0a2a25, 4, 165], road: 'stone', edge: 'custom', edgeColors: [0x5affe6, 0xc0a4ff],
+  skyDome: [0x10403a, 0x0a2a25], sunGlow: [0x7fe8c0, 0.28],
+  hemi: [0x6fc0a4, 0x081a14, 0.9], amb: [0x1e4c42, 0.5], sun: [0x98e8c8, 0.85, [60, 420, -60]],
   ramp: { grass: 0x4f6a5a, grass2: 0x3f5a52, rock: 0x2b4042, rock2: 0x223234, snow: 0x5a7a70, rockH: [24, 70], rockHK: 0.8, rockSlope: [0.4, 0.9], snowH: [999, 1000], snowKill: 0 },
   roadTex: () => scDeep_roadTex({ canvas: world_canvas, tex: world_tex }), roadRough: 0.9, roadMetal: 0.02, roadEmissive: 0x2a8a70, roadEmissiveK: 0.12, roadVS: 16,
   skin: { body: 0x3d5a48, metal: 0, tip: 0x6dffb8, ring: 0x223a2c, crate: 0x4a5a3a, band: 0x7dffb0, beam: 0x5affc0, post: 0x3d5a48, cap: 0x2c4038 }
@@ -6185,12 +6186,20 @@ const scDeep_THEME = {
 function scDeep_build(root, api) {
   const T0 = performance.now();
   const L = api.TRACK.length, ts = api.trackSample, tq = api.trackQuery, gh = api.groundHeight;
+  const ownTex = []; // textures held only in ShaderMaterial uniforms (world dispose doesn't see them)
   const rnd = scDeep_rng(1234);
   const colliders = [], upd = [], glows = [];
   const F = (t, lat) => { const s = ts(t); return { x: s.x - s.dz * lat, z: s.z + s.dx * lat, y: s.y, dx: s.dx, dz: s.dz, rx: -s.dz, rz: s.dx, a: Math.atan2(s.dx, s.dz) }; };
   const HW = api.TRACK.halfWidth || 11;
-  const clear = (x, z, r) => tq(x, z).dist > r + HW + 3;
-  const focus = { x: 0, y: 20, z: 0, has: false };
+  const DG = F(0.50, -(HW + 42));                       // r3: Dagon's pit (outside the loop, in view as you leave the first tunnel)
+  const dgA = F(0.44, -HW), dgB = F(0.56, -HW);
+  const inLane = (x, z) => { // keep the sightline from the road to Dagon free of ruins and pillars
+    const sgn = (ax, az, bx, bz) => (x - bx) * (az - bz) - (ax - bx) * (z - bz);
+    const d1 = sgn(dgA.x, dgA.z, dgB.x, dgB.z), d2 = sgn(dgB.x, dgB.z, DG.x, DG.z), d3 = sgn(DG.x, DG.z, dgA.x, dgA.z);
+    return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)) || Math.hypot(x - DG.x, z - DG.z) < 30;
+  };
+  const clear = (x, z, r) => tq(x, z).dist > r + HW + 3 && !inLane(x, z);
+  const focus = { x: 0, y: 20, z: 0, a: 0, has: false };
   const dotTex = scDeep_dotTex(api, false), bubTex = scDeep_dotTex(api, true);
   const glowTex = api.glowTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)');
   const addGlow = (parent, x, y, z, size, color, op) => {
@@ -6212,7 +6221,7 @@ function scDeep_build(root, api) {
       m.position.y = y; m.renderOrder = -8; m.frustumCulled = false; root.add(m);
       return { m, tx, rep };
     };
-    const c1 = mkCeil(250, 14, 0.42, 0x8ff8ff), c2 = mkCeil(262, 9, 0.26, 0x60d0ff);
+    const c1 = mkCeil(250, 14, 0.2, 0x7fe8d0), c2 = mkCeil(262, 9, 0.12, 0x50c0a0);
     upd.push((dt, time) => {
       for (const [c, sx, sz] of [[c1, 0.012, 0.007], [c2, -0.008, 0.011]]) {
         c.m.position.x = focus.x; c.m.position.z = focus.z;
@@ -6228,7 +6237,7 @@ function scDeep_build(root, api) {
     }
     const shafts = new THREE.Mesh(scDeep_merge(parts), new THREE.MeshBasicMaterial({ map: scDeep_shaftTex(api), color: 0x9ff8ff, vertexColors: true, transparent: true, opacity: 0.17, depthWrite: false, fog: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
     shafts.frustumCulled = false; root.add(shafts);
-    upd.push((dt, time) => { shafts.material.opacity = 0.14 + 0.05 * Math.sin(time * 0.7) + 0.03 * Math.sin(time * 1.9); });
+    upd.push((dt, time) => { shafts.material.opacity = 0.075 + 0.03 * Math.sin(time * 0.7) + 0.02 * Math.sin(time * 1.9); });
     // marine snow + rising bubbles around the camera
     const mkParts = (N, B, size, tex, color, op, vy, wob) => {
       const base = new Float32Array(N * 3), pos = new Float32Array(N * 3), ph = new Float32Array(N);
@@ -6359,9 +6368,9 @@ function scDeep_build(root, api) {
     }
     const stG = new THREE.CylinderGeometry(0.08, 0.16, 2.2, 5); stG.translate(0, 1.1, 0);
     IM(stG, new THREE.MeshLambertMaterial({ color: 0x2a3a34 }), stalks);
-    IM(new THREE.SphereGeometry(0.55, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), bulbs, bc2);
+    IM(new THREE.SphereGeometry(0.55, 8, 6), scDeep_hook(new THREE.MeshBasicMaterial({ color: 0xffffff }), 'bulb', '', 2.0), bulbs, bc2);
     // r2: soft glowing bands just outside both road edges, so the edge reads in the dark
-    for (const [l0, l1, c] of [[-HW - 2.6, -HW - 0.8, 0x2affd0], [HW + 0.8, HW + 2.6, 0xa58aff]]) root.add(new THREE.Mesh(api.strip(0, 1, l0, l1, 0.1, 1600, 10), api.polyOff(new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }), 2)));
+    for (const [l0, l1, c] of [[-HW - 2.6, -HW - 0.8, 0x2affd0], [HW + 0.8, HW + 2.6, 0xa58aff]]) root.add(new THREE.Mesh(api.strip(0, 1, l0, l1, 0.1, 1600, 10), scDeep_hook(api.polyOff(new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.34, depthWrite: false, blending: THREE.AdditiveBlending }), 2), 'edgeBand', '', 2.2)));
   }
 
   // ===== the sunken city: slimy green stone at wrong angles (one merged mesh + one glowing glyph mesh) =====
@@ -6703,16 +6712,16 @@ function scDeep_build(root, api) {
   }
 
   // ===== the colossus: seated on a throne in the infield, head turning to follow the player =====
-  const cthMat = scDeep_hook(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x05100c }), 'cth', '', 1.55);
-  const cthWave = scDeep_waveMat('cthTent', 0.13, 0.9, { fogMul: 1.55, emissive: 0x05100c });
-  const cthWing = scDeep_hook(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x05100c }), 'cthWing', '', 1.55);
+  const cthMat = scDeep_hook(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x05100c }), 'cth', '', 1.8);
+  const cthWave = scDeep_waveMat('cthTent', 0.13, 1.3, { fogMul: 1.8, emissive: 0x05100c });
+  const cthWing = scDeep_hook(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x05100c }), 'cthWing', '', 1.8);
   let cthHead = null, cthYaw = 0;
   {
     const cx = scDeep_CTH.x, cz = scDeep_CTH.z, gy = gh(cx, cz);
     const by = gy - 10; // the throne is half sunk into the seabed
     const yaw = Math.atan2(1, 0.25);
     const cth = new THREE.Group(); cth.position.set(cx, by, cz); cth.rotation.y = yaw; root.add(cth); cthYaw = yaw;
-    const S = 0x26382e, D = 0x1a281f, B = 0x34463a, ST = 0x4a5c4e;
+    const S = 0x18241d, D = 0x0f1712, B = 0x223026, ST = 0x3e4e42; // r3: darker, more evil
     const body = [];
     // throne / plinth (cyclopean blocks)
     body.push({ g: BOX, m: scDeep_mat(0, -4, -2, 0, 0, 0, 56, 24, 44, 0.03, 0), c: ST });
@@ -6791,9 +6800,10 @@ function scDeep_build(root, api) {
       tp.push({ g: scDeep_limb(pts, (v) => 2.1 * (1 - v * 0.85), { c: 0x2c4234, c2: 0x5a6a50, n: 18, rad: 7, ref: [0, 0, -1], wave: { dir: [1, 0, 0.5], ph: k * 0.9, amp: 2.6, pw: 1.4 } }) });
     }
     head.add(new THREE.Mesh(scDeep_merge(tp, true), cthWave));
-    const eyes = [-1, 1].map((sx) => addGlow(head, sx * 4.4, 8.6, 13.2, 9, 0xd8ff50, 0.95));
+    const eyes = [-1, 1].map((sx) => addGlow(head, sx * 4.4, 8.6, 13.2, 11, 0xff6a20, 1.0));
+    const cthAura = addGlow(head, 0, 10, -4, 60, 0x40ff80, 0.22); cthAura.far = true; cthAura.aura = true;
     eyes.forEach((e) => { e.far = true; });
-    const eyeCore = [-1, 1].map((sx) => { const m = new THREE.Mesh(scDeep_sphere(0.9, 8, 6), new THREE.MeshBasicMaterial({ color: 0xf0ff90, fog: false })); m.position.set(sx * 4.4, 8.6, 12.9); head.add(m); return m; });
+    const eyeCore = [-1, 1].map((sx) => { const m = new THREE.Mesh(scDeep_sphere(0.9, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffc070, fog: false })); m.position.set(sx * 4.4, 8.6, 12.9); head.add(m); return m; });
     void eyeCore;
     // ground tentacles: from the throne across the seabed, arching OVER the road (drive between them)
     const gt = [];
@@ -6836,6 +6846,7 @@ function scDeep_build(root, api) {
       lift = 0.5 + 0.5 * Math.sin(time * 0.11 - 1.2);
       rArm.rotation.x = -0.55 * scDeep_ss(0.3, 1, lift); rArm.rotation.z = -0.15 * scDeep_ss(0.3, 1, lift);
       for (const e of eyes) e.k = 0.8 + 0.2 * Math.sin(time * 0.9);
+      cthAura.k = 0.55 + 0.45 * Math.sin(time * 0.7);
     });
     colliders.push({ kind: 'circle', x: cx, z: cz, r: 30, top: by + 100 });
   }
@@ -7093,26 +7104,48 @@ function scDeep_build(root, api) {
   const drop = { state: 'wait', timer: 14, tz: 0, zl: 0, R: HW * 0.45, zy: 0, top: 0, hx: 0, hy: 0, hz: 0, sinkT: 0 };
   const WARN = 3.0, FALL = 0.55, SINK = 3.6, RISE = 0.9;
   const headG = new THREE.Group(); headG.visible = false; headG.scale.setScalar(0.85); root.add(headG);
-  const headEyes = [];
-  {
-    const S = 0x26382e, D = 0x1a281f, B = 0x34463a, hp = [], tp = [];
+  const headEyes = [], headWings = [], headAura = [];
+  { // r3: the EVIL head: near-black skin, horned crown, burning eyes, writhing face tentacles, bat wings, a pulsing aura
+    const S = 0x121a15, D = 0x0a100c, B = 0x1c2820, hp = [], tp = [];
     hp.push({ g: scDeep_sphere(1, 18, 12), m: scDeep_mat(0, 14, -6, -0.55, 0, 0, 12, 15, 17), c: S });
     hp.push({ g: scDeep_sphere(1, 14, 10), m: scDeep_mat(0, 6, 5, 0, 0, 0, 10, 8.5, 8.5), c: B });
     for (const sx of [-1, 1]) {
-      hp.push({ g: BOX, m: scDeep_mat(sx * 4.6, 10.2, 11, 0.2, sx * -0.25, sx * -0.35, 6, 1.6, 3), c: D });
-      hp.push({ g: scDeep_sphere(1, 10, 8), m: scDeep_mat(sx * 4.4, 8.6, 12.4, 0, 0, 0, 1.6, 1.1, 0.8), c: 0x050505 });
+      hp.push({ g: BOX, m: scDeep_mat(sx * 4.4, 10.4, 11.2, 0.25, sx * -0.3, sx * -0.55, 7, 1.8, 3.2), c: D }); // scowling brow
+      hp.push({ g: scDeep_sphere(1, 10, 8), m: scDeep_mat(sx * 4.4, 8.6, 12.4, 0, 0, 0, 1.6, 1.0, 0.8), c: 0x050505 });
+      for (let k = 0; k < 3; k++) hp.push({ g: new THREE.ConeGeometry(1.1 - k * 0.2, 7 - k, 5), m: scDeep_mat(sx * (5 + k * 2.5), 21 - k * 2, -3 - k * 3, -0.5, 0, -sx * (0.5 + k * 0.15)), c: 0x070a08 }); // horns
+      for (let k = 0; k < 4; k++) hp.push({ g: BOX, m: scDeep_mat(sx * 9.5, 4 - k * 1.4, 4 + k * 0.6, 0, sx * 0.2, 0, 0.3, 0.35, 3), c: 0x050806 }); // gill slits
     }
-    for (let k = 0; k < 5; k++) hp.push({ g: new THREE.ConeGeometry(1.2, 4, 4), m: scDeep_mat(0, 20 + k * 2.5, -6 - k * 3.8, -1.2, 0, 0), c: D });
-    headG.add(new THREE.Mesh(scDeep_merge(hp), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x0a1a12 })));
-    for (let k = 0; k < 9; k++) {
-      const u = k / 8, x = (u - 0.5) * 14, z0 = 11 - Math.abs(u - 0.5) * 7, len = 24 + (1 - Math.abs(u - 0.5) * 2) * 8;
-      tp.push({ g: scDeep_limb([[x, 3.5, z0], [x * 1.05, -len * 0.3, z0 + 3], [x * 1.1, -len * 0.65, z0 + 2 + Math.sin(k) * 2], [x * 1.15, -len, z0 + 1 + (k % 3)]], (v) => 2.1 * (1 - v * 0.85), { c: 0x2c4234, c2: 0x5a6a50, n: 16, rad: 7, ref: [0, 0, -1], wave: { dir: [1, 0, 0.5], ph: k * 0.9, amp: 2.8, pw: 1.4 } }) });
+    for (let k = 0; k < 7; k++) hp.push({ g: new THREE.ConeGeometry(1.4, 5, 4), m: scDeep_mat(0, 21 + k * 2.2, -5 - k * 3.4, -1.2, 0, 0), c: D });
+    headG.add(new THREE.Mesh(scDeep_merge(hp), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x06100a })));
+    for (let k = 0; k < 11; k++) {
+      const u = k / 10, x = (u - 0.5) * 15, z0 = 11 - Math.abs(u - 0.5) * 7, len = 24 + (1 - Math.abs(u - 0.5) * 2) * 10;
+      tp.push({ g: scDeep_limb([[x, 3.5, z0], [x * 1.05, -len * 0.3, z0 + 3], [x * 1.1, -len * 0.65, z0 + 2 + Math.sin(k) * 2], [x * 1.15, -len, z0 + 1 + (k % 3)]], (v) => 2.2 * (1 - v * 0.85), { c: 0x1a2a20, c2: 0x6a3a3a, n: 16, rad: 7, ref: [0, 0, -1], wave: { dir: [1, 0, 0.5], ph: k * 0.9, amp: 4.2, pw: 1.3 } }) });
     }
-    headG.add(new THREE.Mesh(scDeep_merge(tp, true), scDeep_waveMat('cthTent2', 0.13, 1.6, { emissive: 0x0a1a12 })));
+    headG.add(new THREE.Mesh(scDeep_merge(tp, true), scDeep_waveMat('cthTent3', 0.16, 2.6, { emissive: 0x100606, extra: 'transformed.z += aS.y * 0.7 * cos(aS.x * 0.21 - uT * 1.9 + aWave.w * 1.3);\n' })));
+    // bat wings hinged behind the head: folded while it rises, spread wide during the warning
+    const wMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x0a0606 });
     for (const sx of [-1, 1]) {
-      const m = new THREE.Mesh(scDeep_sphere(0.9, 8, 6), new THREE.MeshBasicMaterial({ color: 0xf0ff90, fog: false })); m.position.set(sx * 4.4, 8.6, 12.9); headG.add(m);
-      const e = addGlow(headG, sx * 4.4, 8.6, 13.4, 12, 0xd8ff50, 1.0); e.far = true; headEyes.push(e);
+      const wg = new THREE.Group(); wg.position.set(sx * 8, 12, -14); headG.add(wg);
+      const wrist = [sx * 16, 18, -6], tips = [[sx * 36, 26, -12], [sx * 42, 10, -14], [sx * 36, -6, -12], [sx * 22, -16, -8], [sx * 4, -14, -2]], wp = [], pos = [];
+      wp.push({ g: scDeep_limb([[0, 0, 0], [sx * 8, 12, -3], wrist], (u) => 1.8 - u * 0.7, { c: 0x0a0e0b, n: 8, rad: 6 }) });
+      for (const tpp of tips.slice(0, 4)) wp.push({ g: scDeep_limb([wrist, [(wrist[0] + tpp[0]) / 2, (wrist[1] + tpp[1]) / 2 + 2.5, (wrist[2] + tpp[2]) / 2], tpp], (u) => 1.0 - u * 0.7, { c: 0x0a0e0b, n: 8, rad: 5 }) });
+      wp.push({ g: new THREE.ConeGeometry(1.0, 5, 5), m: scDeep_mat(wrist[0] + sx * 0.5, wrist[1] + 3, wrist[2], 0, 0, -sx * 0.5), c: 0x050505 });
+      const P = (q) => new THREE.Vector3(q[0], q[1], q[2]);
+      for (let i = 0; i < tips.length; i++) {
+        const a2 = P(i === 0 ? [sx * 8, 12, -3] : tips[i - 1]), b2 = P(tips[i]), w = P(wrist), mid = a2.clone().add(b2).multiplyScalar(0.5).lerp(w, 0.24);
+        pos.push(w.x, w.y, w.z, a2.x, a2.y, a2.z, mid.x, mid.y, mid.z, w.x, w.y, w.z, mid.x, mid.y, mid.z, b2.x, b2.y, b2.z);
+        if (i === tips.length - 1) pos.push(w.x, w.y, w.z, b2.x, b2.y, b2.z, 0, 0, 0);
+      }
+      const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); mg.computeVertexNormals();
+      wp.push({ g: mg, c: 0x2a1c1c });
+      wg.add(new THREE.Mesh(scDeep_merge(wp), wMat)); headWings.push({ wg, sx });
     }
+    for (const sx of [-1, 1]) {
+      const m = new THREE.Mesh(scDeep_sphere(0.95, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd080, fog: false })); m.position.set(sx * 4.4, 8.6, 12.9); headG.add(m);
+      const e = addGlow(headG, sx * 4.4, 8.6, 13.4, 14, 0xff4a10, 1.0); e.far = true; headEyes.push(e);
+    }
+    const au1 = addGlow(headG, 0, 12, -12, 110, 0x30ff60, 0.5), au2 = addGlow(headG, 0, 8, -6, 60, 0xff2a10, 0.45);
+    au1.far = au2.far = true; headAura.push(au1, au2);
   }
   const idol = new THREE.Group(); idol.visible = false; root.add(idol);
   {
@@ -7130,8 +7163,11 @@ function scDeep_build(root, api) {
   const zoneTex = scDeep_runeTex(api, '#ffd0a0', '#ff5020'); zoneTex.center.set(0.5, 0.5);
   const zoneM = new THREE.Mesh(new THREE.BufferGeometry(), api.polyOff(new THREE.MeshBasicMaterial({ map: zoneTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 7));
   zoneM.visible = false; zoneM.frustumCulled = false; root.add(zoneM);
+  const zoneColTex = scDeep_shaftTex(api); zoneColTex.wrapT = THREE.RepeatWrapping; zoneColTex.repeat.set(1, -1); zoneColTex.offset.set(0, 1);
+  const zoneCol = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 24, 1, true).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ map: zoneColTex, color: 0xff7a40, transparent: true, opacity: 0.5, depthWrite: false, fog: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+  zoneCol.visible = false; zoneCol.frustumCulled = false; root.add(zoneCol);
   const idolCol = { kind: 'circle', x: 99999, z: 99999, r: 3.4, top: -999, moving: true }; colliders.push(idolCol);
-  const dropReset = () => { drop.state = 'wait'; drop.timer = 12 + Math.random() * 6; headG.visible = idol.visible = tether.visible = zoneM.visible = false; idolCol.x = idolCol.z = 99999; idolCol.top = -999; };
+  const dropReset = () => { drop.state = 'wait'; drop.timer = 12 + Math.random() * 6; zoneCol.visible = false; headG.visible = idol.visible = tether.visible = zoneM.visible = false; idolCol.x = idolCol.z = 99999; idolCol.top = -999; };
   const dropBegin = (fx) => {
     const P = fx.player; if (!P || P.finished) { drop.timer = 3; return; }
     const sp = Math.max(18, Math.hypot(P.vx || 0, P.vz || 0));
@@ -7179,6 +7215,9 @@ function scDeep_build(root, api) {
     headG.position.set(drop.hx + Math.sin(time * 0.8) * 0.8, hy, drop.hz);
     headG.visible = hy > drop.hy - 58;
     for (const e of headEyes) e.k = 0.7 + 0.3 * Math.abs(Math.sin(time * 6));
+    { const spread = drop.state === 'warn' ? scDeep_ss(0.4, 1.6, WARN - T) : drop.state === 'fall' ? 1 : 1 - scDeep_ss(0, 1.5, SINK - T);
+      for (const w of headWings) { w.wg.rotation.y = w.sx * (1.25 - 1.15 * spread) + w.sx * 0.08 * Math.sin(time * 2.2); w.wg.rotation.z = w.sx * 0.12 * spread * Math.sin(time * 1.6); }
+      headAura[0].k = (0.5 + 0.5 * Math.sin(time * 3.1)) * spread; headAura[1].k = (0.5 + 0.5 * Math.sin(time * 4.3 + 1)) * spread; }
     let iy = drop.top;
     if (drop.state === 'warn') { iy = drop.top + Math.sin(time * 2) * 0.8; idol.rotation.y += dt * 0.8; }
     else if (drop.state === 'fall') { const k = 1 - T / FALL; iy = drop.top + (drop.zy - drop.top) * k * k; }
@@ -7191,6 +7230,7 @@ function scDeep_build(root, api) {
       tether.material.opacity = 0.3 + 0.2 * Math.sin(time * 9);
     }
     zoneM.visible = drop.state === 'warn' || drop.state === 'fall';
+    zoneCol.visible = zoneM.visible; zoneCol.position.set(drop.zx, drop.zy, drop.zz); zoneCol.scale.set(drop.R, 30, drop.R); zoneCol.material.opacity = 0.35 + 0.25 * Math.abs(Math.sin(time * 5));
     zoneM.material.opacity = 0.55 + 0.45 * Math.abs(Math.sin(time * (drop.state === 'fall' ? 16 : 6)));
     zoneTex.rotation = -time * 1.2;
   };
@@ -7339,6 +7379,314 @@ function scDeep_build(root, api) {
   };
   upd.push((dt, time) => { critDraw(dt, time); dropDraw(dt, time); });
 
+  // ===== r3: murk. Slow drifting fog banks at road level (instanced billboards, 1 draw call) + darker fog during the warning =====
+  const fogBase = api.scene.fog ? { c: api.scene.fog.color.clone(), near: api.scene.fog.near, far: api.scene.fog.far } : null;
+  const fogDark = new THREE.Color(0x041a0e);
+  let fogK = 0;
+  {
+    const [c, g2] = scDeep_cv(api, 128, 128), r = scDeep_rng(31);
+    g2.fillStyle = '#000'; g2.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 26; i++) {
+      const x = 30 + r() * 68, y = 40 + r() * 48, rr = 14 + r() * 26, gr = g2.createRadialGradient(x, y, 0, x, y, rr);
+      gr.addColorStop(0, 'rgba(255,255,255,' + (0.22 + r() * 0.2) + ')'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g2.fillStyle = gr; g2.fillRect(0, 0, 128, 128);
+    }
+    const murk = new THREE.CanvasTexture(c);
+    ownTex.push(murk);
+    const FB = 28, base = new THREE.PlaneGeometry(1, 1), fbG = new THREE.InstancedBufferGeometry();
+    fbG.index = base.index; fbG.setAttribute('position', base.attributes.position); fbG.setAttribute('uv', base.attributes.uv);
+    const iPos = new THREE.InstancedBufferAttribute(new Float32Array(FB * 3), 3), iSz = new THREE.InstancedBufferAttribute(new Float32Array(FB * 2), 2);
+    iPos.setUsage(THREE.DynamicDrawUsage); fbG.setAttribute('iPos', iPos); fbG.setAttribute('iSz', iSz); fbG.instanceCount = FB;
+    const fbMat = new THREE.ShaderMaterial({
+      uniforms: { uT: scDeep_U, uMap: { value: murk }, uCol: { value: new THREE.Color(0x0c3328) }, uOp: { value: 0.65 } },
+      vertexShader: 'uniform float uT; attribute vec3 iPos; attribute vec2 iSz; varying vec2 vUv; varying float vD;\n' +
+        'void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(iPos, 1.0); float s = iSz.x * (1.0 + 0.1 * sin(uT * 0.21 + iSz.y));\n' +
+        ' float a = uT * 0.025 + iSz.y; mat2 R = mat2(cos(a), -sin(a), sin(a), cos(a)); mv.xy += R * (position.xy * vec2(s, s * 0.5));\n' +
+        ' vD = -mv.z; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform sampler2D uMap; uniform vec3 uCol; uniform float uOp; varying vec2 vUv; varying float vD;\n' +
+        'void main(){ float e = 1.0 - smoothstep(0.25, 0.5, length(vUv - 0.5)); float a = texture2D(uMap, vUv).r * e * uOp * smoothstep(8.0, 34.0, vD) * (1.0 - smoothstep(115.0, 165.0, vD));\n' +
+        ' gl_FragColor = vec4(uCol, a); }',
+      transparent: true, depthWrite: false
+    });
+    const fbMesh = new THREE.Mesh(fbG, fbMat); fbMesh.frustumCulled = false; fbMesh.renderOrder = 2; root.add(fbMesh);
+    const banks = [];
+    const place = (b, ahead) => {
+      const ft = tq(focus.x, focus.z).t, t = ft + (ahead ? 40 + Math.random() * 130 : (Math.random() * 2 - 1) * 150) / L;
+      const p = F(t, (Math.random() * 2 - 1) * (HW + 30)); b.x = p.x; b.z = p.z; b.y = p.y + 2 + Math.random() * 9;
+      b.vx = (Math.random() - 0.5) * 2.4; b.vz = (Math.random() - 0.5) * 2.4;
+    };
+    for (let i = 0; i < FB; i++) { const b = {}; place(b, false); banks.push(b); iSz.setXY(i, 26 + Math.random() * 40, Math.random() * 6.28); }
+    upd.push((dt) => {
+      for (let i = 0; i < FB; i++) {
+        const b = banks[i]; b.x += b.vx * dt; b.z += b.vz * dt;
+        const d = Math.hypot(b.x - focus.x, b.z - focus.z);
+        if (d > 175 || d > 30 && ((b.x - focus.x) * Math.sin(focus.a) + (b.z - focus.z) * Math.cos(focus.a)) < -40) place(b, true);
+        iPos.setXYZ(i, b.x, b.y, b.z);
+      }
+      iPos.needsUpdate = true;
+      fbMat.uniforms.uCol.value.setRGB(0.047 - 0.025 * fogK, 0.2 - 0.06 * fogK, 0.157 - 0.07 * fogK);
+    });
+    // fog thickens and turns a sicklier green while Cthulhu's warning is up
+    upd.push((dt) => {
+      const want = drop.state === 'warn' || drop.state === 'fall' ? 1 : 0;
+      fogK += (want - fogK) * Math.min(1, dt * (want ? 1.5 : 0.6));
+      const fg = api.scene.fog; if (!fg || !fogBase) return;
+      fg.color.copy(fogBase.c).lerp(fogDark, fogK * 0.7); fg.far = fogBase.far - 35 * fogK;
+    });
+  }
+
+  // ===== r3: DEEP ONES: hunched fish-frog humanoids (instanced): worshippers, lurkers on the ruins, swimmers, and a few that lurch at the road =====
+  const deepOneGeo = (pose) => {
+    const P = [], E = [], SK = 0x3a5a4c, DK = 0x1c2c24, BL = 0x8e9c80, FN = 0x5a4a5a;
+    const L5 = (pts, r0, r1, c) => P.push({ g: scDeep_limb(pts, (u) => r0 + (r1 - r0) * u, { c, n: 4, rad: 5 }) });
+    const kneel = pose === 'kneel', swim = pose === 'swim';
+    const hipY = kneel ? 0.8 : 1.05, tor = kneel ? 0.85 : 0.5;
+    for (const sx of [-1, 1]) { // legs
+      if (kneel) { L5([[sx * 0.32, hipY, 0], [sx * 0.42, 0.28, 0.45]], 0.2, 0.15, SK); L5([[sx * 0.42, 0.25, 0.45], [sx * 0.4, 0.14, -0.35]], 0.15, 0.1, SK); P.push({ g: BOX, m: scDeep_mat(sx * 0.4, 0.02, -0.55, 0, 0, 0, 0.42, 0.08, 0.6), c: DK }); }
+      else if (swim) { L5([[sx * 0.3, hipY, -0.05], [sx * 0.34, hipY - 0.75, -0.12], [sx * 0.3, hipY - 1.4, 0]], 0.2, 0.1, SK); P.push({ g: BOX, m: scDeep_mat(sx * 0.3, hipY - 1.72, 0, 0, 0, 0, 0.55, 0.6, 0.06), c: DK }); } // legs down = trailing once rotated
+      else { L5([[sx * 0.33, hipY, 0], [sx * 0.55, 0.62, 0.45]], 0.2, 0.15, SK); L5([[sx * 0.55, 0.62, 0.45], [sx * 0.48, 0.1, -0.15]], 0.15, 0.1, SK); P.push({ g: BOX, m: scDeep_mat(sx * 0.48, 0.03, 0.15, 0, 0, 0, 0.5, 0.08, 0.75), c: DK }); }
+    }
+    P.push({ g: scDeep_sphere(1, 10, 7), m: scDeep_mat(0, hipY + 0.45, 0.1, tor, 0, 0, 0.55, 0.78, 0.45), c: SK });
+    P.push({ g: scDeep_sphere(1, 8, 6), m: scDeep_mat(0, hipY + 0.38, 0.32, tor, 0, 0, 0.42, 0.58, 0.28), c: BL });
+    for (let k = 0; k < 5; k++) P.push({ g: new THREE.ConeGeometry(0.13, 0.5, 3), m: scDeep_mat(0, hipY + 0.25 + k * 0.2, -0.32 + k * 0.1 * tor, -0.6, 0, 0, 0.35, 1, 1), c: FN }); // dorsal spines
+    const hy = hipY + 1.0 - (kneel ? 0.12 : 0), hz = 0.45 + tor * 0.25, up = kneel ? -0.35 : 0;
+    P.push({ g: scDeep_sphere(1, 10, 7), m: scDeep_mat(0, hy, hz, up, 0, 0, 0.42, 0.36, 0.5), c: SK });
+    P.push({ g: BOX, m: scDeep_mat(0, hy - 0.14, hz + 0.42, up, 0, 0, 0.55, 0.06, 0.12), c: 0x080c0a }); // wide lipless mouth
+    for (const sx of [-1, 1]) {
+      P.push({ g: scDeep_sphere(0.2, 7, 5), m: scDeep_mat(sx * 0.26, hy + 0.1, hz + 0.27), c: DK }); // eye sockets (the glow sits in front)
+      E.push({ g: scDeep_sphere(0.14, 7, 5), m: scDeep_mat(sx * 0.27, hy + 0.11, hz + 0.36), c: 0xffffff });
+      for (let k = 0; k < 3; k++) P.push({ g: BOX, m: scDeep_mat(sx * 0.4, hy - 0.22 - k * 0.07, hz - 0.1, 0, sx * 0.3, 0, 0.04, 0.03, 0.22), c: 0x0a1410 }); // gill slits
+      P.push({ g: new THREE.ConeGeometry(0.16, 0.5, 3), m: scDeep_mat(sx * 0.44, hy - 0.05, hz - 0.15, 0, 0, -sx * 1.2, 0.3, 1, 1), c: FN }); // cheek fins
+      // arms + webbed claws
+      const sh = [sx * 0.5, hipY + 0.72, 0.25];
+      const el = kneel ? [sx * 0.62, hipY + 1.15, 0.7] : swim ? [sx * 0.55, hipY + 1.25, 0.35] : [sx * 0.72, hipY + 0.28, 0.45];
+      const wr = kneel ? [sx * 0.45, hipY + 1.65, 1.05] : swim ? [sx * 0.42, hipY + 1.95, 0.55] : [sx * 0.55, hipY - 0.05, 0.8];
+      L5([sh, el], 0.13, 0.11, SK); L5([el, wr], 0.11, 0.08, SK);
+      const hd = new THREE.CircleGeometry(0.32, 6, 0, Math.PI); hd.rotateX(kneel ? -0.3 : Math.PI / 2);
+      P.push({ g: hd, m: scDeep_mat(wr[0], wr[1], wr[2] + 0.05, 0, 0, 0), c: FN }); // webbing
+      for (let f = -1; f <= 1; f++) P.push({ g: new THREE.ConeGeometry(0.035, 0.42, 3), m: scDeep_mat(wr[0] + f * 0.13, wr[1] + (kneel ? 0.25 : -0.2), wr[2] + 0.2, kneel ? 0.4 : Math.PI - 0.6, 0, f * 0.3), c: 0xd8d0b0 });
+    }
+    let body = scDeep_merge(P), eyes = scDeep_merge(E);
+    if (swim) for (const g of [body, eyes]) { g.translate(0, -hipY, 0); g.rotateX(Math.PI / 2 * 0.85); }
+    return { body, eyes };
+  };
+  const doCol = (key, body) => scDeep_hook(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x081410 }), key, body, 0, false);
+  const doEye = (key, body, col) => scDeep_hook(new THREE.MeshBasicMaterial({ color: col }), key, body, 2.4, false);
+  const IPH = 'vec4 ip4 = vec4(0.0);\n#ifdef USE_INSTANCING\n ip4 = instanceMatrix[3];\n#endif\n float iph = ip4.x * 0.37 + ip4.z * 0.23;\n';
+  const BOW = IPH + 'float bw = max(0.0, position.y - 0.8); float sb = 0.5 + 0.5 * sin(uT * 1.15 + iph); transformed.z += sb * bw * 0.28; transformed.y -= sb * bw * 0.12;\n';
+  const SWAY = IPH + 'float hb = max(0.0, position.y - 1.0); transformed.x += sin(uT * 0.8 + iph) * hb * 0.07; transformed.z += sin(uT * 0.6 + iph * 1.7) * hb * 0.05;\n';
+  const KICK = IPH + 'float bk = max(0.0, -position.z - 0.2); transformed.y += sin(uT * 5.0 + iph + position.z * 2.5) * bk * 0.22;\n';
+  const mkDO = (pose, n, body, key) => {
+    const gg = deepOneGeo(pose);
+    const b = new THREE.InstancedMesh(gg.body, doCol('do' + key, body), Math.max(1, n)), e = new THREE.InstancedMesh(gg.eyes, doEye('doE' + key, body, 0xd8ff60), Math.max(1, n));
+    b.count = e.count = n; b.frustumCulled = e.frustumCulled = false; root.add(b, e);
+    return { b, e, set(i, m) { b.setMatrixAt(i, m); e.setMatrixAt(i, m); }, done() { b.instanceMatrix.needsUpdate = true; e.instanceMatrix.needsUpdate = true; } };
+  };
+  const DGy = gh(DG.x, DG.z);
+  const CTHP = { x: scDeep_CTH.x, z: scDeep_CTH.z };
+  {
+    const kneelM = [], lurkM = [];
+    const face = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
+    const addK = (cx, cz, r0, r1, n, from, to) => { // a crescent of worshippers facing (cx, cz)
+      for (let i = 0; i < n; i++) {
+        const a = from + (to - from) * (i + Math.random() * 0.6) / n, rr = r0 + Math.random() * (r1 - r0);
+        const x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
+        if (tq(x, z).dist < HW + 6 || Math.hypot(x - DG.x, z - DG.z) < 20) continue;
+        const s = 1.4 + Math.random() * 0.5;
+        kneelM.push(scDeep_mat(x, gh(x, z) - 0.05, z, 0, face(x, z, cx, cz) + (Math.random() - 0.5) * 0.3, 0, s, s, s));
+      }
+    };
+    const toRoad = Math.atan2(F(0.52, 0).z - DG.z, F(0.52, 0).x - DG.x);
+    addK(DG.x, DG.z, 24, 44, 30, toRoad - 1.3, toRoad + 1.3);
+    addK(CTHP.x, CTHP.z, 44, 60, 22, 0, 6.283);
+    for (let i = 0; i < 70 && lurkM.length < 26; i++) { // lurkers on the ruins beside the road, watching the cars
+      const t = Math.random() < 0.7 ? 0.37 + Math.random() * 0.27 : Math.random(), sd = Math.random() < 0.5 ? -1 : 1, p = F(t, sd * (HW + 7 + Math.random() * 22));
+      if (!clear(p.x, p.z, 1) || inTunnel(t, 0.01)) continue;
+      const s = 1.5 + Math.random() * 0.6, rp = F(t, 0);
+      lurkM.push(scDeep_mat(p.x, gh(p.x, p.z) - 0.05, p.z, 0, face(p.x, p.z, rp.x, rp.z) + (Math.random() - 0.5) * 0.6, 0, s, s, s));
+    }
+    const KN = mkDO('kneel', kneelM.length, BOW, 'K'), LK = mkDO('stand', lurkM.length, SWAY, 'S');
+    kneelM.forEach((m, i) => KN.set(i, m)); lurkM.forEach((m, i) => LK.set(i, m)); KN.done(); LK.done();
+    // schools swimming overhead
+    const SW = mkDO('swim', 27, KICK, 'W'), sch = [];
+    for (let k = 0; k < 3; k++) { const p = F(0.42 + k * 0.09, (k - 1) * 30); sch.push({ x: p.x, y: p.y + 22 + k * 5, z: p.z, r: 26 + k * 6, sp: 0.16 + k * 0.03, off: Array.from({ length: 9 }, () => [Math.random() * 6.28, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 8]) }); }
+    upd.push((dt, time) => {
+      let i = 0;
+      for (const s of sch) for (const o of s.off) {
+        const a = o[0] + time * s.sp, rr = s.r + o[2];
+        scDeep_P3.set(s.x + Math.cos(a) * rr, s.y + o[1] + Math.sin(time * 0.7 + o[0]) * 1.5, s.z + Math.sin(a) * rr);
+        scDeep_Q.setFromAxisAngle(scDeep_V.set(0, 1, 0), Math.atan2(-Math.sin(a), Math.cos(a)));
+        scDeep_M4.compose(scDeep_P3, scDeep_Q, scDeep_S3.set(1.7, 1.7, 1.7)); SW.set(i++, scDeep_M4);
+      }
+      SW.done();
+    });
+  }
+  // the lurchers: a few Deep Ones that lunge from the roadside onto part of the road as cars approach
+  const LUR = mkDO('stand', 6, SWAY, 'L'), lur = [];
+  [[0.06, 1], [0.22, -1], [0.47, 1], [0.585, -1], [0.70, 1], [0.83, -1]].forEach(([t, sd], i) => lur.push({ i, t, sd, lat: sd * (HW + 5), state: 'idle', timer: 0, cd: 4 + i * 2, R: 1.4, x: 0, y: 0, z: 0, fall: 0 }));
+  const lurReset = () => lur.forEach((u) => { u.state = 'idle'; u.lat = u.sd * (HW + 5); u.cd = 4 + u.i * 2; u.fall = 0; });
+  const lurDraw = (dt, time) => {
+    const ft = tq(focus.x, focus.z).t;
+    for (const u of lur) {
+      u.cd -= dt;
+      const home = u.sd * (HW + 5), reach = u.sd * HW * 0.32;
+      if (u.state === 'idle') {
+        let ahead = (u.t - ft) * L; if (ahead < -L / 2) ahead += L; if (ahead > L / 2) ahead -= L;
+        if (u.cd <= 0 && ahead > 55 && ahead < 120) { if (Math.random() < 0.6) { u.state = 'out'; } u.cd = 16; }
+      } else if (u.state === 'out') { u.lat += (reach - home) / 2.0 * dt; if ((u.lat - reach) * u.sd <= 0) { u.lat = reach; u.state = 'hold'; u.timer = 1.4; } }
+      else if (u.state === 'hold') { u.timer -= dt; if (u.timer <= 0) u.state = 'back'; }
+      else if (u.state === 'back') { u.lat -= (reach - home) / 2.6 * dt; if ((u.lat - home) * u.sd >= 0) { u.lat = home; u.state = 'idle'; } }
+      else if (u.state === 'down') { u.fall = Math.min(1, u.fall + dt * 2.5); u.timer -= dt; if (u.timer <= 0) { u.state = 'idle'; u.lat = home; u.fall = 0; } }
+      const p = F(u.t, u.lat); u.x = p.x; u.z = p.z; u.y = Math.abs(u.lat) <= HW + 0.5 ? p.y : gh(p.x, p.z);
+      const lunge = u.state === 'out' || u.state === 'hold' ? 0.35 : 0;
+      scDeep_E.set(lunge + u.fall * 1.45, p.a - u.sd * Math.PI / 2, 0, 'YXZ'); scDeep_Q.setFromEuler(scDeep_E);
+      const s = u.state === 'down' && u.timer < 1 ? 1.6 * Math.max(0, u.timer) : 1.6;
+      scDeep_M4.compose(scDeep_P3.set(u.x, u.y - u.fall * 0.6, u.z), scDeep_Q, scDeep_S3.set(s, s, s)); LUR.set(u.i, scDeep_M4);
+    }
+    LUR.done();
+  };
+  let grabToast = 0;
+  const lurStep = (dt, cars, fx) => {
+    grabToast -= dt;
+    const Pl = fx.player;
+    for (const u of lur) {
+      if (u.state === 'down' || u.state === 'idle' && Math.abs(u.lat) > HW + 2) continue;
+      for (const car of cars) {
+        if (!car || car.finished || car.ghostT > 0 || car.penaltyT > 0) continue;
+        const dx = car.x - u.x, dz = car.z - u.z, R = u.R + 1.5;
+        if (dx * dx + dz * dz > R * R || Math.abs(car.y - u.y) > 3) continue;
+        if (car.nitroT > 0) { // bowled over
+          u.state = 'down'; u.timer = 9; u.fall = 0; crushFx(u);
+          if (car.isPlayer || (Pl && Math.hypot(Pl.x - u.x, Pl.z - u.z) < 40)) { fx.cue('crunch'); fx.cue('croak'); }
+          if (car.isPlayer) fx.score(car, 75, 'BOWLED OVER A DEEP ONE', '#d8ff60');
+          break;
+        }
+        // grabbed: a brief strong slow-down, then it lets go and retreats (no stun)
+        const d = Math.sqrt(dx * dx + dz * dz) || 0.01, nx = dx / d, nz = dz / d;
+        car.x = u.x + nx * R; car.z = u.z + nz * R;
+        const last = blk.get(car) || -9;
+        if (clock - last > 1.2) { blk.set(car, clock); car.vx *= 0.5; car.vz *= 0.5; car.speed = car.vx * Math.sin(car.angle) + car.vz * Math.cos(car.angle); }
+        u.state = 'back';
+        if (car.isPlayer && grabToast <= 0) { grabToast = 3; fx.toast(car, 'A DEEP ONE GRABS YOU! (nitro bowls them over)', '#d8ff60'); fx.cue('croak'); }
+      }
+    }
+  };
+  upd.push((dt, time) => lurDraw(dt, time));
+
+  // ===== r3: DAGON: a colossal scaled fish-god in the dark beyond the city; rears up as the player passes =====
+  const dagon = { state: 'idle', timer: 0, rise: 0.45, cd: 0, mouth: 0, lastT: -1 };
+  {
+    const grp = new THREE.Group(); grp.position.set(DG.x, DGy, DG.z); root.add(grp);
+    const yaw0 = Math.atan2(F(0.48, 0).x - DG.x, F(0.48, 0).z - DG.z); grp.rotation.y = yaw0;
+    const body = new THREE.Group(); grp.add(body);
+    const SC = 0x1e3a36, SC2 = 0x2c5048, BE = 0x7e8c70, FIN = 0x4a2a3c, BN = 0xc8c0a0;
+    const dm = scDeep_hook(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x06120e }), 'dagon', '', 1.6);
+    const parts = [];
+    parts.push({ g: scDeep_limb([[0, -34, -4], [0, -10, -2], [0, 12, 0], [0, 26, 1]], (u) => 11 - u * 2, { c: SC, c2: BE, n: 12, rad: 14, ref: [0, 0, -1] }) }); // trunk rising from the pit
+    parts.push({ g: scDeep_sphere(1, 18, 12), m: scDeep_mat(0, 32, 1, 0.15, 0, 0, 14, 15, 10), c: SC2 });
+    for (let k = 0; k < 6; k++) parts.push({ g: scDeep_sphere(1, 10, 6), m: scDeep_mat(0, 20 + k * 3.4, 8.5 - k * 0.3, 0.2, 0, 0, 9 - k * 0.6, 1.6, 2.4), c: BE }); // belly plates
+    for (const sx of [-1, 1]) parts.push({ g: scDeep_sphere(1, 12, 8), m: scDeep_mat(sx * 13, 41, 0, 0, 0, 0, 6, 5, 5.5), c: SC });
+    for (let k = 0; k < 40; k++) { const a = Math.random() * 6.28, y = -4 + Math.random() * 40; parts.push({ g: scDeep_sphere(0.6 + Math.random() * 0.7, 5, 4), m: scDeep_mat(Math.cos(a) * 11.5, y, Math.sin(a) * 9, 0, 0, 0, 1, 0.6, 1), c: BN }); } // barnacles
+    body.add(new THREE.Mesh(scDeep_merge(parts), dm));
+    // dorsal fin crest down the back (spines + rippling membrane)
+    const crest = [], cm = [];
+    for (let k = 0; k <= 12; k++) {
+      const y = 62 - k * 4.2, z = -6 - k * 0.9 - Math.max(0, 6 - k) * 0.6, h = 9 - Math.abs(k - 3) * 0.55;
+      crest.push({ g: scDeep_limb([[0, y, z], [0, y + h * 0.4, z - h * 0.7], [0, y + h * 0.6, z - h]], (u) => 0.7 - u * 0.5, { c: BN, n: 4, rad: 4 }) });
+      cm.push([0, y, z], [0, y + h * 0.6, z - h]);
+    }
+    const mp = []; for (let k = 0; k + 3 < cm.length; k += 2) { const a = cm[k], b = cm[k + 1], c = cm[k + 2], d = cm[k + 3]; mp.push(...a, ...b, ...c, ...b, ...d, ...c); }
+    const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.Float32BufferAttribute(mp, 3)); mg.computeVertexNormals();
+    crest.push({ g: mg, c: FIN });
+    const crestG = scDeep_merge(crest); scDeep_waveAttr(crestG, [1, 0, 0], 0, (x, y) => y, (x, y, z) => Math.max(0, -z - 6) * 0.12);
+    body.add(new THREE.Mesh(crestG, scDeep_waveMat('dagonFin', 0.18, 1.4, { side: THREE.DoubleSide, fogMul: 1.6 })));
+    // head (turns to watch), jaw, eyes
+    const head = new THREE.Group(); head.position.set(0, 48, 3); head.rotation.order = 'YXZ'; body.add(head);
+    const hp = [];
+    hp.push({ g: scDeep_sphere(1, 18, 12), m: scDeep_mat(0, 6, 3, -0.15, 0, 0, 9.5, 8.5, 13), c: SC2 });
+    hp.push({ g: scDeep_sphere(1, 12, 8), m: scDeep_mat(0, 3.5, 13, -0.1, 0, 0, 7, 4, 4), c: SC });
+    for (const sx of [-1, 1]) {
+      hp.push({ g: scDeep_sphere(1, 12, 8), m: scDeep_mat(sx * 6.6, 8, 9, 0, 0, 0, 3.2, 3.2, 2.6), c: 0x0a0a08 }); // eye bulges
+      for (let k = 0; k < 4; k++) hp.push({ g: BOX, m: scDeep_mat(sx * 9.2, 2.5 - k * 1.6, -2 + k * 0.4, 0, sx * 0.25, 0, 0.4, 0.5, 5), c: 0x081210 }); // gills
+      hp.push({ g: new THREE.ConeGeometry(3.2, 9, 3), m: scDeep_mat(sx * 10.5, 4, -3, 0.3, 0, -sx * 1.3, 0.35, 1, 1), c: FIN }); // cheek fins
+    }
+    for (let k = 0; k < 14; k++) { const a = -1.2 + k / 13 * 2.4; hp.push({ g: new THREE.ConeGeometry(0.35, 2.6, 4), m: scDeep_mat(Math.sin(a) * 6.6, 1.2, 13 + Math.cos(a) * 3.2, Math.PI, 0, 0), c: 0xe8e0c8 }); } // needle teeth
+    head.add(new THREE.Mesh(scDeep_merge(hp), dm));
+    const jaw = new THREE.Group(); jaw.position.set(0, 1.5, 2); head.add(jaw);
+    const jp = [{ g: new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), m: scDeep_mat(0, 0, 6, 0, 0, 0, 8, 4, 11), c: SC }];
+    for (let k = 0; k < 14; k++) { const a = -1.2 + k / 13 * 2.4; jp.push({ g: new THREE.ConeGeometry(0.35, 2.4, 4), m: scDeep_mat(Math.sin(a) * 6.8, 0.8, 7 + Math.cos(a) * 9.5, 0, 0, 0), c: 0xe8e0c8 }); }
+    jaw.add(new THREE.Mesh(scDeep_merge(jp), dm));
+    const eyeC = [];
+    for (const sx of [-1, 1]) { const e = new THREE.Mesh(scDeep_sphere(2.2, 10, 8), new THREE.MeshBasicMaterial({ color: 0xe8ffb0, fog: false })); e.position.set(sx * 6.9, 8, 10.6); head.add(e); eyeC.push(e); }
+    const eyeG = [-1, 1].map((sx) => { const g = addGlow(head, sx * 7.2, 8, 12, 26, 0xc8ff70, 0.9); g.far = true; return g; });
+    // webbed arms (pivot at the shoulders, raised when it rears)
+    const arms = [];
+    for (const sx of [-1, 1]) {
+      const ag = new THREE.Group(); ag.position.set(sx * 13, 41, 0); body.add(ag);
+      const ap = [];
+      ap.push({ g: scDeep_limb([[0, 0, 0], [sx * 9, -9, 7], [sx * 12, -2, 18]], (u) => 3.8 - u * 1.4, { c: SC, n: 10, rad: 9 }) });
+      const wr = [sx * 12, -2, 18], tipsA = [];
+      for (let f = 0; f < 4; f++) { const a = (f - 1.5) * 0.35, tp = [wr[0] + sx * Math.sin(a) * 9, wr[1] + 4 + Math.cos(a) * 5, wr[2] + 6]; tipsA.push(tp); ap.push({ g: scDeep_limb([wr, tp], (u) => 0.9 - u * 0.5, { c: SC, n: 4, rad: 5 }) }); ap.push({ g: new THREE.ConeGeometry(0.45, 2.4, 4), m: scDeep_mat(tp[0], tp[1] + 1, tp[2] + 0.4, 0.4, 0, 0), c: 0xd8d0b0 }); }
+      const wpos = []; for (let f = 0; f < 3; f++) wpos.push(...wr, ...tipsA[f], ...tipsA[f + 1]);
+      const wgm = new THREE.BufferGeometry(); wgm.setAttribute('position', new THREE.Float32BufferAttribute(wpos, 3)); wgm.computeVertexNormals();
+      ap.push({ g: wgm, c: FIN });
+      ag.add(new THREE.Mesh(scDeep_merge(ap), dm)); arms.push({ ag, sx });
+    }
+    // the pit it rises from: a ring of tilted slabs
+    for (let k = 0; k < 14; k++) { const a = k / 14 * 6.283, x = DG.x + Math.cos(a) * 20, z = DG.z + Math.sin(a) * 18; stone.push({ g: BOX, m: scDeep_mat(x, gh(x, z) - 2, z, (Math.random() - 0.5) * 0.5, a, 0.4 * Math.sin(a * 3), 7, 5 + Math.random() * 6, 3), c: 0x34443a }); }
+    colliders.push({ kind: 'circle', x: DG.x, z: DG.z, r: 16, top: DGy + 90 });
+    let hyaw = 0;
+    upd.push((dt, time) => {
+      // rise: idle 0.45 (head and shoulders out of the pit) .. 1 (reared up, arms spread)
+      const want = dagon.state === 'rear' ? 1 : 0.45;
+      dagon.rise += (want - dagon.rise) * Math.min(1, dt * (dagon.state === 'rear' ? 1.6 : 0.25));
+      const br = Math.sin(time * 0.5);
+      body.position.y = -40 * (1 - dagon.rise) + br * 0.8;
+      body.rotation.x = -0.12 * (dagon.rise - 0.45) / 0.55;
+      const wantYaw = Math.max(-1.3, Math.min(1.3, Math.atan2(Math.sin(Math.atan2(focus.x - DG.x, focus.z - DG.z) - yaw0), Math.cos(Math.atan2(focus.x - DG.x, focus.z - DG.z) - yaw0))));
+      hyaw += (wantYaw - hyaw) * Math.min(1, dt * 0.6); head.rotation.y = hyaw;
+      head.rotation.x = 0.15 + Math.sin(time * 0.31) * 0.04;
+      dagon.mouth += ((dagon.state === 'rear' ? 0.5 + 0.12 * Math.sin(time * 3) : 0.1 + 0.05 * Math.sin(time * 0.7)) - dagon.mouth) * Math.min(1, dt * 2);
+      jaw.rotation.x = dagon.mouth;
+      const k = (dagon.rise - 0.45) / 0.55;
+      for (const a of arms) { a.ag.rotation.z = a.sx * (0.15 + 0.7 * k); a.ag.rotation.x = -0.5 * k + 0.05 * br; }
+      for (const g of eyeG) g.k = 0.6 + 0.4 * k + 0.1 * Math.sin(time * 2.3);
+    });
+  }
+  const dagonStep = (dt, fx) => { // rears up once per lap as the player approaches the city
+    dagon.cd -= dt;
+    const Pl = fx.player; if (!Pl) return;
+    const t = tq(Pl.x, Pl.z).t;
+    if (dagon.state === 'idle' && dagon.cd <= 0 && dagon.lastT >= 0 && dagon.lastT < 0.432 && t >= 0.432 && t < 0.5) { // as you leave the tunnel
+      dagon.state = 'rear'; dagon.timer = 9; dagon.cd = 25; fx.cue('dagon'); fx.toast(Pl, 'DAGON RISES', '#c8ff70');
+    }
+    if (dagon.state === 'rear') { dagon.timer -= dt; if (dagon.timer <= 0) dagon.state = 'idle'; }
+    dagon.lastT = t;
+  };
+  const dagonReset = () => { dagon.state = 'idle'; dagon.cd = 0; dagon.lastT = -1; };
+
+  // ===== r3: hazards must cut through the murk: glowing eyes/photophores on crabs & prawns, fog-resistant cues =====
+  {
+    const cg = scDeep_merge([[-0.45, 2.5, 1.15], [0.45, 2.5, 1.15], [0, 2.0, 0.5], [-0.9, 1.85, 0], [0.9, 1.85, 0]].map((q, k) => ({ g: scDeep_sphere(k < 2 ? 0.3 : 0.2, 6, 4), m: scDeep_mat(q[0], q[1], q[2]), c: 0xffffff })));
+    const sg = scDeep_merge([[-0.5, 1.85, 2.65], [0.5, 1.85, 2.65]].concat(Array.from({ length: 8 }, (_, k) => [(k % 2 ? 1 : -1) * 0.75, 1.5 - k * 0.05, 1.6 - Math.floor(k / 2) * 1.2])).map((q, k) => ({ g: scDeep_sphere(k < 2 ? 0.28 : 0.17, 6, 4), m: scDeep_mat(q[0], q[1], q[2]), c: 0xffffff })));
+    const cGl = new THREE.InstancedMesh(cg, scDeep_hook(new THREE.MeshBasicMaterial({ color: 0xffa040 }), 'crabGlow', '', 2.4), 12);
+    const sGl = new THREE.InstancedMesh(sg, scDeep_hook(new THREE.MeshBasicMaterial({ color: 0x70ffe0 }), 'shrGlow', '', 2.4), 8);
+    cGl.frustumCulled = sGl.frustumCulled = false; root.add(cGl, sGl);
+    upd.push(() => { // copy the creature matrices (critDraw runs earlier in the same frame)
+      for (let i = 0; i < 12; i++) { crabBody.getMatrixAt(i, scDeep_M4); cGl.setMatrixAt(i, scDeep_M4); }
+      for (let i = 0; i < 8; i++) { shrBody.getMatrixAt(i, scDeep_M4); sGl.setMatrixAt(i, scDeep_M4); }
+      cGl.instanceMatrix.needsUpdate = sGl.instanceMatrix.needsUpdate = true;
+    });
+    zoneM.material.fog = false; idol.traverse((o) => { if (o.isMesh && o.material.isMeshBasicMaterial) o.material.fog = false; });
+    for (const s of sites) for (const te of s.tents) { te.band.material.fog = false; te.circ.material.fog = false; }
+    for (const o of api.obstacles || []) o.mesh.traverse((m) => { // obstacle accents glow a little, and the fog bites later
+      if (!m.isMesh || !m.material) return;
+      const c = m.material.color && m.material.color.getHex();
+      if (c === scDeep_THEME.skin.tip || c === scDeep_THEME.skin.band || c === scDeep_THEME.skin.beam) { m.material.emissive = m.material.color.clone(); m.material.emissiveIntensity = 0.9; }
+      scDeep_hook(m.material, 'obst', '', 1.8);
+    });
+  }
+
   // ===== merged ruins meshes =====
   if (stone.length) {
     const sm = new THREE.Mesh(scDeep_merge(stone), new THREE.MeshLambertMaterial({ map: scDeep_stoneTex(api), vertexColors: true }));
@@ -7350,16 +7698,19 @@ function scDeep_build(root, api) {
     upd.push((dt, time) => { gm.material.color.setHSL(0.42, 1, 0.48 + 0.12 * Math.sin(time * 1.3)); });
   }
 
+  // r3: the world's own glowing edge strips keep reading through the murk
+  root.traverse((o) => { if (o.isMesh && o.material && o.material.isMeshBasicMaterial && !o.material.transparent && !o.material.onBeforeCompile.toString().includes('uT') && [0x5affe6, 0xc0a4ff].includes(o.material.color.getHex())) scDeep_hook(o.material, 'edgeStrip', '', 2.2); });
+
   return {
     colliders,
     update(dt, time, f) {
-      if (f) { focus.x = f.x; focus.y = f.y; focus.z = f.z; focus.has = true; }
+      if (f) { focus.x = f.x; focus.y = f.y; focus.z = f.z; focus.a = f.angle || 0; focus.has = true; }
       scDeep_U.value = time;
       for (let i = 0; i < upd.length; i++) upd[i](dt, time, f);
       for (const g of glows) { // fake fog for additive glows (they ignore scene fog)
         g.sp.getWorldPosition(scDeep_V);
         const d = Math.hypot(scDeep_V.x - focus.x, scDeep_V.y - focus.y, scDeep_V.z - focus.z);
-        g.sp.material.opacity = g.op * g.k * Math.max(0, Math.min(1, 1 - (d - (g.far ? 120 : 50)) / (g.far ? 360 : 260)));
+        g.sp.material.opacity = g.op * g.k * Math.max(0, Math.min(1, 1 - (d - (g.far ? 70 : 15)) / (g.far ? 280 : 165)));
       }
     },
     step(dt, cars, fx) {
@@ -7367,9 +7718,12 @@ function scDeep_build(root, api) {
       sitesUpdate(dt, clock, fx, cars);
       dropStep(dt, cars, fx);
       critStep(dt, cars, fx);
+      lurStep(dt, cars, fx);
+      dagonStep(dt, fx);
     },
-    reset() { resetSites(); dropReset(); critReset(); blk.clear(); for (let i = 0; i < BN; i++) { bLife[i] = 0; bPos[i * 3 + 1] = -9999; } },
-    _sites: sites, _drop: drop, _crit: crit, // (for tests)
+    dispose() { for (const t of ownTex) t.dispose(); },
+    reset() { resetSites(); dropReset(); critReset(); lurReset(); dagonReset(); blk.clear(); for (let i = 0; i < BN; i++) { bLife[i] = 0; bPos[i * 3 + 1] = -9999; } },
+    _sites: sites, _drop: drop, _crit: crit, _lur: lur, _dagon: dagon, _dropBegin: dropBegin, // (for tests)
     buildInfo: { ms: performance.now() - T0 }
   };
 }
@@ -12506,6 +12860,23 @@ function aud_deepRush(m, dest, t, dur, vol) { // rushing water riser
   aud_noise(m, dest, { t, dur, f: 220, f2: 4200, q: 2.2, vol, a: dur * 0.85, rise: true });
 }
 
+// r3: a drowned murmur choir: formant-filtered voices (vowel = two band-pass formants), an original chant cell
+const AUD_DEEP_VOW = { u: [330, 820], o: [480, 900], a: [720, 1150], e: [430, 1700] };
+function aud_deepVoice(m, dest, t, midi, dur, vol, v) {
+  const f = aud_mtof(midi), F = AUD_DEEP_VOW[v] || AUD_DEEP_VOW.o;
+  aud_tone(m, dest, { type: 'sawtooth', f, t, dur, vol, a: Math.min(0.12, dur * 0.3), r: 0.25, ft: 'bandpass', cut: F[0], q: 4, det: -6, vib: 14, vf: 4.7 });
+  aud_tone(m, dest, { type: 'sawtooth', f, t, dur, vol: vol * 0.6, a: Math.min(0.12, dur * 0.3), r: 0.25, ft: 'bandpass', cut: F[1], q: 6, det: 7 });
+}
+const AUD_DEEP_CHANT = [[0, 'u', 0, 0.3], [0.32, 'a', 1, 0.3], [0.64, 'o', 0, 0.45], [1.12, 'a', -2, 0.3], [1.44, 'u', 0, 0.3], [1.76, 'e', 1, 0.25], [2.04, 'o', -1, 0.7]];
+function aud_deepChant(m, dest, t, root, vol, speed) { // several murmuring voices in octaves, slightly out of step
+  const k = speed || 1;
+  for (const [dt, v, st, d] of AUD_DEEP_CHANT) {
+    aud_deepVoice(m, dest, t + dt * k, root + st, d * k, vol, v);
+    aud_deepVoice(m, dest, t + dt * k + 0.025, root + st - 12, d * k, vol * 0.8, v);
+    aud_noise(m, dest, { t: t + dt * k, dur: d * k * 0.7, f: 1800, q: 1.2, vol: vol * 0.25, a: 0.04 }); // breath
+  }
+}
+
 // ---------- RACE (104 BPM) ----------
 function aud_deepRace(m, t, s, bus, send) {
   const S = AUD_DEEP_STEP, bar = Math.floor(s / 16), p = s % 16;
@@ -12574,6 +12945,10 @@ function aud_deepRace(m, t, s, bus, send) {
   if (sec === 2 && p === 0 && (bi === 1 || bi === 5)) aud_deepWhale(m, send, t, bi === 1 ? 62 : 65, bi === 1 ? 69 : 74, 3.2, 0.11);
   if (sec === 3 && bi === 6 && p === 0 && I > 0.5) aud_deepWhale(m, send, t, 74, 81, 2.4, 0.07);
 
+  // --- r3: the drowned choir: a low vowel pad every 4 bars (audible on laptops), murmur chants in the breakdown ---
+  if (p === 0 && bi % 4 === 0 && !calm) { aud_deepVoice(m, bus, t, 50, 64 * S - 0.4, 0.03 + 0.02 * I, 'u'); aud_deepVoice(m, bus, t + 0.05, 51, 64 * S - 0.4, 0.018 + 0.02 * I, 'o'); }
+  if (sec === 2 && p === 0 && (bi === 2 || bi === 6)) aud_deepChant(m, send, t, 50, 0.05, 1.1);
+  if (sec === 3 && p === 8 && bi === 3 && I > 0.4) aud_deepChant(m, send, t, 62, 0.035, 0.8);
   // --- dread: swells as the race intensifies ---
   if (I > 0.25 && p === 0 && bi % 4 === 0 && sec !== 2) aud_deepDread(m, bus, t, 64 * S - 0.3, 0.035 + 0.05 * I);
   if (I > 0.7 && p % 4 === 0 && sec === 3) aud_tone(m, send, { type: 'sawtooth', f: aud_mtof(ch.v[3] + 12), t, dur: S * 0.8, vol: 0.022, a: 0.01, r: 0.1, cut: 2400 }); // tremolo strings
@@ -12594,6 +12969,7 @@ function aud_deepCalm(m, t, s, bright, bus, send) {
   if (p === 0 || p === 3) aud_deepKick(m, bus, t, (p === 0 ? 0.24 : 0.14) * (bright ? 1.2 : 1)); // slow heartbeat
   if (bar % 8 === 3 && p === 0) aud_deepWhale(m, send, t, bright ? 69 : 62, bright ? 76 : 70, 4.2, 0.12);
   if (bar % 8 === 6 && p === 8) aud_deepWhale(m, send, t, 57, 64, 3.4, 0.09);
+  if (!bright && bar % 8 === 1 && p === 0) aud_deepChant(m, send, t, 50, 0.045, 1.3);
   // sparse bubble melody drifting upward
   if (p % 2 === 0 && Math.random() < (bright ? 0.35 : 0.18)) {
     const k = Math.floor(Math.random() * 4), oct = Math.random() < 0.4 ? 24 : 12;
@@ -12667,6 +13043,20 @@ function aud_deepCue(m, name, t, bus) {
     aud_tone(m, bus, { type: 'sine', f: aud_mtof(14), t, dur: 2.6, vol: 0.4, a: 0.3, r: 1.0 });
     aud_noise(m, bus, { t, dur: 2.4, type: 'lowpass', f: 180, f2: 420, q: 0.8, vol: 0.22, a: 0.4, rise: true });
     aud_deepPing(m, bus, t + 0.05, 880, 0.12);
+    aud_deepChant(m, bus, t + 0.15, 50, 0.07, 1.0); // the murmur rises with it
+    return true;
+  }
+  if (name === 'dagon') { // a vast drowned groan: low horn through a throat formant, gurgling, bubbles
+    aud_tone(m, bus, { type: 'sawtooth', f: 62, f2: 49, fd: 2.4, t, dur: 2.6, vol: 0.26, a: 0.5, r: 1.0, ft: 'bandpass', cut: 300, cut2: 520, q: 3, vib: 25, vf: 3.1 });
+    aud_tone(m, bus, { type: 'sawtooth', f: 93, f2: 74, fd: 2.4, t, dur: 2.6, vol: 0.12, a: 0.6, r: 1.0, ft: 'bandpass', cut: 640, q: 4, vib: 30, vf: 2.7 });
+    aud_tone(m, bus, { type: 'sine', f: 31, t, dur: 2.6, vol: 0.32, a: 0.4, r: 1.0 });
+    for (let k = 0; k < 9; k++) aud_deepBubble(m, bus, t + 0.4 + k * 0.17 + Math.random() * 0.05, 52 + Math.floor(Math.random() * 12), 0.08);
+    aud_noise(m, bus, { t, dur: 2.2, type: 'lowpass', f: 300, f2: 700, q: 0.8, vol: 0.18, a: 0.6, rise: true });
+    return true;
+  }
+  if (name === 'croak') { // a Deep One: a wet, pulsing croak
+    for (let k = 0; k < 7; k++) aud_tone(m, bus, { type: 'square', f: 105 - k * 4, t: t + k * 0.028, dur: 0.014, vol: 0.4, a: 0.001, r: 0.025, ft: 'bandpass', cut: 900, q: 2 });
+    aud_tone(m, bus, { type: 'sawtooth', f: 180, f2: 120, fd: 0.25, t, dur: 0.22, vol: 0.28, a: 0.01, r: 0.1, ft: 'bandpass', cut: 700, q: 3 });
     return true;
   }
   if (name === 'impact') { // a heavy underwater thud + muffled debris

@@ -609,3 +609,9 @@ is on (if set), otherwise capScale; it scales caps, acceleration, slope pull, bl
   (what laptop speakers reproduce): hel_menu 2.3, deep_menu 2.2, mars_menu 1.7, mars_race 1.8, deep_race 1.5, hvn_race 1.5.
 - Style authors: make the music audible in the 150 Hz+ band from its first second; a sub-bass drone alone is silence on a laptop.
 - Test hook `window.__game._test.sim(n, dt, cb)` runs n physics steps without rendering. `swarm/tools/hotspots.js` uses it.
+
+## v6.3 (2026-12-24): scene cleanup of uniform textures
+- The world's dispose frees geometries, materials and textures held directly on material properties (`map`, `emissiveMap`, …).
+  It does NOT see textures held only in `ShaderMaterial` uniforms. A scene that creates such textures must dispose them in its
+  own `dispose()` (returned from `build`). Check with several round trips into the scene: `renderer.info.memory.textures` must stay flat.
+- Fog may hide scenery, never hazards: anything a player must react to needs an emissive/glow cue readable through the scene's fog.
