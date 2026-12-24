@@ -546,11 +546,13 @@ function rankCars() {
   return order;
 }
 
-function collectNitros() {
+function collectNitros(dt) {
+  if (world.nitroDirector) world.nitroDirector(dt, cars); // v6.5: catch-up nitro for a player who is behind
   for (const car of cars) {
-    if (car.nitro < 3 && world.collectNitro(car, cars)) {
+    const got = car.nitro < 3 && world.collectNitro(car, cars);
+    if (got) {
       car.nitro++;
-      if (car.isPlayer) { hudToast(hud, `+NITRO (${car.nitro}/3)`, '#9fe8ff'); race.nNitro++; main_addScore(25, 'nitro', 'NITRO', '#9fe8ff'); }
+      if (car.isPlayer) { hudToast(hud, got === 'bonus' ? `+CATCH-UP NITRO (${car.nitro}/3)` : `+NITRO (${car.nitro}/3)`, got === 'bonus' ? '#ffd36a' : '#9fe8ff'); race.nNitro++; main_addScore(25, 'nitro', 'NITRO', '#9fe8ff'); }
     }
   }
 }
@@ -626,7 +628,7 @@ function step(dt) {
   for (const c of cars) if (c.crashCD > 0) c.crashCD -= dt;
   main_checkRams(); // v5.6: before the bounce, so the closing speed is the real impact speed
   resolveCarCollisions(cars.filter((c) => !(c.ghostT > 0) && !c.held));
-  collectNitros();
+  collectNitros(dt);
   world.sceneStep(dt, cars, main_sceneFx); // v6: scene hazards (e.g. undersea tentacles)
 
   for (const car of cars) updateProgress(car);

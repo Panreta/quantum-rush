@@ -899,6 +899,16 @@ function createWorld(scene, themeId) {
   // otherwise anywhere on the lap. (First try spawned it behind the pickup point: close followers had passed it already.)
   // The chaser is usually (60%) the car right behind the taker, and the taker cannot re-grab that canister for 8 s.
   const NIT_RESPAWN = 1.5, NIT_CHASER_P = 0.65, NIT_NEAREST_P = 0.6, NIT_EXCL = 8;
+  // [orchestrator v6.5] user: "when I'm the leader, don't generate too much nitro; when I'm not, generate more, based on how
+  // far behind I am, so I can catch up." The nitro director (nitroDirector, called every race step) measures the PLAYER's gap
+  // to the leading rival:
+  //   leading  -> taken canisters come back much later (10 s, so fewer are out on the lap) and never in the 400 m just
+  //               ahead of the player (rivals get no extra share: same 65% chaser rule as before);
+  //   behind   -> k = 0..1 over 30..450 m behind the leader: canisters come back faster (1.5 -> 0.6 s), are placed ahead of
+  //               the player more often (35% -> 90%), and gold catch-up canisters (player-only) appear 70-150 m ahead of the
+  //               player every 14 -> 5 s (at most 2 at a time) while the player has room for a charge.
+  const NIT_LEAD_RESPAWN = 10, NIT_LEAD_CLEAR = 400, NIT_GAP0 = 30, NIT_GAP1 = 450, NIT_BONUS_MAX = 2;
+  const nd = { player: null, gapM: 0, k: 0, leading: false, bonusT: 6 };
   const nitMakeMesh = () => {
     const g = new THREE.Group();
     const body = new THREE.Mesh(canGeo, canMat);
@@ -926,17 +936,24 @@ function createWorld(scene, themeId) {
     for (const m of nitros) if (m !== n && m.active && Math.hypot(m.x - x, m.z - z) < 25) return false;
     return true;
   };
+  const nitAheadOfPlayer = (t) => { // metres the spot t lies ahead of the player (0..L)
+    const L = TRACK.length || 1, pt = trackQuery(nd.player.x, nd.player.z).t;
+    const d = t - Math.floor(t) - pt; return (d - Math.floor(d)) * L;
+  };
   const nitRelocate = (n) => {
     const L = TRACK.length || 1;
     const ch = n.chasers ? n.chasers.filter(c => !c.finished) : [];
     let tgt = null;
-    if (ch.length && Math.random() < NIT_CHASER_P) {
+    const P = nd.player && !nd.player.finished ? nd.player : null;
+    if (P && nd.k > 0 && Math.random() < 0.35 + 0.55 * nd.k) tgt = P; // v6.5: the further behind, the more often it's for you
+    else if (ch.length && Math.random() < NIT_CHASER_P) {
       tgt = Math.random() < NIT_NEAREST_P ? ch.reduce((a, c) => ((c.prog || 0) > (a.prog || 0) ? c : a)) : ch[Math.floor(Math.random() * ch.length)];
     }
     const tq = tgt ? trackQuery(tgt.x, tgt.z).t : 0;
     for (let k = 0; k < 24; k++) {
       const t = tgt ? tq + (50 + 110 * Math.random()) / L : Math.random();
       const lat = (Math.random() * 2 - 1) * 3; // near the middle: rivals do not steer for canisters
+      if (P && nd.leading && k < 20 && nitAheadOfPlayer(t) < NIT_LEAD_CLEAR) continue; // v6.5: the leader gets no gifts (also when a lapped rival is just ahead)
       if (nitClean(n, t, lat)) { nitPlace(n, t, lat); return; }
     }
     nitPlace(n, n.home[0], n.home[1]); // fallback: its original spot
@@ -946,10 +963,46 @@ function createWorld(scene, themeId) {
     nitPlace(n, d[0], d[1]);
     nitros.push(n);
   });
+  // v6.5: gold catch-up canisters (only the player can take them); hidden until the director places one
+  const bonusMat = new THREE.MeshStandardMaterial({ color: 0xffd36a, emissive: 0xff9a1a, emissiveIntensity: 1.5, roughness: 0.25, metalness: 0.4 });
+  const bonusGlow = world_glowTex('rgba(255,220,140,0.95)', 'rgba(255,150,40,0)');
+  for (let i = 0; i < NIT_BONUS_MAX; i++) {
+    const m = nitMakeMesh(); m.children[0].material = bonusMat; m.children[3].material.map = bonusGlow; m.visible = false;
+    nitros.push({ x: 0, y: -999, z: 0, t: 0, lat: 0, mesh: m, active: false, timer: 0, ph: i * 2.3 + 0.5, home: [0, 0], chasers: null, pop: 1, bonus: true, life: 0 });
+  }
+  // v6.5 nitro director: call every race step with the field (main.js step). Measures the player's gap, places catch-up cans.
+  function nitroDirector(dt, cars) {
+    const P = cars && cars.find(c => c.isPlayer);
+    nd.player = P || null;
+    if (!P) return;
+    let lead = -Infinity; for (const c of cars) if (!c.isPlayer && (c.prog || 0) > lead) lead = c.prog || 0;
+    const L = TRACK.length || 1;
+    nd.gapM = (lead - (P.prog || 0)) * L;           // > 0: metres behind the leading rival; < 0: the player leads
+    nd.leading = nd.gapM < 0;
+    nd.k = P.finished ? 0 : Math.max(0, Math.min(1, (nd.gapM - NIT_GAP0) / (NIT_GAP1 - NIT_GAP0)));
+    const pt = trackQuery(P.x, P.z).t;
+    for (const n of nitros) { // a catch-up can the player has driven past (or ignored for 25 s) goes away
+      if (!n.bonus || !n.active) continue;
+      n.life -= dt;
+      const d = n.t - pt, behind = (d - Math.floor(d)) * L > L - 40;
+      if (n.life <= 0 || behind) { n.active = false; n.mesh.visible = false; }
+    }
+    if (nd.k <= 0 || P.nitro >= 3 || P.finished) { nd.bonusT = Math.max(nd.bonusT, 4); return; }
+    nd.bonusT -= dt;
+    if (nd.bonusT > 0) return;
+    nd.bonusT = 14 - 9 * nd.k;
+    const n = nitros.find(m => m.bonus && !m.active);
+    if (!n) return;
+    for (let k = 0; k < 16; k++) {
+      const t = pt + (70 + 80 * Math.random()) / L, lat = (Math.random() * 2 - 1) * 3;
+      if (nitClean(n, t, lat)) { nitPlace(n, t, lat); n.active = true; n.mesh.visible = true; n.pop = 0; n.life = 25; return; }
+    }
+  }
   upd.push((dt, time) => {
     for (const n of nitros) {
       if (n.exclT > 0) n.exclT -= dt;
       if (!n.active) {
+        if (n.bonus) continue; // v6.5: placed by the director, not on a timer
         n.timer -= dt;
         if (n.timer <= 0) { nitRelocate(n); n.active = true; n.mesh.visible = true; n.pop = 0; }
         continue;
@@ -963,8 +1016,12 @@ function createWorld(scene, themeId) {
     for (const n of nitros) {
       if (!n.active) continue;
       if (n.excl === car && n.exclT > 0) continue; // the car that took this canister's last copy
+      if (n.bonus && !car.isPlayer) continue;      // v6.5: catch-up canisters are the player's
       if (Math.hypot(car.x - n.x, car.z - n.z) < 3.5 && Math.abs(car.y - n.y) < 5) {
-        n.active = false; n.timer = NIT_RESPAWN; n.mesh.visible = false;
+        n.active = false; n.mesh.visible = false;
+        if (n.bonus) return 'bonus';
+        // v6.5: the leader waits longer for canisters to come back; a player far behind waits less
+        n.timer = nd.player && nd.leading ? NIT_LEAD_RESPAWN : NIT_RESPAWN - 0.9 * nd.k;
         n.excl = car; n.exclT = NIT_EXCL + NIT_RESPAWN;
         n.chasers = cars ? cars.filter(c => c !== car && (c.prog || 0) < (car.prog || 0)) : null;
         return true;
@@ -973,7 +1030,9 @@ function createWorld(scene, themeId) {
     return false;
   }
   function resetNitros() { // every race starts with the layout's canisters
+    nd.bonusT = 6; nd.k = 0; nd.gapM = 0; nd.leading = false;
     for (const n of nitros) {
+      if (n.bonus) { n.active = false; n.mesh.visible = false; n.life = 0; continue; }
       n.active = true; n.timer = 0; n.chasers = null; n.excl = null; n.exclT = 0; n.pop = 1;
       n.mesh.visible = true; n.mesh.scale.set(1, 1, 1);
       nitPlace(n, n.home[0], n.home[1]);
@@ -1021,7 +1080,7 @@ function createWorld(scene, themeId) {
   }
 
   return {
-    obstacles, zones, nitros, collectNitro, resetNitros, theme: themeId, root, dispose, sceneX: sx,
+    obstacles, zones, nitros, collectNitro, resetNitros, nitroDirector, nitroState: nd, theme: themeId, root, dispose, sceneX: sx,
     update(dt, time, focus) {
       for (const u of upd) u(dt, time, focus); if (lm && lm.update) lm.update(dt, time);
       if (sx && sx.update) { try { sx.update(dt, time, focus); } catch (e) { if (!sx._err) { sx._err = 1; console.error('scene update failed', e); } } }
@@ -17542,11 +17601,13 @@ function rankCars() {
   return order;
 }
 
-function collectNitros() {
+function collectNitros(dt) {
+  if (world.nitroDirector) world.nitroDirector(dt, cars); // v6.5: catch-up nitro for a player who is behind
   for (const car of cars) {
-    if (car.nitro < 3 && world.collectNitro(car, cars)) {
+    const got = car.nitro < 3 && world.collectNitro(car, cars);
+    if (got) {
       car.nitro++;
-      if (car.isPlayer) { hudToast(hud, `+NITRO (${car.nitro}/3)`, '#9fe8ff'); race.nNitro++; main_addScore(25, 'nitro', 'NITRO', '#9fe8ff'); }
+      if (car.isPlayer) { hudToast(hud, got === 'bonus' ? `+CATCH-UP NITRO (${car.nitro}/3)` : `+NITRO (${car.nitro}/3)`, got === 'bonus' ? '#ffd36a' : '#9fe8ff'); race.nNitro++; main_addScore(25, 'nitro', 'NITRO', '#9fe8ff'); }
     }
   }
 }
@@ -17622,7 +17683,7 @@ function step(dt) {
   for (const c of cars) if (c.crashCD > 0) c.crashCD -= dt;
   main_checkRams(); // v5.6: before the bounce, so the closing speed is the real impact speed
   resolveCarCollisions(cars.filter((c) => !(c.ghostT > 0) && !c.held));
-  collectNitros();
+  collectNitros(dt);
   world.sceneStep(dt, cars, main_sceneFx); // v6: scene hazards (e.g. undersea tentacles)
 
   for (const car of cars) updateProgress(car);

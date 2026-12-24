@@ -630,3 +630,10 @@ New `fx` helpers for a scene's `step(dt, cars, fx)` (main.js; `window.__game._te
 - `fx.fail(car, reason)`: the PLAYER loses the race now (ignored for rivals). The race ends as **RACE FAILED** with the
   reason, a DNF row, grade F and no finish bonus; it doesn't count as a best score or a rival record. R restarts.
 - Music: a generic `fail` cue (a falling minor sting); a style's own `cue` may override it.
+
+## v6.5 (2026-12-24): nitro director (catch-up nitro for the player)
+- `world.nitroDirector(dt, cars)` is called by main.js every race step (before the canister pickups). It measures the
+  player's gap to the leading rival (`world.nitroState` = { gapM, k, leading }) and steers where canisters reappear (see
+  world.js: leading → 10 s respawn and none in the 400 m ahead of the player; behind → faster, more often ahead of the player,
+  plus gold player-only catch-up canisters).
+- `collectNitro` returns `'bonus'` for a catch-up canister (main shows "+CATCH-UP NITRO").

@@ -419,3 +419,45 @@ a negative result.
 - **Look at the screenshots.** The test passed while the flesh wall looked like a giant crab. Only a look caught it.
 - **Scale rules with difficulty.** The demon's speed limit is relative to the player's own top speed, so Hard (0.8×)
   is still winnable.
+
+## Follow-up 5 (2026-12-24): catch-up nitro that depends on how far behind the player is
+
+### 1. The request
+"With the randomly appearing nitro, when I'm the leader, don't generate too much nitro. When I'm not, generate more based on
+how far behind I am, so I can catch up." (Trial 08 follow-up 8 had made canisters respawn ahead of whoever chased the taker.
+That treated all cars alike.)
+
+The user also said the Cross-entropy and PPO rivals have felt "not beatable" lately, and asked to only *discuss* that, with
+no changes. Nothing was changed for it.
+
+### 2. Who did it
+The orchestrator, alone. It's a small change in the canister code it already owns (world.js), plus one call in main.js.
+
+### 3. The rule (CONTRACT v6.5)
+A **nitro director** runs every race step and measures the player's gap to the leading rival.
+- **Player leading:** a taken canister comes back after 10 s instead of 1.5 s, so fewer are out on the lap. It never
+  reappears in the 400 m just ahead of the player.
+- **Player behind:** k goes from 0 to 1 over 30 → 450 m behind the leader.
+  - Canisters come back faster (1.5 → 0.6 s) and are placed ahead of the player more often (35 → 90%).
+  - **Gold catch-up canisters** that only the player can take appear 70–150 m ahead every 14 → 5 s (at most 2 at a time).
+  - They show a "+CATCH-UP NITRO" toast. One the player drives past or ignores for 25 s disappears.
+
+### 4. A tuning mistake caught by measuring
+The first "leading" version sent 90% of the returning canisters just ahead of a rival. It halved the leader's nitro, but it
+also handed the rivals more, which would make them even harder to beat, the user's other complaint. That was reverted to the
+original 65% chaser share. The 10 s delay and the 400 m clear zone do the work instead.
+
+### 5. Results
+Scripted lane-keeping drivers on the physics-only `sim` hook, 150 s each. Pickups are canister charges per minute.
+
+| Map, situation | Before | After |
+|---|---|---|
+| Desert, player far behind (Standard, held at 32 m/s) | 12.8 | 16.4–18.0 (+30–40%) |
+| Alien Pass, player far behind | 10.8 | 18.0 |
+| Desert, player leading (Easy, flat out) | 12.0 | 6.4 (avg of 2) |
+| Alien Pass, player leading | 7.5 (avg of 3) | 6.4 (avg of 2) |
+
+- Single runs vary by ±30% (random placement, rival behaviour), so the leading cases were run 2–3 times and averaged.
+- Alien Pass drops less because a leader mostly collects its 16 canisters already placed at the start of the race, which
+  aren't affected.
+- The full build loads all 11 maps with 0 errors.
