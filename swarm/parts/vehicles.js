@@ -234,6 +234,15 @@ function updateCar(car, input, dt, obstacles) {
   dt = Math.min(Math.max(dt, 0), 0.05);
   if (dt <= 0) return;
   car._t += dt;
+  // [orchestrator v6.4] held by a scene creature (e.g. a Hell demon carrying the car): the scene sets car.held = {x, y, z, angle?}
+  // every step and the car simply sits there (no driving physics). fx.release() clears it; the car then falls normally.
+  if (car.held) {
+    const h = car.held;
+    car.x = h.x; car.y = h.y; car.z = h.z; if (h.angle != null) car.angle = h.angle;
+    car.speed = 0; car.vx = 0; car.vz = 0; car.vy = 0; car.airborne = true; car.nitroT = 0;
+    car.mesh.position.set(car.x, car.y, car.z); car.mesh.rotation.y = car.angle;
+    return;
+  }
   const stunned = car.stun > 0;
   const inp = stunned ? VEH_NOINPUT : input;
   const air = car.airborne;

@@ -290,6 +290,57 @@ function aud_helCue(m, name, t, bus) {
     aud_noise(m, bus, { t: t + 0.05, dur: 1.0, type: 'highpass', f: 3000, q: 0.5, vol: 0.12, a: 0.1 });
     return true;
   }
+  if (name === 'hel_shriek') { // demon shriek: two screeching formant voices sliding down, with a rasp
+    for (const [f0, f1, d, v] of [[1900, 720, 0.95, 0.09], [1350, 520, 1.05, 0.08], [2600, 1100, 0.7, 0.04]]) {
+      aud_tone(m, bus, { type: 'sawtooth', f: f0, f2: f1, fd: d, t, dur: d, vol: v, a: 0.03, r: 0.2, vib: 70, vf: 23, ft: 'bandpass', cut: f0 * 0.9, cut2: f1, q: 3 });
+    }
+    aud_noise(m, bus, { t, dur: 0.9, f: 3200, f2: 1200, q: 2.5, vol: 0.16, a: 0.04 });
+    return true;
+  }
+  if (name === 'hel_wing') { // one heavy wingbeat: leathery whoosh + a dull flap
+    aud_noise(m, bus, { t, dur: 0.28, f: 520, f2: 260, q: 1.1, vol: 0.3, a: 0.06 });
+    aud_noise(m, bus, { t: t + 0.03, dur: 0.12, f: 1500, q: 1.5, vol: 0.07 });
+    aud_tone(m, bus, { type: 'triangle', f: 210, f2: 150, t, dur: 0.09, vol: 0.14, a: 0.01, r: 0.08 });
+    return true;
+  }
+  if (name === 'hel_crush') { // the car slams down: metal crunch, glass, a deep thud
+    aud_tone(m, bus, { type: 'sine', f: 190, f2: 60, t, dur: 0.25, vol: 0.5, a: 0.002, r: 0.25 });
+    aud_noise(m, bus, { t, dur: 0.45, f: 900, f2: 400, q: 1.3, vol: 0.55, a: 0.002 });
+    for (let k = 0; k < 7; k++) aud_tone(m, bus, { type: 'square', f: 300 + Math.random() * 900, t: t + k * 0.025, dur: 0.02, vol: 0.06, a: 0.001, r: 0.06, cut: 3000 });
+    aud_noise(m, bus, { t: t + 0.05, dur: 0.6, type: 'highpass', f: 5500, q: 0.7, vol: 0.12, a: 0.005 });
+    aud_helChina(m, bus, t, 0.3);
+    return true;
+  }
+  if (name === 'hel_chain') { // chains clanking overhead
+    for (let k = 0; k < 5; k++) {
+      const tt = t + k * 0.09 + Math.random() * 0.04, f = 1700 + Math.random() * 900;
+      aud_tone(m, bus, { type: 'triangle', f, t: tt, dur: 0.01, vol: 0.07, a: 0.001, r: 0.18 });
+      aud_tone(m, bus, { type: 'sine', f: f * 1.47, t: tt, dur: 0.01, vol: 0.04, a: 0.001, r: 0.12 });
+      aud_noise(m, bus, { t: tt, dur: 0.02, f: 4200, q: 2, vol: 0.05 });
+    }
+    return true;
+  }
+  if (name === 'hel_scream') { // a scream far away in the dark
+    const f0 = 520 + Math.random() * 180;
+    aud_tone(m, bus, { type: 'sawtooth', f: f0, f2: f0 * 1.6, fd: 0.35, t, dur: 1.1, vol: 0.035, a: 0.15, r: 0.6, vib: 40, vf: 6, ft: 'bandpass', cut: 1100, q: 4 });
+    aud_tone(m, bus, { type: 'sawtooth', f: f0 * 1.01, t: t + 0.4, dur: 0.7, vol: 0.02, a: 0.1, r: 0.5, vib: 60, vf: 7, ft: 'bandpass', cut: 1800, q: 5 });
+    return true;
+  }
+  if (name === 'hel_sizzle') { // falling into the lava: hiss, bubbling pops
+    aud_noise(m, bus, { t, dur: 1.1, type: 'highpass', f: 2600, f2: 5200, q: 0.6, vol: 0.22, a: 0.02 });
+    aud_noise(m, bus, { t, dur: 0.6, f: 700, f2: 250, q: 0.9, vol: 0.25, a: 0.01 });
+    for (let k = 0; k < 6; k++) aud_tone(m, bus, { type: 'sine', f: 260 + Math.random() * 300, f2: 500 + Math.random() * 400, t: t + 0.1 + k * 0.12, dur: 0.04, vol: 0.12, a: 0.003, r: 0.05 });
+    return true;
+  }
+  if (name === 'fail') { // RACE FAILED: a tolling bell over a sinking tritone and a dark choir
+    aud_helBell(m, bus, t, 52, 0.2); aud_helBell(m, bus, t + 1.1, 46, 0.15);
+    const A0 = aud_helAmp(m, bus);
+    aud_helPower(m, A0.rhythm, t, AUD_HEL_E + 6, 0.5, false, 0.18);
+    aud_helPower(m, A0.rhythm, t + 0.55, AUD_HEL_E, 1.6, false, 0.2);
+    for (const n of [52, 55, 58]) aud_helChoir(m, bus, t + 0.5, n, 2.2, 0.06, 'o');
+    aud_helCrash(m, bus, t + 0.55, 0.18);
+    return true;
+  }
   const A = aud_helAmp(m, bus);
   if (name === 'count') { aud_helTom(m, bus, t, 120, 0.6); aud_helPower(m, A.rhythm, t, AUD_HEL_E, 0.08, true, 0.2); return true; }
   if (name === 'go') {

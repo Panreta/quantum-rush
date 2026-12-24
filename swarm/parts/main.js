@@ -147,7 +147,7 @@ function main_checkRams() {
     const a = cars[i];
     for (let j = i + 1; j < cars.length; j++) {
       const b = cars[j];
-      if (a.ghostT > 0 || b.ghostT > 0 || a.penaltyT > 0 || b.penaltyT > 0 || Math.abs(a.y - b.y) >= 3) continue;
+      if (a.ghostT > 0 || b.ghostT > 0 || a.penaltyT > 0 || b.penaltyT > 0 || a.held || b.held || Math.abs(a.y - b.y) >= 3) continue;
       const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
       if (d > VEH_CARCAR_R * 2 + 0.4 || d < 1e-4) continue;
       for (const [att, vic, s] of [[a, b, 1], [b, a, -1]]) {
@@ -182,6 +182,18 @@ const main_sceneFx = {
   // v6.1: points for the player (e.g. crushing a crab); shows a score popup. Ignored for rivals.
   score(car, pts, label, color) { if (car && car.isPlayer && race.state === 'RACING') main_addScore(pts | 0, 'scene', label || 'BONUS', color); },
   cue(name) { musicCue(music, name); },
+  // v6.4 ---------------------------------------------------------------------------------------------------------
+  // hold(car, {x, y, z, angle?}): a creature carries the car; call every step while carrying (driving physics paused).
+  hold(car, p) { if (car && p && !car.finished) { car.held = { x: p.x, y: p.y, z: p.z, angle: p.angle }; car.offT = 0; } },
+  // release(car, vy): let go; the car falls from where it is (vy = initial vertical speed, negative = thrown down).
+  release(car, vy) { if (car && car.held) { car.held = null; car.airborne = true; car.vy = vy || 0; } },
+  // respawn(car, label): put the car back on the centre line a little behind its last good spot (off-track rules:
+  // short freeze + ghost, −150 for the player). label replaces the toast, e.g. 'FELL INTO THE LAVA'.
+  respawn(car, label) { if (!car || car.finished || car.penaltyT > 0) return false; car.held = null; car._keepNitro = car.nitro; main_respawn(car, label); return true; },
+  // status(key, text, color): a persistent HUD chip for the player (text null removes it), e.g. ('crush', '☠ 1/3', '#ff4d4d').
+  status(key, text, color) { if (!race.sceneChips) race.sceneChips = {}; if (text == null) delete race.sceneChips[key]; else race.sceneChips[key] = { text: String(text), color }; },
+  // fail(car, reason): the PLAYER loses the race right now (scene rule, e.g. crushed three times). Ignored for rivals.
+  fail(car, reason) { if (car && car.isPlayer && race.state === 'RACING' && !race.failReason) race.failReason = String(reason || 'Race failed'); },
   get raceTime() { return race.time; },
   get player() { return player; },
 };
@@ -256,20 +268,22 @@ function main_grade(score, laps) {
 function main_buildResult(order) {
   return {
     place: player.place, total: cars.length,
-    rows: order.map((c) => ({ place: c.place, name: c.isPlayer ? c.name : `${c.name} · ${main_algoDef(c.rlAlgo).name}`, time: c.finished ? c.finishTime : null /* [QA] raw seconds; hudShowResults formats it */, isPlayer: c.isPlayer })),
+    rows: order.map((c) => ({ place: c.place, name: c.isPlayer ? c.name : `${c.name} · ${main_algoDef(c.rlAlgo).name}`, time: c.finished ? c.finishTime : null /* [QA] raw seconds; hudShowResults formats it */, isPlayer: c.isPlayer, dnf: c.isPlayer && !!c.failed })),
+    failed: race.failReason || null, // v6.4
     breakdown: race.result.breakdown, score: race.score, best: race.result.best, isNewBest: race.result.isNewBest,
     grade: race.result.grade, theme: world.theme, laps: race.laps,
   };
 }
 function main_finishScore() {
-  const bonus = MAIN_FINISH_BONUS[player.place - 1] || 0;
+  const failed = !!race.failReason;
+  const bonus = failed ? 0 : (MAIN_FINISH_BONUS[player.place - 1] || 0);
   race.score += bonus; race.pts.finish = bonus;
   const key = `${world.theme}-${race.laps}${race.difficulty && race.difficulty !== 'standard' ? '-' + race.difficulty : ''}`; // best scores per difficulty
   const prev = main_best[key];
-  const isNewBest = prev === undefined || race.score > prev;
+  const isNewBest = !failed && (prev === undefined || race.score > prev); // v6.4: a failed race never sets a best
   if (isNewBest) { main_best[key] = race.score; main_saveBest(main_best); menuSetHighScores(menu, main_best); }
   race.result = {
-    grade: main_grade(race.score, race.laps), isNewBest, best: isNewBest ? race.score : prev,
+    grade: failed ? 'F' : main_grade(race.score, race.laps), isNewBest, best: isNewBest ? race.score : prev,
     breakdown: [
       { label: `Overtakes ×${race.nOvertakes}`, points: race.pts.overtakes },
       { label: `Lapping bonus ×${race.nLapped} (150 × laps ahead)`, points: race.pts.lapping },
@@ -279,7 +293,7 @@ function main_finishScore() {
       { label: `Nitro canisters ×${race.nNitro}`, points: race.pts.nitro },
       { label: `Clean laps ×${race.nClean}`, points: race.pts.clean },
       { label: `Off-track resets ×${race.nResets}`, points: race.pts.resets },
-      { label: `Finish ${main_ordinal(player.place)}`, points: bonus },
+      failed ? { label: 'Did not finish', points: 0 } : { label: `Finish ${main_ordinal(player.place)}`, points: bonus },
     ],
   };
 }
@@ -313,7 +327,7 @@ function main_setGhost(car, on) {
   car.ghostOn = on;
 }
 
-function main_respawn(car) {
+function main_respawn(car, label) {
   const tBack = car.lastGoodT - 6 / TRACK.length; // a little behind the last good spot, on the centerline
   const s = trackSample(tBack);
   placeCar(car, s.x, s.z, Math.atan2(s.dx, s.dz));
@@ -328,13 +342,14 @@ function main_respawn(car) {
   car.ghostT = MAIN_PENALTY + MAIN_GHOST;
   main_setGhost(car, true);
   if (car.isPlayer) {
-    hudToast(hud, `TOO LONG OFF TRACK: ${MAIN_PENALTY}s PENALTY`, '#ff4d4d');
+    hudToast(hud, label ? `${label}: ${MAIN_PENALTY}s PENALTY` : `TOO LONG OFF TRACK: ${MAIN_PENALTY}s PENALTY`, '#ff4d4d');
     race.lapResets++; race.nResets++; race.combo = 1; race.comboT = 0;
-    main_addScore(-150, 'resets', 'OFF-TRACK RESET');
+    main_addScore(-150, 'resets', label || 'OFF-TRACK RESET');
   }
 }
 
 function main_checkOffTrack(car, dt) {
+  if (car.held) { car.offT = 0; return; } // v6.4: carried by a creature
   const q = trackQuery(car.x, car.z);
   if (q.dist <= TRACK.halfWidth && !car.airborne) car.lastGoodT = q.t;
   if (q.dist > TRACK.halfWidth + MAIN_OFF_MARGIN) car.offT = (car.offT || 0) + dt; // off the road (flying counts too)
@@ -377,6 +392,8 @@ function main_placeGrid() {
 function resetRace() {
   if (race.state === 'WARMUP') rlTrainStop(rl);
   race.recorded = false;
+  race.failReason = null; race.sceneChips = {}; // v6.4
+  for (const c of cars) { c.held = null; c.failed = false; }
   main_placeGrid();
   if (world.resetNitros) world.resetNitros();
   if (world.resetScene) world.resetScene(); // v6: scene hazards back to their start state // [v5.7] random canisters: each race starts from the layout spots
@@ -549,6 +566,7 @@ function playerStatus() {
   if (player.penaltyT > 0) st.push('PENALTY');
   else if (player.ghostT > 0) st.push('GHOST');
   if (race.wrongWayT > 0.8 && !player.finished) st.push('WRONG WAY');
+  if (race.sceneChips) for (const k in race.sceneChips) st.push(race.sceneChips[k]); // v6.4
   return st;
 }
 
@@ -585,6 +603,7 @@ function step(dt) {
       if (car.ghostT <= 0) main_setGhost(car, false);
       else if (car.ghostT < 0.6) { const vis = Math.floor(car.ghostT * 10) % 2 === 0; if (vis === car.ghostOn) main_setGhost(car, !vis); }
     }
+    if (car.failed) continue; // v6.4: the player failed the race (scene rule): the car stays where it is
     if (car.penaltyT > 0) { car.penaltyT -= dt; continue; } // frozen on the road
     let inp;
     if (car.isPlayer && !car.finished) inp = input;
@@ -599,14 +618,14 @@ function step(dt) {
     main_checkOffTrack(car, dt);
     // v5: a rival stuck on the road (e.g. nosed into a wall by an untrained policy) is reset like an off-track car
     if (!car.isPlayer && race.state !== 'COUNTDOWN') {
-      car.stuckT = Math.abs(car.speed) < 2 && !car.finished ? (car.stuckT || 0) + dt : 0;
+      car.stuckT = Math.abs(car.speed) < 2 && !car.finished && !car.held ? (car.stuckT || 0) + dt : 0;
       if (car.stuckT > 5 && car.penaltyT <= 0) { car.stuckT = 0; car._keepNitro = car.nitro; main_respawn(car); }
     }
     if (car.isPlayer && car.wallHit > 22 && !(race.wallToastT > 0)) { hudToast(hud, 'WALL!', '#ffb24d'); race.wallToastT = 1.0; }
   }
   for (const c of cars) if (c.crashCD > 0) c.crashCD -= dt;
   main_checkRams(); // v5.6: before the bounce, so the closing speed is the real impact speed
-  resolveCarCollisions(cars.filter((c) => !(c.ghostT > 0)));
+  resolveCarCollisions(cars.filter((c) => !(c.ghostT > 0) && !c.held));
   collectNitros();
   world.sceneStep(dt, cars, main_sceneFx); // v6: scene hazards (e.g. undersea tentacles)
 
@@ -625,6 +644,16 @@ function step(dt) {
   if (player.nitroT > 0 && race.prevNitroT <= 0) musicCue(music, 'nitro');
   race.prevNitroT = player.nitroT;
 
+  if (race.failReason && race.state === 'RACING' && !player.finished) { // v6.4: scene rule failed the player
+    race.state = 'FINISHED'; race.resultsTimer = 0;
+    player.failed = true; player.held = null; player.speed = 0; player.vx = 0; player.vz = 0;
+    musicCue(music, 'fail');
+    musicSetMode(music, 'finish');
+    main_finishScore();
+    race.recorded = true; // a failed race doesn't count toward the rivals' records
+    hudHideMessage(hud);
+    hudShowResults(hud, main_buildResult(order));
+  }
   if (player.finished && race.state === 'RACING') {
     race.state = 'FINISHED';
     race.resultsTimer = 0;
@@ -648,7 +677,7 @@ function step(dt) {
 openMenu();
 updateCamera(camera, player, 1 / 60);
 
-window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, renderer, _test: { main_checkOvertakes, main_grade, trackSample, trackQuery, TRACK, groundHeight,
+window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, renderer, _test: { main_checkOvertakes, main_grade, trackSample, trackQuery, TRACK, groundHeight, sceneFx: main_sceneFx,
   // v6.1 test hook: run n physics steps of dt without rendering (fast, deterministic measurements). cb() runs before each step
   // (e.g. a scripted driver setting window.__game.input). Rendering and real time are not involved.
   sim(n, dt, cb) { dt = dt || 1 / 60; for (let i = 0; i < n; i++) { if (cb) cb(); step(dt); elapsed += dt; world.update(dt, elapsed, player); } } } };

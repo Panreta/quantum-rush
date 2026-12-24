@@ -5878,7 +5878,10 @@ const scDeep_HW = 12.5;                                  // road half-width (v6.
 const scDeep_SITES = [0.125, 0.285, 0.535, 0.74];    // tentacle strike sites (t of the near end of the hit area; root 30 m further)
 const scDeep_CTH = { x: -55, z: -5 };
 const scDeep_SHIP = [0.27, -62];
-const scDeep_TUNNELS = [[0.316, 0.432, 'arcade'], [0.600, 0.668, 'bones'], [0.862, 0.915, 'arcade']]; // r2 (t0, t1, roof)                    // wreck (t, lateral)                 // where the colossus sits (infield, 140–225 m from the road)
+const scDeep_TUNNELS = [[0.316, 0.432, 'arcade'], [0.600, 0.668, 'bones'], [0.862, 0.915, 'arcade']];
+const scDeep_FWALLS = [0.072, 0.238];                 // r5: where Cthulhu's flesh heaves up across the whole road (a nitro pad sits just before each)
+const scDeep_PILLARS = [[0.935, -1], [0.775, -1], [0.27, 1]]; // (none near the starting grid) // r5: temple pillars that topple across one half (t, side)
+const scDeep_CHASE = [[0.12, 0.30, -1], [0.68, 0.855, -1]]; // r5: chase stretches (t start, t end, side the horror runs on) // r2 (t0, t1, roof)                    // wreck (t, lateral)                 // where the colossus sits (infield, 140–225 m from the road)
 const scDeep_V = new THREE.Vector3(), scDeep_V2 = new THREE.Vector3(), scDeep_Q = new THREE.Quaternion(), scDeep_E = new THREE.Euler();
 const scDeep_M4 = new THREE.Matrix4(), scDeep_S3 = new THREE.Vector3(), scDeep_P3 = new THREE.Vector3();
 
@@ -6167,9 +6170,9 @@ const scDeep_LAYOUT = {
     { type: 'water', t0: 0.445, t1: 0.470, l0: -scDeep_HW, l1: 2 },
     { type: 'water', t0: 0.665, t1: 0.695, l0: -2, l1: scDeep_HW }
   ],
-  obst: [[0.070, 6, 0], [0.152, -6, 1], [0.235, 5.5, 2], [0.262, -6, 0], [0.320, 6, 1], [0.362, -5.5, 2], [0.420, 6, 0],
+  obst: [[0.092, 6, 0], [0.152, -6, 1], [0.262, -6, 0], [0.320, 6, 1], [0.362, -5.5, 2], [0.420, 6, 0],
     [0.482, -6, 1], [0.505, 6, 2], [0.600, -6, 0], [0.640, 5.5, 1], [0.712, -6, 2], [0.790, 6, 0], [0.850, -6, 1], [0.930, 5.5, 2]],
-  cans: [[0.100, 0], [0.230, 3], [0.270, -2], [0.345, 0], [0.410, -3], [0.500, 2], [0.620, 0], [0.700, -3], [0.780, 4], [0.900, 0], [0.975, -3]],
+  cans: [[0.100, 0], [0.250, 3], [0.270, -2], [0.345, 0], [0.410, -3], [0.500, 2], [0.620, 0], [0.700, -3], [0.780, 4], [0.900, 0], [0.975, -3]],
   peaks: null, hs: 0.12, baseK: 0.55
 };
 const scDeep_THEME = {
@@ -7172,7 +7175,7 @@ function scDeep_build(root, api) {
     const P = fx.player; if (!P || P.finished) { drop.timer = 3; return; }
     const sp = Math.max(18, Math.hypot(P.vx || 0, P.vz || 0));
     let tz = tq(P.x, P.z).t + Math.max(70, Math.min(230, sp * (WARN + FALL) + 15)) / L;
-    for (let k = 0; k < 12 && inTunnel(tz, 30 / L); k++) tz += 25 / L; // never under a tunnel roof
+    for (let k = 0; k < 14 && (inTunnel(tz, 30 / L) || scDeep_FWALLS.some((w) => Math.abs(tz - Math.floor(tz) - w) < 45 / L) || scDeep_PILLARS.some((q) => Math.abs(tz - Math.floor(tz) - q[0]) < 20 / L)); k++) tz += 25 / L; // never under a tunnel roof, a flesh wall or a pillar
     drop.tz = tz - Math.floor(tz); drop.zl = (Math.random() < 0.5 ? -1 : 1) * HW * (0.25 + Math.random() * 0.3);
     const z = F(drop.tz, drop.zl); drop.zx = z.x; drop.zz = z.z; drop.zy = z.y; drop.top = z.y + 34;
     const hs = Math.sign(drop.zl), h = F(drop.tz + 8 / L, hs * (HW + 17));
@@ -7282,6 +7285,7 @@ function scDeep_build(root, api) {
       const t = Math.random(); const p = F(t, 0);
       if (!first && Math.hypot(p.x - focus.x, p.z - focus.z) < 90) continue;
       if (scDeep_SITES.some((s0) => { const d = t - s0; return d > -0.005 && d < 0.03; })) continue;
+      if (scDeep_FWALLS.some((w) => Math.abs(t - w) < 0.02)) continue;
       c.t = t; break;
     }
     const sd = Math.random() < 0.5 ? -1 : 1;
@@ -7532,7 +7536,7 @@ function scDeep_build(root, api) {
   }
   // the lurchers: a few Deep Ones that lunge from the roadside onto part of the road as cars approach
   const LUR = mkDO('stand', 6, SWAY, 'L'), lur = [];
-  [[0.06, 1], [0.22, -1], [0.47, 1], [0.585, -1], [0.70, 1], [0.83, -1]].forEach(([t, sd], i) => lur.push({ i, t, sd, lat: sd * (HW + 5), state: 'idle', timer: 0, cd: 4 + i * 2, R: 1.4, x: 0, y: 0, z: 0, fall: 0 }));
+  [[0.11, 1], [0.255, -1], [0.47, 1], [0.585, -1], [0.70, 1], [0.83, -1]].forEach(([t, sd], i) => lur.push({ i, t, sd, lat: sd * (HW + 5), state: 'idle', timer: 0, cd: 4 + i * 2, R: 1.4, x: 0, y: 0, z: 0, fall: 0 }));
   const lurReset = () => { lur.forEach((u) => { u.state = 'idle'; u.lat = u.sd * (HW + 5); u.cd = 4 + u.i * 2; u.fall = 0; u.splat = 0; }); for (const k of lurkers) { k.splat = 0; k.respawn = 0; } lurkDirty = true; };
   const lurDraw = (dt, time) => {
     const ft = tq(focus.x, focus.z).t;
@@ -7723,6 +7727,472 @@ function scDeep_build(root, api) {
     });
   }
 
+  // ======================= r5: TEMPLE / RELIC ESCAPE =======================
+  const nearT = (t, list, pad) => { t -= Math.floor(t); for (const w of list) { let d = Math.abs(t - w); d = Math.min(d, 1 - d); if (d < pad) return true; } return false; };
+  const PIL_T = scDeep_PILLARS.map((p) => p[0]), PORT_T = [0.03, 0.195, 0.69, 0.845];
+  const idolEyeM = [];                                 // world matrices of carved eyes that light up as you pass
+  // ---- temple architecture: colossal portals, colonnades, idols, altars, stairs, the relic chamber ----
+  {
+    const portal = (t) => {
+      const p = F(t, 0), y = p.y, M = scDeep_mat(p.x, y, p.z, 0, p.a, 0), X = HW + 8;
+      for (const sd of [-1, 1]) {
+        const pm = M.clone().multiply(scDeep_mat(sd * X, -1.5, 0, 0, 0, 0, 1, 1, 1, -sd * 0.06, 0));
+        stone.push({ g: BOX, m: pm.clone().multiply(scDeep_mat(0, 0, 0, 0, 0, 0, 6.5, 30, 6.5)), c: 0x3c4c42, uv: 2.5 });
+        stone.push({ g: BOX, m: pm.clone().multiply(scDeep_mat(0, 19, -3.5, 0, 0, 0, 5.4, 1.4, 1.2)), c: 0x26302a }); // carved brow
+        for (let k = 0; k < 5; k++) stone.push({ g: new THREE.ConeGeometry(0.42, 5.5, 4), m: pm.clone().multiply(scDeep_mat(-2 + k, 13.6, -3.55, Math.PI, 0, 0)), c: 0x26302a }); // tentacle beard
+        idolEyeM.push(pm.clone().multiply(scDeep_mat(-1.25, 17.4, -3.5)), pm.clone().multiply(scDeep_mat(1.25, 17.4, -3.5)));
+        addGlyphs(pm.clone().multiply(scDeep_mat(0, 0, 0, 0, Math.PI, 0)), 6.5, 12, 6.5, 4);
+        colliders.push({ kind: 'circle', x: p.x + p.rx * sd * X, z: p.z + p.rz * sd * X, r: 4.3, top: y + 30 });
+      }
+      const W = 2 * X + 12;
+      for (let k = 0; k < 3; k++) stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 27 + k * 3.1, 0, 0, 0, 0, W - k * 9, 3.2, 8 - k)), c: k % 2 ? 0x34443a : 0x3e4e44, uv: 3 });
+      for (const sd of [-1, 1]) stone.push({ g: new THREE.ConeGeometry(1.7, 10, 5), m: M.clone().multiply(scDeep_mat(sd * (W / 2 - 7), 38, 0, 0, 0, -sd * 0.45)), c: 0x26302a });
+      glyph.push({ g: new THREE.TorusGeometry(3.2, 0.35, 6, 20), m: M.clone().multiply(scDeep_mat(0, 31, -4.3)), c: 0xffffff });
+      idolEyeM.push(M.clone().multiply(scDeep_mat(-1.3, 31.6, -4.5)), M.clone().multiply(scDeep_mat(1.3, 31.6, -4.5)));
+    };
+    PORT_T.forEach(portal);
+    // carved idol (seated, tentacle-bearded, stub wings) on a stepped plinth, with an altar in front; eyes light up
+    const idolAt = (t, sd) => {
+      const p = F(t, sd * (HW + 10)), y = gh(p.x, p.z) - 0.4, rp = F(t, 0), yaw = Math.atan2(rp.x - p.x, rp.z - p.z);
+      if (!clear(p.x, p.z, 0) && tq(p.x, p.z).dist < HW + 6) return;
+      const M = scDeep_mat(p.x, y, p.z, 0, yaw, 0);
+      for (let k = 0; k < 3; k++) stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, k * 1.1, -k * 0.6, 0, 0, 0, 7 - k * 1.5, 1.1, 7 - k * 1.5)), c: 0x3e4e44 });
+      stone.push({ g: scDeep_sphere(1, 12, 8), m: M.clone().multiply(scDeep_mat(0, 5.6, -0.8, 0.15, 0, 0, 2.3, 2.6, 1.9)), c: 0x34443a });
+      stone.push({ g: scDeep_sphere(1, 12, 8), m: M.clone().multiply(scDeep_mat(0, 8.9, -0.3, -0.25, 0, 0, 1.7, 2.0, 1.9)), c: 0x2e3c34 });
+      for (let k = 0; k < 6; k++) stone.push({ g: new THREE.ConeGeometry(0.3, 2.6, 4), m: M.clone().multiply(scDeep_mat(-1 + k * 0.4, 6.9, 1.2, Math.PI - 0.2, 0, 0)), c: 0x26302a });
+      for (const s2 of [-1, 1]) stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(s2 * 2.4, 7, -1.6, 0, s2 * 0.4, s2 * 0.6, 3, 2.4, 0.4)), c: 0x2a362e });
+      idolEyeM.push(M.clone().multiply(scDeep_mat(-0.65, 9.3, 1.45)), M.clone().multiply(scDeep_mat(0.65, 9.3, 1.45)));
+      stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 0, 4.6, 0, 0, 0, 3.2, 1.3, 1.6)), c: 0x4a5a4c }); // altar
+      glyph.push({ g: GLY, m: M.clone().multiply(scDeep_mat(0, 1.35, 4.6, 0, 0, 0, 2.2, 0.08, 0.6)), c: 0xffffff });
+    };
+    [[0.935, 1], [0.955, -1], [0.985, 1], [0.045, -1], [0.71, -1], [0.725, 1], [0.765, -1], [0.79, 1], [0.15, 1], [0.21, -1], [0.55, 1], [0.66, -1]].forEach(([t, sd]) => idolAt(t, sd));
+    // colonnades lining the road (the start/relic approach, and the south climb); one per side every ~9 m
+    const skipCol = (t) => nearT(t, scDeep_FWALLS, 11 / L) || nearT(t, PIL_T, 5 / L) || nearT(t, PORT_T, 8 / L) || nearT(t, [0.0], 5 / L) ||
+      nearT(t, scDeep_SITES.map((s0) => s0 + 30 / L), 7 / L) || nearT(t, [0.11, 0.255, 0.47, 0.585, 0.70, 0.83], 5 / L) || inTunnel(t, 0.004);
+    for (const [ta, tb] of [[0.918, 1.062], [0.700, 0.805]]) {
+      const n = Math.floor((tb - ta) * L / 9);
+      for (let i = 0; i <= n; i++) for (const sd of [-1, 1]) {
+        const t = ta + (tb - ta) * i / n; if (skipCol(t)) continue;
+        const p = F(t, sd * (HW + 3.5)), y = p.y - 0.4, broken = rnd() < 0.16, h = broken ? 3 + rnd() * 3 : 10 + rnd() * 1.5;
+        stone.push({ g: BOX, m: scDeep_mat(p.x, y, p.z, 0, p.a, 0, 3.2, 0.9, 3.2), c: 0x4a5a4c });
+        stone.push({ g: CYL, m: scDeep_mat(p.x, y + 0.8, p.z, broken ? (rnd() - 0.5) * 0.3 : 0, p.a, broken ? (rnd() - 0.5) * 0.3 : 0, 1.3, h, 1.3), c: sc(), uv: 1.2 });
+        if (!broken) { stone.push({ g: BOX, m: scDeep_mat(p.x, y + 0.8 + h, p.z, 0, p.a, 0, 3.4, 1.1, 3.4), c: 0x3e4e44 }); if (i % 3 === 0) glyph.push({ g: GLY, m: scDeep_mat(p.x - p.rx * sd * 1.32, y + 4, p.z - p.rz * sd * 1.32, 0, p.a + Math.PI / 2, 0, 0.1, 1.6, 0.4), c: 0xffffff }); }
+        colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 1.5, top: y + h + 1 });
+      }
+    }
+    // temple stairs climbing away from the road to the idol terraces
+    for (const [t, sd] of [[0.94, -1], [0.72, 1], [0.03, 1]]) {
+      const p = F(t, sd * (HW + 16)), y = gh(p.x, p.z) - 0.5, rp = F(t, 0), yaw = Math.atan2(p.x - rp.x, p.z - rp.z);
+      if (tq(p.x, p.z).dist < HW + 10) continue;
+      for (let k = 0; k < 12; k++) stone.push({ g: BOX, m: scDeep_mat(p.x + Math.sin(yaw) * k * 1.3, y + k * 0.75, p.z + Math.cos(yaw) * k * 1.3, 0, yaw, 0, 9, 0.75 + k * 0.75, 1.4), c: k % 2 ? 0x4a5a4c : 0x44544a });
+    }
+    // the relic chamber near the start: a shrine with an empty, still-glowing cradle
+    {
+      const p = F(0.972, -(HW + 18)), y = gh(p.x, p.z) - 0.4, rp = F(0.972, 0), yaw = Math.atan2(rp.x - p.x, rp.z - p.z), M = scDeep_mat(p.x, y, p.z, 0, yaw, 0);
+      for (let k = 0; k < 4; k++) stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, k * 0.9, 0, 0, 0, 0, 16 - k * 2.4, 0.9, 16 - k * 2.4)), c: 0x4a5a4c });
+      for (const [sx, sz] of [[-5, -5], [5, -5], [-5, 5], [5, 5]]) stone.push({ g: CYL, m: M.clone().multiply(scDeep_mat(sx, 3.6, sz, 0, 0, 0, 0.9, 9, 0.9)), c: 0x3e4e44 });
+      stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 12.6, 0, 0.05, 0, -0.06, 13, 1.4, 13)), c: 0x34443a });
+      stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 3.6, 0, 0, 0, 0, 2.6, 1.6, 2.6)), c: 0x56665a }); // altar
+      glyph.push({ g: new THREE.TorusGeometry(0.9, 0.12, 6, 18), m: M.clone().multiply(scDeep_mat(0, 5.4, 0, Math.PI / 2, 0, 0)), c: 0xffffff });
+      for (let k = 0; k < 6; k++) glyph.push({ g: GLY, m: M.clone().multiply(scDeep_mat(Math.cos(k) * 7, 3.65, Math.sin(k) * 7, 0, k, 0, 1.2, 0.06, 0.25)), c: 0xffffff });
+      addGlow(root, p.x, y + 6, p.z, 10, 0xc8ff50, 0.45);
+    }
+  }
+  // carved eyes: dim until you come near, then they burn
+  const eyeIM = new THREE.InstancedMesh(scDeep_sphere(0.5, 8, 6), scDeep_hook(new THREE.MeshBasicMaterial({ color: 0xffffff }), 'idolEye', '', 2.2), Math.max(1, idolEyeM.length));
+  const eyePos = idolEyeM.map((m) => new THREE.Vector3().setFromMatrixPosition(m));
+  idolEyeM.forEach((m, i) => { eyeIM.setMatrixAt(i, scDeep_mat(eyePos[i].x, eyePos[i].y, eyePos[i].z)); eyeIM.setColorAt(i, new THREE.Color(0x200404)); });
+  eyeIM.count = idolEyeM.length; eyeIM.frustumCulled = false; root.add(eyeIM);
+  {
+    const ec = new THREE.Color();
+    upd.push((dt, time) => {
+      for (let i = 0; i < eyePos.length; i++) {
+        const d = Math.hypot(eyePos[i].x - focus.x, eyePos[i].z - focus.z), k = scDeep_ss(70, 30, d);
+        ec.setRGB(0.12 + 0.88 * k * (0.85 + 0.15 * Math.sin(time * 9 + i)), 0.02 + 0.22 * k, 0.01 + 0.06 * k); eyeIM.setColorAt(i, ec);
+      }
+      if (eyeIM.instanceColor) eyeIM.instanceColor.needsUpdate = true;
+    });
+  }
+  // ---- the relic: a pulsing idol-gem riding on the player's car ----
+  const relic = new THREE.Group(); root.add(relic);
+  {
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0).scale(1, 1.55, 1), new THREE.MeshBasicMaterial({ color: 0xd8ff60, fog: false }));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 6, 20), new THREE.MeshBasicMaterial({ color: 0xffb040, fog: false }));
+    relic.add(gem, ring);
+    const rg = addGlow(relic, 0, 0, 0, 5, 0xc8ff50, 0.9);
+    upd.push((dt, time) => {
+      relic.position.set(focus.x, focus.y + 2.35 + Math.sin(time * 3) * 0.12, focus.z);
+      gem.rotation.y += dt * 2.2; ring.rotation.x = 1.2 + Math.sin(time * 1.3) * 0.3; ring.rotation.y += dt * 1.1;
+      rg.k = 0.6 + 0.4 * Math.abs(Math.sin(time * 2.6));
+      gem.material.color.setHSL(0.2 + 0.03 * Math.sin(time * 2.6), 1, 0.55 + 0.12 * Math.sin(time * 2.6));
+    });
+  }
+
+  // ---- shared debris systems: meat/stone chunks that tumble, bounce and slide; ichor splats; falling rubble ----
+  const chunkG = (() => { const g = new THREE.IcosahedronGeometry(1, 1), pa = g.attributes.position; for (let i = 0; i < pa.count; i++) { const k = 0.75 + 0.35 * Math.abs(Math.sin(pa.getX(i) * 5.1 + pa.getY(i) * 3.7) * Math.cos(pa.getZ(i) * 4.3)); pa.setXYZ(i, pa.getX(i) * k, pa.getY(i) * k * 0.8, pa.getZ(i) * k); } g.computeVertexNormals(); return g; })();
+  const CH_N = 120, chIM = mkIM(chunkG, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x1c1612 }), CH_N); // glistening: green hide outside, meat inside
+  const chk = []; for (let i = 0; i < CH_N; i++) { chk.push({ life: 0, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0, w: 0, s: 1, home: null, gather: 0, hx: 0, hy: 0, hz: 0, gy: 0 }); chIM.setColorAt(i, new THREE.Color(0xc86a6a)); }
+  let chNext = 0;
+  const spawnChunk = (x, y, z, vx, vy, vz, s, col, life, home) => {
+    const c = chk[chNext]; const i = chNext; chNext = (chNext + 1) % CH_N;
+    Object.assign(c, { life, x, y, z, vx, vy, vz, rx: Math.random() * 6, ry: Math.random() * 6, rz: 0, w: 4 + Math.random() * 8, s, home, gather: 0, hx: x, hy: y, hz: z, gy: gh(x, z) });
+    chIM.setColorAt(i, new THREE.Color(col)); if (chIM.instanceColor) chIM.instanceColor.needsUpdate = true;
+    return c;
+  };
+  const SPL_N = 24, splG = (() => { const g = new THREE.CircleGeometry(1, 11); const pa = g.attributes.position; for (let i = 1; i < pa.count; i++) { const k = 0.6 + 0.5 * Math.abs(Math.sin(i * 2.3)); pa.setXY(i, pa.getX(i) * k, pa.getY(i) * k); } g.rotateX(-Math.PI / 2); return g; })();
+  const splIM = mkIM(splG, api.polyOff(new THREE.MeshBasicMaterial({ color: 0x1e3a10, transparent: true, opacity: 0.9, depthWrite: false }), 4), SPL_N); // black-green ichor
+  const spl = []; for (let i = 0; i < SPL_N; i++) spl.push({ life: 0, x: 0, y: 0, z: 0, s: 1, a: 0 });
+  let splNext = 0;
+  const splat = (x, z, s) => { const q = spl[splNext]; splNext = (splNext + 1) % SPL_N; const y = gh(x, z); Object.assign(q, { life: 7, x, y: y + 0.07, z, s, a: Math.random() * 6 }); };
+  const RB_N = 30, rbIM = mkIM(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x5a6a5c }), RB_N);
+  const rb = []; for (let i = 0; i < RB_N; i++) rb.push({ life: 0, x: 0, y: -999, z: 0, vy: 0, s: 1, r: 0 });
+  let rbNext = 0;
+  const rubble = (x, z, yTop) => { const q = rb[rbNext]; rbNext = (rbNext + 1) % RB_N; Object.assign(q, { life: 4, x, y: yTop, z, vy: -2 - Math.random() * 4, s: 0.4 + Math.random() * 0.9, r: Math.random() * 6, gy: gh(x, z) }); };
+  upd.push((dt, time) => {
+    const m4 = scDeep_M4;
+    for (let i = 0; i < CH_N; i++) {
+      const c = chk[i];
+      if (c.life <= 0) { m4.makeScale(0, 0, 0); chIM.setMatrixAt(i, m4); continue; }
+      c.life -= dt;
+      let k = 1;
+      if (c.home && c.gather > 0) { // slither back together into the wall
+        c.gather = Math.min(1, c.gather + dt / 1.4); const e = c.gather * c.gather * (3 - 2 * c.gather);
+        c.x = c.hx + (c.home.x - c.hx) * e; c.y = c.hy + (c.home.y - c.hy) * e + Math.sin(e * 3.14) * 1.5; c.z = c.hz + (c.home.z - c.hz) * e; k = 1 - e * 0.85;
+        if (c.gather >= 1) c.life = 0;
+      } else {
+        c.vy -= 9 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; c.rx += c.w * dt; c.ry += c.w * 0.7 * dt;
+        if (c.gy < c.y - 30 || (i + Math.floor(time * 20)) % 6 === 0) c.gy = gh(c.x, c.z);
+        if (c.y < c.gy + c.s * 0.5) { // bounce, then slide
+          c.y = c.gy + c.s * 0.5;
+          if (c.vy < -2.5) { c.vy = -c.vy * 0.32; if (c.home && Math.random() < 0.25) splat(c.x, c.z, 0.8 + c.s); } else c.vy = 0;
+          c.vx *= Math.pow(0.25, dt); c.vz *= Math.pow(0.25, dt); c.w *= Math.pow(0.2, dt);
+        }
+        c.hx = c.x; c.hy = c.y; c.hz = c.z;
+        if (!c.home) k = Math.min(1, c.life * 1.5);
+      }
+      scDeep_E.set(c.rx, c.ry, c.rz); scDeep_Q.setFromEuler(scDeep_E);
+      m4.compose(scDeep_P3.set(c.x, c.y, c.z), scDeep_Q, scDeep_S3.set(c.s * k, c.s * k, c.s * k)); chIM.setMatrixAt(i, m4);
+    }
+    chIM.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < SPL_N; i++) {
+      const q = spl[i];
+      if (q.life <= 0) { m4.makeScale(0, 0, 0); splIM.setMatrixAt(i, m4); continue; }
+      q.life -= dt; const k = Math.min(1, q.life / 1.5);
+      scDeep_Q.setFromAxisAngle(scDeep_V.set(0, 1, 0), q.a); m4.compose(scDeep_P3.set(q.x, q.y, q.z), scDeep_Q, scDeep_S3.set(q.s * k, 1, q.s * k)); splIM.setMatrixAt(i, m4);
+    }
+    splIM.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < RB_N; i++) {
+      const q = rb[i];
+      if (q.life <= 0) { m4.makeScale(0, 0, 0); rbIM.setMatrixAt(i, m4); continue; }
+      q.life -= dt; q.vy -= 9 * dt; q.y += q.vy * dt; q.r += dt * 3;
+      if (q.y < q.gy) { puff(q.x, q.gy + 0.8, q.z); q.life = 0; m4.makeScale(0, 0, 0); rbIM.setMatrixAt(i, m4); continue; }
+      scDeep_E.set(q.r, q.r * 0.7, 0); scDeep_Q.setFromEuler(scDeep_E); m4.compose(scDeep_P3.set(q.x, q.y, q.z), scDeep_Q, scDeep_S3.set(q.s, q.s, q.s)); rbIM.setMatrixAt(i, m4);
+    }
+    rbIM.instanceMatrix.needsUpdate = true;
+  });
+
+  // ---- the temple collapses: pillars crack (dust, red cracks, a marked shadow), topple across one half of the road ----
+  const pilTex = (() => { const [c, g2] = scDeep_cv(api, 64, 64); g2.fillStyle = '#000'; g2.fillRect(0, 0, 64, 64); g2.strokeStyle = '#ff5a30'; g2.lineWidth = 5; g2.strokeRect(3, 3, 58, 58); g2.lineWidth = 3; for (let k = -64; k < 64; k += 14) { g2.beginPath(); g2.moveTo(k, 64); g2.lineTo(k + 64, 0); g2.stroke(); } return new THREE.CanvasTexture(c); })();
+  const pillars = scDeep_PILLARS.map(([t, sd]) => {
+    const base = F(t, sd * (HW + 3.5)), Hh = HW + 3.5;
+    const grp = new THREE.Group(); grp.position.set(base.x, base.y - 0.3, base.z); grp.rotation.y = base.a; root.add(grp);
+    const pg = scDeep_merge([{ g: CYL, m: scDeep_mat(0, 0, 0, 0, 0, 0, 1.55, Hh, 1.55), c: 0x56665a, uv: 1.5 }, { g: BOX, m: scDeep_mat(0, Hh, 0, 0, 0, 0, 3.6, 1.2, 3.6), c: 0x48584c }, { g: BOX, m: scDeep_mat(0, -0.2, 0, 0, 0, 0, 3.6, 1.0, 3.6), c: 0x48584c }]);
+    const pm = new THREE.Mesh(pg, new THREE.MeshLambertMaterial({ map: scDeep_stoneTex(api), vertexColors: true })); grp.add(pm);
+    const cracks = new THREE.Mesh(scDeep_merge(Array.from({ length: 9 }, (_, k) => ({ g: GLY, m: scDeep_mat(Math.cos(k * 2.1) * 1.56, 1 + k * Hh / 10, Math.sin(k * 2.1) * 1.56, 0, -k * 2.1, (k % 2 ? 0.7 : -0.6), 0.08, 2.2, 0.08), c: 0xffffff }))), new THREE.MeshBasicMaterial({ color: 0xff4a20, fog: false }));
+    cracks.visible = false; grp.add(cracks);
+    const l0 = sd > 0 ? 0.3 : -(HW - 0.3), l1 = sd > 0 ? HW - 0.3 : -0.3;
+    const dec = new THREE.Mesh(api.strip(t - 2.6 / L, t + 2.6 / L, l0, l1, 0.17, 6, 5.2), api.polyOff(new THREE.MeshBasicMaterial({ map: pilTex, transparent: true, opacity: 0, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }), 6));
+    dec.visible = false; root.add(dec);
+    const col = { kind: 'seg', ax: 99999, az: 99999, bx: 99999, bz: 99999, r: 1.6, top: -999, moving: true }; colliders.push(col);
+    return { t, sd, base, Hh, grp, pm, cracks, dec, col, state: 'stand', timer: 0, cd: 0, k: 0 };
+  });
+  const pilReset = () => pillars.forEach((p) => { p.state = 'stand'; p.timer = 0; p.cd = 0; p.k = 0; p.grp.visible = true; p.grp.rotation.z = 0; p.cracks.visible = false; p.dec.visible = false; p.col.ax = p.col.bx = 99999; p.col.top = -999; });
+  const etaD = (t, P) => { let d = (t - tq(P.x, P.z).t) * L; if (d < -L / 2) d += L; if (d > L / 2) d -= L; return d; };
+  const pilStep = (dt, cars, fx) => {
+    const P = fx.player; if (!P) return;
+    for (const p of pillars) {
+      p.cd -= dt; p.timer -= dt;
+      if (p.state === 'stand') {
+        const d = etaD(p.t, P), v = Math.max(15, Math.hypot(P.vx || 0, P.vz || 0));
+        if (p.cd <= 0 && d > 18 && d < Math.max(45, v * 2.5)) { p.state = 'crack'; p.timer = 1.7; fx.cue('collapse'); }
+      } else if (p.state === 'crack' && p.timer <= 0) { p.state = 'fall'; p.timer = 0.65; }
+      else if (p.state === 'fall' && p.timer <= 0) { // it lands across the half: crush whoever is under it, then it lies there briefly
+        p.state = 'lie'; p.timer = 3.0;
+        const a = p.base, b = F(p.t, 0);
+        Object.assign(p.col, { ax: a.x, az: a.z, bx: b.x, bz: b.z, top: b.y + 3.2 });
+        for (const car of cars) {
+          if (!car || car.finished) continue;
+          const dx = car.x - b.x, dz = car.z - b.z, fd = dx * b.dx + dz * b.dz, lat = dx * b.rx + dz * b.rz;
+          if (Math.abs(fd) > 2.6 || lat * p.sd < -0.6 || lat * p.sd > HW + 1 || Math.abs(car.y - b.y) > 5) continue;
+          fx.hit(car, { stun: 0.9, push: 6, nx: -p.sd * b.rx, nz: -p.sd * b.rz, label: 'CRUSHED BY A FALLING PILLAR', color: '#e0c890' });
+        }
+        for (let k = 0; k < 4; k++) { const q = F(p.t, p.sd * (HW + 3.5) * (1 - k / 3.5)); puff(q.x, q.y + 1, q.z); }
+        if (Math.hypot(P.x - b.x, P.z - b.z) < 120) fx.cue('impact');
+      } else if (p.state === 'lie' && p.timer <= 0) { // crumbles away into rubble
+        p.state = 'gone'; p.cd = 14; p.col.ax = p.col.bx = 99999; p.col.top = -999; p.grp.visible = false;
+        for (let k = 0; k < 14; k++) { const q = F(p.t + (Math.random() - 0.5) * 2 / L, p.sd * (HW + 3.5) * Math.random()); spawnChunk(q.x, q.y + 1.2, q.z, (Math.random() - 0.5) * 5, 2 + Math.random() * 4, (Math.random() - 0.5) * 5, 0.5 + Math.random() * 0.8, 0x56665a, 2.2, null); }
+      } else if (p.state === 'gone' && p.cd <= 0 && Math.abs(etaD(p.t, P)) > 140) { p.state = 'stand'; p.grp.visible = true; p.grp.rotation.z = 0; }
+    }
+  };
+  upd.push((dt, time) => {
+    for (const p of pillars) {
+      const crack = p.state === 'crack', fall = p.state === 'fall';
+      p.cracks.visible = crack || fall; p.dec.visible = crack || fall;
+      if (crack) { p.grp.rotation.z = Math.sin(time * 40) * 0.012 * (1.7 - p.timer); p.dec.material.opacity = 0.5 + 0.5 * Math.abs(Math.sin(time * 9)); if (Math.random() < dt * 6) { puff(p.base.x, p.base.y + 1, p.base.z); } if (Math.random() < dt * 5) { const q = F(p.t + (Math.random() - 0.5) * 8 / L, p.sd * Math.random() * HW); rubble(q.x, q.z, q.y + 22); } }
+      else if (fall) { const k = 1 - Math.max(0, p.timer) / 0.65; p.grp.rotation.z = -p.sd * (Math.PI / 2) * k * k; p.dec.material.opacity = 1; }
+      else if (p.state === 'lie') p.grp.rotation.z = -p.sd * Math.PI / 2;
+    }
+  });
+
+  // ---- the Cthulhu FLESH WALL: the body heaves up across the WHOLE road; burst through it with nitro ----
+  // r5b: Cthulhu's flank (not a crab): slimy dark-green hide with a wet sheen, wrinkled folds, glistening pustules,
+  // writhing suckered face-tentacles, slit-pupil eyes that open, a pulsing toothed gill-mouth, slime strands, a sickly glow
+  const FLESH_BREATH = 'transformed += normal * (sin(uT * 2.4 + position.x * 0.35 + position.y * 0.25) * 0.4 + sin(uT * 1.3 + position.y * 0.6 + position.x * 0.2) * 0.25);\n';
+  const fleshMat = scDeep_hook(new THREE.MeshPhongMaterial({ vertexColors: true, emissive: 0x0a2412, specular: 0x7aa88a, shininess: 55 }), 'flesh', FLESH_BREATH, 1.7);
+  const fleshTent = scDeep_waveMat('fleshTent', 0.2, 2.4, { fogMul: 1.7, emissive: 0x081a0e, extra: 'transformed.z += aS.y * 0.6 * cos(aS.x * 0.23 - uT * 1.8 + aWave.w * 1.4);\n' });
+  const slimeMat = scDeep_waveMat('fleshSlime', 0.5, 1.6, { basic: true, transparent: true, opacity: 0.5, fogMul: 1.7 });
+  const eyeMat = scDeep_hook(new THREE.MeshBasicMaterial({ vertexColors: true }), 'fleshEye', '', 2.2);
+  const mouthMat = scDeep_hook(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x200606 }), 'fleshMouth', '', 1.7);
+  const nitroTex = (() => { const [c, g2] = scDeep_cv(api, 128, 256); g2.fillStyle = '#000'; g2.fillRect(0, 0, 128, 256); g2.strokeStyle = '#ff4a30'; g2.lineWidth = 9; for (let y = 40; y < 256; y += 64) { g2.beginPath(); g2.moveTo(14, y + 28); g2.lineTo(64, y - 6); g2.lineTo(114, y + 28); g2.stroke(); } g2.fillStyle = '#ffb060'; g2.font = 'bold 30px sans-serif'; g2.save(); g2.translate(64, 128); g2.rotate(Math.PI); g2.textAlign = 'center'; g2.fillText('NITRO', 0, 10); g2.restore(); g2.fillStyle = '#ff4a30'; g2.fillRect(0, 0, 6, 256); g2.fillRect(122, 0, 6, 256); return new THREE.CanvasTexture(c); })();
+  const FRX = HW + 5.5, FRY = 13, FRZ = 3.6;
+  const frontZ = (x, y) => -FRZ * Math.sqrt(Math.max(0, 1 - (x / FRX) ** 2 - ((y - 4) / FRY) ** 2)); // front surface (group space; body centre at y = 4)
+  const fleshGeo = (() => {
+    const g = new THREE.SphereGeometry(1, 48, 24), pa = g.attributes.position, col = new Float32Array(pa.count * 3);
+    const cHide = new THREE.Color(0x2e4636), cHide2 = new THREE.Color(0x3c5444), cFold = new THREE.Color(0x0e1a12), cSlime = new THREE.Color(0x4e7a4a), tc = new THREE.Color();
+    for (let i = 0; i < pa.count; i++) {
+      const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
+      const fold = Math.sin(y * 26 + Math.sin(x * 5) * 2.2) * Math.sin(x * 3 + y * 2); // wrinkled, roughly horizontal folds
+      const lump = 0.05 * Math.sin(x * 9 + y * 4) * Math.sin(y * 7 - z * 3) + 0.03 * Math.sin(x * 17 - y * 11) + 0.018 * fold;
+      const k = 1 + lump; pa.setXYZ(i, x * FRX * k, y * FRY * k, z * FRZ * (1 + lump * 2.2));
+      tc.copy(cHide).lerp(cHide2, 0.5 + 0.5 * Math.sin(x * 6 - y * 4)).lerp(cFold, scDeep_ss(0.2, 0.9, -fold) * 0.75).lerp(cSlime, scDeep_ss(0.6, 0.95, Math.sin(x * 11 + y * 23)) * 0.4);
+      col[i * 3] = tc.r; col[i * 3 + 1] = tc.g; col[i * 3 + 2] = tc.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
+    const parts = [{ g }], r = scDeep_rng(47);
+    for (let k = 0; k < 16; k++) { // glistening pustules, scattered (never in rows)
+      const x = (r() * 2 - 1) * (FRX - 3), y = 4 + (r() * 2 - 1) * 9, zz = frontZ(x, y);
+      if (zz > -1 || (Math.abs(x + 5) < 3 && Math.abs(y - 10) < 3) || (Math.abs(x - 6.5) < 3 && Math.abs(y - 8) < 3) || (Math.abs(x) < 6 && Math.abs(y - 4.5) < 2)) continue;
+      parts.push({ g: scDeep_sphere(0.3 + r() * 0.45, 8, 6), m: scDeep_mat(x, y - 4, zz + 0.1, 0, 0, 0, 1, 1, 0.7), c: k % 3 ? 0x9ab25a : 0xc8d870 });
+    }
+    return scDeep_merge(parts);
+  })();
+  const fwalls = scDeep_FWALLS.map((t) => {
+    const p = F(t, 0), grp = new THREE.Group(); grp.position.set(p.x, p.y - 22, p.z); grp.rotation.y = p.a; grp.visible = false; root.add(grp);
+    const body = new THREE.Mesh(fleshGeo, fleshMat); body.position.y = 4; grp.add(body);
+    // writhing face-tentacles: long, tapered, suckered; some arc out over the road, some sweep across it and curl
+    const tp = [], R0 = (u) => 1.2 * (1 - u * 0.93) + 0.09;
+    const TT = [ // over the top (arching above the eyes), sweeping across in front at head height, and waving up at the edges
+      [[-13, 15, -2], [-10, 20, -7], [-4, 21.5, -12], [2, 18.5, -15], [4, 14.5, -14], [2, 13.5, -11], [0, 14.5, -10]],
+      [[13, 16, -2], [10, 21, -7], [4, 22.5, -11], [-2, 19.5, -14], [-4, 16, -13], [-2, 15, -10], [-0.5, 16, -9.5]],
+      [[-16.5, 6, -1], [-13, 5, -7], [-8, 5.5, -12], [-3.5, 6, -14.5], [-1.5, 8, -13], [-3, 9.5, -11]],
+      [[16.5, 5.5, -1], [13, 5, -7], [8, 5.5, -12.5], [3.5, 6.5, -14.5], [1.5, 8.5, -13], [3, 10, -11]],
+      [[-14, 10, -2], [-17, 14, -5], [-19, 18, -7], [-18, 22, -6], [-16, 23, -5]],
+      [[14, 10, -2], [17, 14, -5], [19, 18, -7], [18, 22, -6], [16, 23, -5]],
+    ];
+    TT.forEach((pts, k) => tp.push({ g: scDeep_limb(pts, R0, { c: 0x2c4234, c2: 0x8a9a70, n: 34, rad: 8, ref: [0, -1, 0], wave: { dir: [1, 0.5, 0.3], ph: k * 1.3, amp: 2.4, pw: 1.3 } }) }));
+    const tent = new THREE.Mesh(scDeep_merge(tp, true), fleshTent); grp.add(tent);
+    // slime strands hanging off the hide and the tentacles
+    const sp = [];
+    for (let k = 0; k < 9; k++) { const x = (k - 4) * 3.2 + Math.sin(k * 2.7) * 1.2, y0 = 11 + Math.sin(k) * 3, z0 = frontZ(x, y0) - 0.2, len = 4 + (k % 3) * 2.2;
+      sp.push({ g: scDeep_limb([[x, y0, z0], [x + 0.3, y0 - len * 0.5, z0 - 0.5], [x - 0.2, y0 - len, z0 - 0.4]], (u) => 0.12 * (1 - u * 0.6) + (u > 0.9 ? 0.12 : 0), { c: 0x6aff8a, n: 8, rad: 4, wave: { dir: [1, 0, 0.4], ph: k, amp: 0.5, pw: 1.5 } }) }); }
+    const slime = new THREE.Mesh(scDeep_merge(sp, true), slimeMat); grp.add(slime);
+    // slit-pupil eyes (each its own group so it can OPEN), sickly yellow-green
+    const eyes = [], eyesAt = [[-5, 10, 1.9], [6.5, 8, 1.5]];
+    for (const [ex, ey, er] of eyesAt) {
+      const eg = new THREE.Group(); eg.position.set(ex, ey, frontZ(ex, ey) - 0.3); grp.add(eg);
+      const em = scDeep_merge([{ g: scDeep_sphere(er, 16, 12), m: scDeep_mat(0, 0, 0, 0, 0, 0, 1.25, 0.8, 0.55), c: 0xd8d860 }, { g: scDeep_sphere(er * 0.62, 12, 8), m: scDeep_mat(0, 0, -er * 0.25, 0, 0, 0, 1.25, 0.8, 0.5), c: 0xc89a30 }, { g: BOX, m: scDeep_mat(0, 0, -er * 0.56, 0, 0, 0, er * 0.22, er * 1.5, 0.1), c: 0x030303 }]);
+      eg.add(new THREE.Mesh(em, eyeMat));
+      const lid = scDeep_merge([{ g: new THREE.SphereGeometry(er * 1.35, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), m: scDeep_mat(0, 0, 0, 0, 0, 0, 1.25, 0.5, 0.7), c: 0x1a2a1e }]);
+      const lt = new THREE.Mesh(lid, fleshMat), lb = new THREE.Mesh(lid, fleshMat); lb.rotation.z = Math.PI; eg.add(lt, lb);
+      eyes.push({ eg, lt, lb, er });
+    }
+    const glows = eyesAt.map(([ex, ey]) => { const g2 = addGlow(grp, ex, ey, frontZ(ex, ey) - 1.5, 9, 0xc8ff40, 0.9); g2.far = true; return g2; });
+    const aura = addGlow(grp, 0, 8, -7, 48, 0x40ff70, 0.3); aura.far = true;
+    // a toothed gill-mouth slit that pulses
+    const mouth = new THREE.Group(); mouth.position.set(0, 4.3, frontZ(0, 4.3) - 0.2); grp.add(mouth);
+    const mp = [{ g: scDeep_sphere(1, 14, 8), m: scDeep_mat(0, 0, 0, 0, 0, 0, 5.2, 0.9, 0.5), c: 0x2a0608 }, { g: scDeep_sphere(1, 12, 6), m: scDeep_mat(0, 0, 0.12, 0, 0, 0, 4.4, 0.55, 0.4), c: 0x050202 }];
+    for (let k = 0; k < 16; k++) { const x = -4.2 + k * 0.56; mp.push({ g: new THREE.ConeGeometry(0.16, 0.7, 4), m: scDeep_mat(x, 0.55, -0.15, Math.PI, 0, 0), c: 0xd8d0b0 }, { g: new THREE.ConeGeometry(0.16, 0.7, 4), m: scDeep_mat(x + 0.28, -0.55, -0.15, 0, 0, 0), c: 0xd8d0b0 }); }
+    for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) mp.push({ g: BOX, m: scDeep_mat(sx * (6.4 + k * 0.9), 0.4 - k * 0.15, 0.1, 0, 0, sx * 0.25, 0.18, 1.8, 0.2), c: 0x0a0505 }); // gill slits beside it
+    mouth.add(new THREE.Mesh(scDeep_merge(mp), mouthMat));
+    const band = new THREE.Mesh(api.strip(t - 28 / L, t - 5 / L, -HW, HW, 0.15, 12, 23), api.polyOff(new THREE.MeshBasicMaterial({ map: nitroTex, transparent: true, opacity: 0, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }), 6));
+    band.visible = false; root.add(band);
+    return { t, p, grp, body, tent, slime, eyes, glows, aura, mouth, band, state: 'down', timer: 0, cd: 0, rise: 0 };
+  });
+  const FW_RISE = 2.8, FW_UP = 3.8, FW_SINK = 1.6, FW_BURST = 2.8, FW_REFORM = 1.6;
+  const fwReset = () => fwalls.forEach((w) => { w.state = 'down'; w.timer = 0; w.cd = 0; w.rise = 0; w.grp.visible = false; w.band.visible = false; });
+  const fwSolid = (w) => (w.state === 'up' || w.state === 'rising' || w.state === 'sinking') && w.rise > 0.75;
+  const slam = new Map();
+  const burstWall = (w, car, fx) => {
+    const P = fx.player, p = w.p, dir = Math.sign(car.vx * p.dx + car.vz * p.dz) || 1;
+    w.state = 'burst'; w.timer = FW_BURST; w.rise = 0;
+    for (let k = 0; k < 46; k++) { // meat chunks blown out along the car's path, each remembers its slot in the wall
+      const lx = (Math.random() * 2 - 1) * (HW + 3), ly = 0.6 + Math.random() * 13, lz = (Math.random() - 0.5) * 4;
+      const x = p.x + p.rx * lx + p.dx * lz, z = p.z + p.rz * lx + p.dz * lz, y = p.y + ly;
+      const near = 1 - Math.min(1, Math.hypot(car.x - x, car.z - z) / 14);
+      const sp = 6 + Math.random() * 10 + near * 14;
+      const cols = [0x3a8a48, 0xff5a6e, 0x2e7a3c, 0xff8c9c, 0x4a9a52, 0xe8405a]; // green hide outside, meaty pink inside
+      spawnChunk(x, y, z, p.dx * dir * sp + (car.vx || 0) * 0.25 + p.rx * lx * 0.25, 2 + Math.random() * 7, p.dz * dir * sp + (car.vz || 0) * 0.25 + p.rz * lx * 0.25, 0.6 + Math.random() * 1.3, cols[k % cols.length], FW_BURST + FW_REFORM + 0.2, { x, y, z });
+    }
+    for (let k = 0; k < 8; k++) splat(p.x + p.rx * (Math.random() * 2 - 1) * HW + p.dx * dir * (2 + Math.random() * 14), p.z + p.rz * (Math.random() * 2 - 1) * HW + p.dz * dir * (2 + Math.random() * 14), 1.2 + Math.random() * 2);
+    emit(car.x, car.y + 1, car.z, 60, 5); for (let k = 0; k < 4; k++) puff(p.x + p.rx * (k - 1.5) * 6, p.y + 3, p.z + p.rz * (k - 1.5) * 6);
+    if (car.isPlayer || (P && Math.hypot(P.x - p.x, P.z - p.z) < 70)) fx.cue('burst');
+    if (car.isPlayer) fx.score(car, 100, 'BURST THROUGH CTHULHU', '#ff7a6a');
+  };
+  const fwStep = (dt, cars, fx) => {
+    const P = fx.player; if (!P) return;
+    for (const w of fwalls) {
+      w.cd -= dt; w.timer -= dt;
+      if (w.state === 'down') {
+        const d = etaD(w.t, P), v = Math.max(15, Math.hypot(P.vx || 0, P.vz || 0));
+        if (w.cd <= 0 && d > 16 && d < Math.max(55, v * 3.1)) { w.state = 'rising'; w.timer = FW_RISE; fx.toast(P, 'CTHULHU BLOCKS THE ROAD: NITRO!', '#ff6a5a'); fx.cue('wallrise'); }
+      } else if (w.state === 'rising') { w.rise = 1 - Math.max(0, w.timer) / FW_RISE; w.rise = w.rise * w.rise * (3 - 2 * w.rise); if (w.timer <= 0) { w.state = 'up'; w.timer = FW_UP; w.rise = 1; } }
+      else if (w.state === 'up') { if (w.timer <= 0) { w.state = 'sinking'; w.timer = FW_SINK; } }
+      else if (w.state === 'sinking') { w.rise = Math.min(w.rise, Math.max(0, w.timer) / FW_SINK); if (w.timer <= 0) { w.state = 'down'; w.rise = 0; w.cd = 12; } }
+      else if (w.state === 'burst') { if (w.timer <= 0) { w.state = 'reform'; w.timer = FW_REFORM; for (const c of chk) if (c.home && c.life > 0) c.gather = 0.001; } }
+      else if (w.state === 'reform') { w.rise = 0.6 * (1 - Math.max(0, w.timer) / FW_REFORM); if (w.timer <= 0) { w.state = 'sinking'; w.timer = FW_SINK; } }
+      if (!fwSolid(w)) continue;
+      const p = w.p;
+      for (const car of cars) {
+        if (!car || car.finished || car.ghostT > 0 || car.held) continue;
+        const dx = car.x - p.x, dz = car.z - p.z, fd = dx * p.dx + dz * p.dz, lat = dx * p.rx + dz * p.rz;
+        if (Math.abs(lat) > HW + 3 || Math.abs(fd) > 4.2 || Math.abs(car.y - p.y) > 9) continue;
+        if (car.nitroT > 0) { burstWall(w, car, fx); break; }
+        // no nitro: rubbery flesh. Put the car back on the side it came from, bounce it, stun it briefly
+        const sg = fd < 0 ? -1 : 1, out = sg * 4.3 - fd;
+        car.x += p.dx * out; car.z += p.dz * out;
+        const again = clock - (slam.get(car) || -9) < 3; // pressing on into it: blocked, but no repeated stun
+        if (!again) slam.set(car, clock);
+        if (again || !fx.hit(car, { stun: 1.0, push: 7, nx: sg * p.dx, nz: sg * p.dz, keep: 0.05, cooldown: 1.2, label: 'SLAMMED INTO CTHULHU! (NITRO BURSTS IT)', color: '#ff6a5a' })) {
+          const va = car.vx * p.dx + car.vz * p.dz; if (va * sg < 0) { car.vx -= p.dx * va * 1.4; car.vz -= p.dz * va * 1.4; }
+          car.speed = car.vx * Math.sin(car.angle) + car.vz * Math.cos(car.angle);
+        } else if (car.isPlayer || (P && Math.hypot(P.x - p.x, P.z - p.z) < 50)) fx.cue('squelch');
+      }
+    }
+  };
+  upd.push((dt, time) => {
+    for (const w of fwalls) {
+      const vis = w.rise > 0.01;
+      w.grp.visible = vis; w.band.visible = w.state === 'rising' || w.state === 'up';
+      if (w.band.visible) w.band.material.opacity = 0.55 + 0.45 * Math.abs(Math.sin(time * 7));
+      if (!vis) continue;
+      w.grp.position.y = w.p.y - 22 * (1 - w.rise) + Math.sin(time * 1.7) * 0.25;
+      const open = scDeep_ss(0.55, 0.95, w.rise) * ((Math.sin(time * 0.9 + w.t * 40) > 0.96) ? 0.15 : 1); // the eyes open as it rises (and blink)
+      for (const e of w.eyes) { e.eg.scale.set(1, 0.06 + 0.94 * open, 1); e.lt.position.y = e.er * 0.35 * open; e.lb.position.y = -e.er * 0.35 * open; e.lt.scale.y = e.lb.scale.y = 1 / (0.06 + 0.94 * open); }
+      for (const g2 of w.glows) g2.k = open * (0.7 + 0.3 * Math.sin(time * 4));
+      w.aura.k = 0.6 + 0.4 * Math.sin(time * 1.9);
+      w.mouth.scale.set(1, 0.55 + 0.45 * Math.abs(Math.sin(time * 2.6)), 1);
+    }
+  });
+
+  // ---- the CHASE: a shoggoth (bubbling mass of eyes and mouths) pursues the relic on two stretches per lap ----
+  const shog = new THREE.Group(); shog.visible = false; root.add(shog);
+  const BUB = 'transformed += normalize(position) * (sin(position.x * 3.1 + uT * 2.3) * sin(position.y * 2.7 - uT * 1.9) * sin(position.z * 2.9 + uT * 1.4) * 0.22 + sin(position.y * 7.0 + uT * 4.0) * 0.04);\n';
+  {
+    const g = new THREE.IcosahedronGeometry(1, 4), pa = g.attributes.position, col = new Float32Array(pa.count * 3), tc = new THREE.Color();
+    const pal = [0x0e1812, 0x16241c, 0x22142a, 0x10201e];
+    for (let i = 0; i < pa.count; i++) { const n = Math.abs(Math.sin(pa.getX(i) * 7 + pa.getY(i) * 5) * Math.cos(pa.getZ(i) * 6)); tc.set(pal[Math.floor(n * 3.99)]); col[i * 3] = tc.r; col[i * 3 + 1] = tc.g; col[i * 3 + 2] = tc.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const mouths = [];
+    for (let k = 0; k < 7; k++) { const a = k * 2.4, e = (k % 3 - 1) * 0.5, nx = Math.cos(a) * Math.cos(e), ny = Math.sin(e), nz = Math.sin(a) * Math.cos(e);
+      mouths.push({ g: scDeep_sphere(0.2, 10, 6), m: scDeep_mat(nx * 0.95, ny * 0.95, nz * 0.95, 0, Math.atan2(nx, nz), 0, 1.4, 0.55, 0.4), c: 0x050303 });
+      for (let j = 0; j < 6; j++) mouths.push({ g: new THREE.ConeGeometry(0.03, 0.12, 3), m: scDeep_mat(nx * 0.97 + Math.cos(a + 1.57) * (j - 2.5) * 0.04, ny * 0.97 + 0.06, nz * 0.97 + Math.sin(a + 1.57) * (j - 2.5) * 0.04, Math.PI, 0, 0), c: 0xe8e0c8 }); }
+    shog.add(new THREE.Mesh(scDeep_merge([{ g }].concat(mouths)), scDeep_hook(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x061008 }), 'shog', BUB, 1.4)));
+    const ep = [];
+    for (let k = 0; k < 80; k++) { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, s2 = Math.sqrt(1 - u * u), r = k < 5 ? 0.07 : 0.022 + Math.random() * 0.025; ep.push({ g: scDeep_sphere(r, 7, 5), m: scDeep_mat(s2 * Math.cos(a) * 1.0, u * 1.0, s2 * Math.sin(a) * 1.0), c: k % 5 ? 0xd8ff70 : 0xff5a30 }); }
+    shog.add(new THREE.Mesh(scDeep_merge(ep), scDeep_hook(new THREE.MeshBasicMaterial({ vertexColors: true }), 'shogEye', BUB, 2.2)));
+    shog.scale.setScalar(11);
+  }
+  const shogGlow = addGlow(shog, 0, 0.4, 0.9, 3.4, 0x9aff60, 0.5); shogGlow.far = true;
+  const chase = { on: false, k: -1, off: -60, vis: 0, side: -1, lastT: -1, catchCD: 0, growl: 0, slowT: 0 };
+  const chaseReset = () => { chase.on = false; chase.k = -1; chase.off = -60; chase.vis = 0; chase.lastT = -1; chase.slowT = 0; shog.visible = false; };
+  const chaseStep = (dt, cars, fx) => {
+    const P = fx.player; if (!P) return;
+    const t = tq(P.x, P.z).t, sp = Math.hypot(P.vx || 0, P.vz || 0);
+    chase.catchCD -= dt; chase.growl -= dt;
+    const crossed = (a) => chase.lastT >= 0 && ((chase.lastT < a && t >= a) || (chase.lastT > 0.9 && t < 0.1 && (a > chase.lastT || a <= t))) && Math.abs(t - chase.lastT) < 0.5;
+    if (!chase.on) {
+      scDeep_CHASE.forEach(([a, b, side], k) => { if (!chase.on && crossed(a) && !P.finished) {
+        chase.on = true; chase.k = k; chase.side = side; chase.off = -60;
+        fx.toast(P, "IT'S BEHIND YOU", '#ff5a4a'); fx.status && fx.status('chase', "☠ IT'S BEHIND YOU", '#ff5a4a'); fx.cue('chase');
+      } });
+    } else {
+      const [, b] = scDeep_CHASE[chase.k];
+      if (crossed(b) || P.finished) { chase.on = false; fx.status && fx.status('chase', null); fx.cue('chaseoff'); }
+      else {
+        // it surges up alongside every ~11 s (visible at the side of the view); if you crawl, it closes in and catches you
+        const surge = Math.pow(Math.max(0, Math.sin(fx.raceTime * 0.57)), 3);
+        if (sp < 10) chase.slowT += dt; else chase.slowT = Math.max(0, chase.slowT - dt * 2);
+        const want = chase.slowT > 1.2 ? 2 : -30 + 40 * surge;
+        chase.off += Math.max(-25 * dt, Math.min(18 * dt, want - chase.off));
+        if (want > -8 && chase.growl <= 0) { chase.growl = 5; fx.cue('growl'); }
+        if (chase.slowT > 1.2 && chase.off > -4 && chase.catchCD <= 0) {
+          chase.catchCD = 4; chase.slowT = 0; chase.off = -45;
+          fx.hit(P, { stun: 0.8, push: 5, nx: Math.sin(P.angle), nz: Math.cos(P.angle), label: 'IT CAUGHT YOU!', color: '#ff5a4a' }); fx.cue('growl');
+        }
+      }
+    }
+    chase.lastT = t;
+  };
+  upd.push((dt, time) => {
+    chase.vis += ((chase.on ? 1 : 0) - chase.vis) * Math.min(1, dt * (chase.on ? 1.2 : 0.8));
+    shog.visible = chase.vis > 0.02; if (!shog.visible) return;
+    const t = tq(focus.x, focus.z).t + chase.off / L, near = scDeep_ss(-30, 6, chase.off);
+    const p = F(t, chase.side * (HW + 12 - 3 * near)), gy = gh(p.x, p.z);
+    shog.position.set(p.x, gy + 11 * 0.7 - 16 * (1 - chase.vis) + Math.sin(time * 2.1) * 0.6, p.z);
+    shog.rotation.y = p.a + Math.sin(time * 0.6) * 0.4; shog.rotation.x += dt * 0.35;
+    const s = 11 * (1 + 0.06 * Math.sin(time * 3.3)); shog.scale.set(s, s * (0.92 + 0.05 * Math.sin(time * 2.2)), s);
+    shogGlow.k = 0.5 + 0.5 * near;
+  });
+
+  // ---- jump scares: a drowned face lunges out of the murk at the camera (rare); red eyes open in the dark ----
+  const face = new THREE.Group(); face.visible = false; root.add(face);
+  {
+    const fp = [{ g: scDeep_sphere(1, 16, 12), m: scDeep_mat(0, 0, 0, 0, 0, 0, 1.25, 1.6, 1.2), c: 0xaab8b4 }];
+    for (const sx of [-1, 1]) { fp.push({ g: scDeep_sphere(0.36, 10, 8), m: scDeep_mat(sx * 0.45, 0.35, 1.0, 0, 0, 0, 1, 1.25, 0.6), c: 0x020202 }); fp.push({ g: scDeep_sphere(0.07, 6, 4), m: scDeep_mat(sx * 0.45, 0.33, 1.23), c: 0xff2010 }); fp.push({ g: BOX, m: scDeep_mat(sx * 1.15, -0.2, 0.2, 0, sx * 0.3, 0, 0.05, 0.05, 0.5), c: 0x223030 }); }
+    fp.push({ g: scDeep_sphere(0.42, 10, 8), m: scDeep_mat(0, -0.75, 0.95, 0, 0, 0, 1, 1.6, 0.6), c: 0x050303 });
+    for (let k = 0; k < 7; k++) fp.push({ g: new THREE.ConeGeometry(0.05, 0.25, 3), m: scDeep_mat(-0.3 + k * 0.1, -0.18, 1.12, Math.PI, 0, 0), c: 0xd8d0b8 });
+    face.add(new THREE.Mesh(scDeep_merge(fp), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, fog: false, depthWrite: false })));
+  }
+  const scare = { next: 40 + Math.random() * 25, t: -1, side: 1 };
+  const scareStep = (dt, fx) => {
+    scare.next -= dt;
+    if (scare.next > 0 || scare.t >= 0) return;
+    const busy = drop.state !== 'wait' || fwalls.some((w) => w.state !== 'down') || pillars.some((p) => p.state === 'crack' || p.state === 'fall');
+    if (busy) { scare.next = 4; return; }
+    scare.t = 0; scare.side = Math.random() < 0.5 ? -1 : 1; scare.next = 45 + Math.random() * 35; fx.cue('scare');
+  };
+  upd.push((dt) => {
+    if (scare.t < 0) { face.visible = false; return; }
+    scare.t += dt; const k = scare.t / 0.85;
+    if (k >= 1) { scare.t = -1; face.visible = false; return; }
+    const fdx = Math.sin(focus.a), fdz = Math.cos(focus.a), rx = -fdz, rz = fdx, fd = 24 - 15 * k * k, lt = scare.side * (5.5 - 3 * k);
+    face.visible = true; face.position.set(focus.x + fdx * fd + rx * lt, focus.y + 3.4 - 0.5 * k, focus.z + fdz * fd + rz * lt);
+    face.rotation.y = focus.a + Math.PI + scare.side * 0.35 * (1 - k);
+    face.scale.setScalar(1.3 + 1.6 * k * k);
+    face.children[0].material.opacity = Math.min(1, k * 7) * (1 - scDeep_ss(0.7, 1, k)) * 0.92;
+  });
+  const RE_N = 46, reIM = new THREE.InstancedMesh(scDeep_merge([-0.45, 0.45].map((x) => ({ g: scDeep_sphere(0.22, 7, 5), m: scDeep_mat(x, 0, 0, 0, 0, 0, 1, 0.7, 1), c: 0xffffff }))), scDeep_hook(new THREE.MeshBasicMaterial({ color: 0xff2a14 }), 'redEyes', '', 2.0), RE_N);
+  reIM.frustumCulled = false; root.add(reIM);
+  const reD = [];
+  for (let i = 0; i < 160 && reD.length < RE_N; i++) {
+    const t = Math.random(), sd = Math.random() < 0.5 ? -1 : 1, p = F(t, sd * (HW + 18 + Math.random() * 32));
+    if (inTunnel(t, 0.01) || tq(p.x, p.z).dist < HW + 14) continue;
+    const rp = F(t, 0); reD.push({ x: p.x, y: gh(p.x, p.z) + 1.5 + Math.random() * 5, z: p.z, yaw: Math.atan2(rp.x - p.x, rp.z - p.z), ph: Math.random() * 6.28, s: 0.9 + Math.random() * 0.8 });
+  }
+  reIM.count = reD.length;
+  upd.push((dt, time) => {
+    for (let i = 0; i < reD.length; i++) {
+      const e = reD[i], d = Math.hypot(e.x - focus.x, e.z - focus.z);
+      const open = scDeep_ss(100, 55, d) * (Math.sin(time * 0.6 + e.ph) > -0.88 ? 1 : 0.05);
+      scDeep_Q.setFromAxisAngle(scDeep_V.set(0, 1, 0), e.yaw);
+      scDeep_M4.compose(scDeep_P3.set(e.x, e.y, e.z), scDeep_Q, scDeep_S3.set(e.s, Math.max(0.02, open) * e.s, e.s)); reIM.setMatrixAt(i, scDeep_M4);
+    }
+    reIM.instanceMatrix.needsUpdate = true;
+  });
+  // the relic toast + chip once per race
+  let relicSaid = false;
+  const relicStep = (fx) => { if (relicSaid || !fx.player) return; relicSaid = true; fx.toast(fx.player, 'YOU STOLE THE RELIC: ESCAPE THE TEMPLE!', '#d8ff60'); fx.status && fx.status('relic', '◈ RELIC', '#d8ff60'); };
+
   // ===== merged ruins meshes =====
   if (stone.length) {
     const sm = new THREE.Mesh(scDeep_merge(stone), new THREE.MeshLambertMaterial({ map: scDeep_stoneTex(api), vertexColors: true }));
@@ -7756,10 +8226,11 @@ function scDeep_build(root, api) {
       critStep(dt, cars, fx);
       lurStep(dt, cars, fx);
       dagonStep(dt, fx);
+      relicStep(fx); fwStep(dt, cars, fx); pilStep(dt, cars, fx); chaseStep(dt, cars, fx); scareStep(dt, fx);
     },
     dispose() { for (const t of ownTex) t.dispose(); },
-    reset() { resetSites(); dropReset(); critReset(); lurReset(); dagonReset(); blk.clear(); for (let i = 0; i < BN; i++) { bLife[i] = 0; bPos[i * 3 + 1] = -9999; } },
-    _sites: sites, _drop: drop, _crit: crit, _lur: lur, _lurkers: lurkers, _dagon: dagon, _dropBegin: dropBegin, // (for tests)
+    reset() { resetSites(); dropReset(); critReset(); lurReset(); dagonReset(); fwReset(); pilReset(); chaseReset(); relicSaid = false; scare.t = -1; scare.next = 40 + Math.random() * 25; for (const c of chk) c.life = 0; blk.clear(); slam.clear(); for (let i = 0; i < BN; i++) { bLife[i] = 0; bPos[i * 3 + 1] = -9999; } },
+    _sites: sites, _drop: drop, _crit: crit, _lur: lur, _lurkers: lurkers, _dagon: dagon, _dropBegin: dropBegin, _fwalls: fwalls, _pillars: pillars, _chase: chase, _chunks: chk, // (for tests)
     buildInfo: { ms: performance.now() - T0 }
   };
 }
@@ -8435,8 +8906,6 @@ const SCHEL_LAYOUT = {
     { type: 'nitro', t0: 0.060, t1: 0.074, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.140, t1: 0.154, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.350, t1: 0.364, l0: -5, l1: 5 },
-    { type: 'nitro', t0: 0.500, t1: 0.514, l0: -5, l1: 5 },
-    { type: 'nitro', t0: 0.660, t1: 0.674, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.790, t1: 0.804, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.955, t1: 0.968, l0: -5, l1: 5 },
     { type: 'fire', t0: 0.282, t1: 0.305, l0: -12.5, l1: 0 },    // plunge into the caldera: left half burns
@@ -8445,13 +8914,25 @@ const SCHEL_LAYOUT = {
     { type: 'fire', t0: 0.848, t1: 0.862, l0: -12.5, l1: 6 },  // lava chasm after the jump (right 6.5 m stay clear)
     { type: 'fire', t0: 0.900, t1: 0.925, l0: 2, l1: 12.5 }
   ],
-  obst: [[0.085, 6.5, 0], [0.110, -6.5, 1], [0.165, 6.5, 2], [0.215, -6.5, 0], [0.330, 6.5, 1], [0.378, -6.5, 2], [0.462, 7, 0],
-    [0.530, 6.5, 1], [0.546, -6.5, 0], [0.645, -6.5, 2], [0.692, 6.5, 0], [0.780, -6.5, 1], [0.815, 7, 2], [0.880, -6.5, 0], [0.940, 6.5, 1]],
-  cans: [[0.190, 0], [0.845, 0], [0.100, -3], [0.320, -4], [0.390, -3], [0.520, 0], [0.550, 3], [0.610, 3], [0.700, 4],
+  obst: [[0.085, 6.5, 0], [0.110, -6.5, 1], [0.165, 6.5, 2], [0.215, -6.5, 0], [0.330, 6.5, 1], [0.378, -6.5, 2],
+    [0.546, -6.5, 0], [0.618, -6.5, 2], [0.696, 6.5, 0], [0.780, -6.5, 1], [0.815, 7, 2], [0.880, -6.5, 0], [0.940, 6.5, 1]],
+  cans: [[0.190, 0], [0.845, 0], [0.100, -3], [0.320, -4], [0.390, -3], [0.538, 0], [0.555, 3], [0.610, 3], [0.705, 4],
     [0.920, -5], [0.985, 0]],
   peaks: null, hs: 1.0, baseK: 0.6, halfWidth: SCHEL_HW
 };
-const SCHEL_GEYSER_T = [0.245, 0.475, 0.625, 0.760];
+const SCHEL_GEYSER_T = [0.245, 0.457, 0.745];
+// round 3: lava seas crossed by a single narrow bridge (独木桥), and the stretches where a winged demon hunts the player
+const SCHEL_BRIDGES = [[0.482, 0.518], [0.632, 0.680]];
+const SCHEL_FUN_IN = 12, SCHEL_FUN_OUT = 7; // metres over which the lava closes in from the road edges to the bridge (fair entry)
+const SCHEL_BR_HW = 3.0;       // bridge half-width (6 m deck); a car whose centre passes |lat| > 3.45 falls in
+const SCHEL_DEMON = [[0.055, 0.175], [0.250, 0.395], [0.870, 0.975]];
+const SCHEL_D_FILL = 3.75, SCHEL_D_DRAIN = 2.5, SCHEL_D_CARRY = 1.9, SCHEL_D_LIFT = 25;
+// half-width of solid ground at track position t inside bridge bi (funnels at both ends, the bridge deck in between)
+function scHel_brW(bi, t, L, hw) {
+  const b = SCHEL_BRIDGES[bi], a = (t - b[0]) * L / SCHEL_FUN_IN, e = (b[1] - t) * L / SCHEL_FUN_OUT, k = Math.max(0, 1 - Math.min(a, e));
+  return SCHEL_BR_HW + (hw - SCHEL_BR_HW) * Math.min(1, k);
+}
+function scHel_inBridge(t, pad) { for (let i = 0; i < SCHEL_BRIDGES.length; i++) { const b = SCHEL_BRIDGES[i]; if (t >= b[0] - (pad || 0) && t <= b[1]) return i; } return -1; }
 const SCHEL_GEYSER_LANE = [-0.5, 0, 0.5]; // lanes as a fraction of the half-width
 const SCHEL_GR = 4.8;          // geyser radius (m): covers ~10 of the 25 m road width
 const SCHEL_WARN = 1.2, SCHEL_ERUPT = 1.5, SCHEL_HITWIN = 1.25;
@@ -8506,6 +8987,19 @@ function scHel_seg(ax, ay, az, bx, by, bz, r0) {
   return new THREE.Matrix4().compose(new THREE.Vector3((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2), q, new THREE.Vector3(r0 || 1, len, r0 || 1));
 }
 
+// concatenate geometries (indexed or not) into one non-indexed geometry with position / normal / uv
+function scHel_cat(geos) {
+  const P = [], N = [], U = [];
+  for (const g0 of geos) {
+    const g = g0.index ? g0.toNonIndexed() : g0, pa = g.attributes.position, na = g.attributes.normal, ua = g.attributes.uv;
+    for (let i = 0; i < pa.count; i++) { P.push(pa.getX(i), pa.getY(i), pa.getZ(i)); if (na) N.push(na.getX(i), na.getY(i), na.getZ(i)); else N.push(0, 1, 0); if (ua) U.push(ua.getX(i), ua.getY(i)); else U.push(0, 0); }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  return out;
+}
 // ---------- textures ----------
 function scHel_roadTex(api) {
   const c = api.canvas(256, 512), g = c.getContext('2d');
@@ -8716,17 +9210,248 @@ function scHel_brazierGeo() {
   return scHel_merge(parts);
 }
 
+// ---------- round 3: horror prefabs (low-poly, stylised) ----------
+const SCHEL_SKIN = 0x9a9078, SCHEL_ROT = 0x6e6450, SCHEL_BLOOD = 0x7a0606, SCHEL_RAG = 0x2a2018, SCHEL_IRON = 0x2e2829,
+  SCHEL_WOOD = 0x3a2616, SCHEL_BONE = 0xb8a888;
+// a hanging body: origin at the bound wrists, the body hangs along -y and faces +z (about 2.3 m)
+function scHel_corpseParts(parts, base, lying) {
+  const B = base || new THREE.Matrix4(), P = (g, m, c) => parts.push({ g, m: B.clone().multiply(m), c });
+  for (const sx of [-1, 1]) {
+    P(new THREE.BoxGeometry(0.09, 0.64, 0.09), scHel_m4(sx * 0.22, -0.31, 0, 0, 0, sx * 0.08), SCHEL_SKIN);
+    P(new THREE.BoxGeometry(0.12, 0.8, 0.13), scHel_m4(sx * 0.1, -1.82, sx * 0.03, sx * 0.06, 0, -sx * 0.03), sx < 0 ? SCHEL_ROT : SCHEL_SKIN);
+    P(new THREE.BoxGeometry(0.1, 0.06, 0.2), scHel_m4(sx * 0.1, -2.24, 0.05), SCHEL_ROT);
+  }
+  P(new THREE.SphereGeometry(0.135, 7, 5), scHel_m4(0, lying ? -0.7 : -0.66, 0.08, 0.5, 0, 0.15, 1, 1.12, 1), SCHEL_ROT);
+  P(new THREE.BoxGeometry(0.42, 0.6, 0.22), scHel_m4(0, -0.98, 0), SCHEL_SKIN);
+  for (let k = 0; k < 4; k++) P(new THREE.BoxGeometry(0.34, 0.025, 0.03), scHel_m4(0, -0.8 - k * 0.07, 0.115), 0x2a1a14);
+  P(new THREE.BoxGeometry(0.22, 0.28, 0.03), scHel_m4(0.05, -1.14, 0.12), SCHEL_BLOOD);
+  P(new THREE.BoxGeometry(0.08, 0.5, 0.03), scHel_m4(0.12, -1.5, 0.11), SCHEL_BLOOD); // blood running down a leg
+  P(new THREE.BoxGeometry(0.38, 0.2, 0.22), scHel_m4(0, -1.36, 0), SCHEL_RAG);
+}
+function scHel_corpseGeo() { const p = []; scHel_corpseParts(p); return scHel_merge(p); }
+// gibbet cage with remains: origin at the hook on top, cage hangs down to about -2.5
+function scHel_cageGeo() {
+  const parts = [];
+  for (let k = 0; k < 9; k++) { const a = k / 9 * 6.283; parts.push({ g: new THREE.CylinderGeometry(0.035, 0.035, 2.0, 4), m: scHel_m4(Math.cos(a) * 0.55, -1.45, Math.sin(a) * 0.55), c: SCHEL_IRON }); }
+  for (const y of [-0.45, -1.45, -2.45]) parts.push({ g: new THREE.TorusGeometry(0.55, 0.045, 4, 14), m: scHel_m4(0, y, 0, Math.PI / 2, 0, 0), c: SCHEL_IRON });
+  parts.push({ g: new THREE.ConeGeometry(0.6, 0.45, 9, 1, true), m: scHel_m4(0, -0.22, 0), c: SCHEL_IRON });
+  parts.push({ g: new THREE.CylinderGeometry(0.58, 0.58, 0.06, 10), m: scHel_m4(0, -2.47, 0), c: SCHEL_IRON });
+  // a slumped skeleton
+  parts.push({ g: new THREE.SphereGeometry(0.13, 7, 5), m: scHel_m4(0.1, -1.05, 0.12, 0.6, 0, 0.3), c: SCHEL_BONE });
+  for (let k = 0; k < 5; k++) parts.push({ g: new THREE.TorusGeometry(0.15 - k * 0.012, 0.018, 3, 10, Math.PI * 1.4), m: scHel_m4(0.05, -1.3 - k * 0.08, 0.05, Math.PI / 2, 0, 0.4), c: SCHEL_BONE });
+  parts.push({ g: new THREE.CylinderGeometry(0.03, 0.03, 0.6, 4), m: scHel_m4(0.05, -1.5, -0.02), c: SCHEL_BONE });
+  for (const sx of [-1, 1]) {
+    parts.push({ g: new THREE.CylinderGeometry(0.03, 0.025, 0.8, 4), m: scHel_m4(sx * 0.18, -2.1, 0.18, 1.2, 0, sx * 0.2), c: SCHEL_BONE });
+    parts.push({ g: new THREE.CylinderGeometry(0.025, 0.02, 0.6, 4), m: scHel_m4(sx * 0.28, -1.5, 0.12, 0.3, 0, sx * 0.9), c: SCHEL_BONE });
+  }
+  parts.push({ g: new THREE.CircleGeometry(0.45, 9), m: scHel_m4(0, -2.43, 0, -Math.PI / 2, 0, 0), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+// overhead arch across the road (posts at local x = ±px), chains hang from the beam
+function scHel_gantryGeo(px) {
+  const parts = [], c = 0x160f13;
+  for (const sx of [-1, 1]) {
+    parts.push({ g: new THREE.CylinderGeometry(0.7, 1.1, 18, 6), m: scHel_m4(sx * px, 8, 0), c });
+    parts.push({ g: new THREE.ConeGeometry(0.8, 3.2, 5), m: scHel_m4(sx * px, 18.6, 0), c });
+    parts.push({ g: new THREE.BoxGeometry(2.6, 1.4, 2.6), m: scHel_m4(sx * px, -0.3, 0), c: 0x2a1e1c });
+    parts.push({ g: new THREE.BoxGeometry(0.4, 4.5, 0.4), m: scHel_m4(sx * (px - 1.6), 14.2, 0, 0, 0, sx * 0.75), c }); // brace
+  }
+  parts.push({ g: new THREE.BoxGeometry(2 * px + 1.4, 1.2, 1.2), m: scHel_m4(0, 16, 0), c });
+  for (let k = -Math.floor(px / 2); k <= Math.floor(px / 2); k++) parts.push({ g: new THREE.ConeGeometry(0.3, 1.6, 4), m: scHel_m4(k * 2, 17.3, 0), c });
+  const sk = []; scHel_skullParts(sk, 0.75, 0xc8b690, 0x0a0505);
+  for (const q of sk) { q.m = new THREE.Matrix4().makeTranslation(0, 17.4, 0.6).multiply(q.m); parts.push(q); }
+  return scHel_merge(parts);
+}
+// the torture devices (all face +z, stand on y = 0)
+function scHel_maidenGeo() {
+  const parts = [], H = 2.9;
+  parts.push({ g: new THREE.BoxGeometry(1.8, 0.3, 1.6), m: scHel_m4(0, 0.15, 0), c: 0x2a1e1c });
+  parts.push({ g: new THREE.CylinderGeometry(0.62, 0.78, H, 10, 1, true, Math.PI / 2, Math.PI), m: scHel_m4(0, 0.3 + H / 2, 0), c: SCHEL_IRON });  // back shell
+  parts.push({ g: new THREE.CylinderGeometry(0.62, 0.78, H, 10, 1, true, -Math.PI / 2, Math.PI), m: scHel_m4(0.7, 0.3 + H / 2, 0.75, 0, -1.9, 0), c: 0x3a2622 }); // open door
+  parts.push({ g: new THREE.SphereGeometry(0.5, 9, 6, 0, Math.PI * 2, 0, Math.PI / 2), m: scHel_m4(0, 0.3 + H, 0, 0, 0, 0, 1.25, 0.8, 1.25), c: SCHEL_IRON });
+  parts.push({ g: new THREE.SphereGeometry(0.28, 8, 6), m: scHel_m4(0, 0.3 + H + 0.25, 0.38, 0, 0, 0, 1, 1.2, 0.6), c: 0x5a4a40 }); // stern face
+  for (let r = 0; r < 6; r++) for (let k = 0; k < 4; k++) {
+    const y = 0.7 + r * 0.42, a = -0.9 + k * 0.6;
+    parts.push({ g: new THREE.ConeGeometry(0.05, 0.42, 4), m: scHel_m4(Math.sin(a) * 0.55, y, -Math.cos(a) * 0.55 + 0.2, Math.PI / 2, 0, 0), c: 0xa0a0a0 });
+    const dx = 0.7 + Math.cos(-1.9) * 0, dz = 0.75;
+    parts.push({ g: new THREE.ConeGeometry(0.05, 0.42, 4), m: scHel_m4(dx - 0.3 + k * 0.14, y, dz + 0.25, 0, 0, Math.PI / 2), c: 0xa0a0a0 });
+  }
+  parts.push({ g: new THREE.CircleGeometry(0.9, 10), m: scHel_m4(0.1, 0.31, 0.2, -Math.PI / 2, 0, 0, 1, 1.3, 1), c: SCHEL_BLOOD });
+  parts.push({ g: new THREE.BoxGeometry(0.5, 1.2, 0.03), m: scHel_m4(0, 1.2, -0.3), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_rackGeo() {
+  const parts = [], w = SCHEL_WOOD;
+  for (const sx of [-1, 1]) {
+    parts.push({ g: new THREE.BoxGeometry(0.18, 0.2, 3.6), m: scHel_m4(sx * 0.55, 0.95, 0), c: w });
+    for (const sz of [-1, 1]) parts.push({ g: new THREE.BoxGeometry(0.18, 1.0, 0.18), m: scHel_m4(sx * 0.55, 0.45, sz * 1.6), c: w });
+  }
+  for (let k = 0; k < 7; k++) parts.push({ g: new THREE.BoxGeometry(1.1, 0.06, 0.32), m: scHel_m4(0, 1.05, -1.3 + k * 0.43), c: 0x2e1e12 });
+  for (const sz of [-1, 1]) {
+    parts.push({ g: new THREE.CylinderGeometry(0.14, 0.14, 1.4, 8), m: scHel_m4(0, 1.15, sz * 1.75, 0, 0, Math.PI / 2), c: w });
+    for (let k = 0; k < 4; k++) parts.push({ g: new THREE.BoxGeometry(0.06, 0.9, 0.06), m: scHel_m4(0.78, 1.15, sz * 1.75, k * 0.785, 0, 0), c: w }); // capstan handles
+    for (const sx of [-1, 1]) parts.push({ g: new THREE.CylinderGeometry(0.02, 0.02, 0.6, 3), m: scHel_m4(sx * 0.15, 1.2, sz * 1.45, Math.PI / 2, 0, 0), c: 0x8a7a5a }); // ropes
+  }
+  // a victim stretched on it
+  scHel_corpseParts(parts, scHel_m4(0, 1.22, -1.25, Math.PI / 2, 0, 0, 1, 1.12, 1), true);
+  parts.push({ g: new THREE.CircleGeometry(0.8, 9), m: scHel_m4(0.2, 0.03, 0.3, -Math.PI / 2, 0, 0, 1, 1.6, 1), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_wheelGeo() {
+  const parts = [], H = 4.2;
+  parts.push({ g: new THREE.CylinderGeometry(0.16, 0.22, H, 6), m: scHel_m4(0, H / 2, 0), c: SCHEL_WOOD });
+  parts.push({ g: new THREE.TorusGeometry(1.25, 0.1, 5, 18), m: scHel_m4(0, H, 0, Math.PI / 2, 0, 0), c: SCHEL_WOOD });
+  for (let k = 0; k < 8; k++) parts.push({ g: new THREE.BoxGeometry(0.07, 0.07, 2.4), m: scHel_m4(0, H, 0, 0, k * Math.PI / 8, 0), c: SCHEL_WOOD });
+  parts.push({ g: new THREE.CylinderGeometry(0.22, 0.22, 0.3, 8), m: scHel_m4(0, H, 0), c: SCHEL_IRON });
+  // a broken body woven over the rim
+  scHel_corpseParts(parts, scHel_m4(-0.2, H + 0.2, 1.0, Math.PI / 2 - 0.25, 0.4, 0, 1, 1, 1), true);
+  for (let k = 0; k < 3; k++) parts.push({ g: new THREE.BoxGeometry(0.05, 1.4 + k * 0.6, 0.05), m: scHel_m4(-0.4 + k * 0.3, H - 0.7 - k * 0.3, 1.0), c: SCHEL_BLOOD }); // blood streaks down the pole
+  parts.push({ g: new THREE.CircleGeometry(0.9, 9), m: scHel_m4(0, 0.03, 0.4, -Math.PI / 2, 0, 0), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_pilloryGeo() {
+  const parts = [];
+  parts.push({ g: new THREE.BoxGeometry(1.4, 0.3, 1.4), m: scHel_m4(0, 0.15, 0), c: 0x2a1e1c });
+  parts.push({ g: new THREE.BoxGeometry(0.22, 2.4, 0.22), m: scHel_m4(0, 1.4, 0), c: SCHEL_WOOD });
+  parts.push({ g: new THREE.BoxGeometry(1.9, 0.5, 0.16), m: scHel_m4(0, 2.0, 0.12), c: SCHEL_WOOD });
+  for (const x of [-0.6, 0, 0.6]) parts.push({ g: new THREE.CircleGeometry(x ? 0.09 : 0.14, 8), m: scHel_m4(x, 2.0, 0.21), c: 0x050303 });
+  // a victim locked in: head and hands through the holes, slumped body behind
+  parts.push({ g: new THREE.SphereGeometry(0.15, 7, 5), m: scHel_m4(0, 2.0, 0.32, 0.4, 0, 0), c: SCHEL_ROT });
+  for (const x of [-0.6, 0.6]) parts.push({ g: new THREE.BoxGeometry(0.1, 0.08, 0.16), m: scHel_m4(x, 2.0, 0.3), c: SCHEL_SKIN });
+  parts.push({ g: new THREE.BoxGeometry(0.42, 0.6, 0.24), m: scHel_m4(0, 1.6, -0.2, -0.7, 0, 0), c: SCHEL_SKIN });
+  for (const x of [-0.1, 0.1]) parts.push({ g: new THREE.BoxGeometry(0.12, 0.7, 0.13), m: scHel_m4(x, 0.8, -0.45, 0.4, 0, 0), c: SCHEL_ROT });
+  parts.push({ g: new THREE.BoxGeometry(0.06, 0.6, 0.02), m: scHel_m4(0, 1.6, 0.21), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_chairGeo() {
+  const parts = [], ir = SCHEL_IRON, sp = 0x9a9a9a;
+  parts.push({ g: new THREE.BoxGeometry(1.0, 0.14, 1.0), m: scHel_m4(0, 0.9, 0), c: ir });
+  parts.push({ g: new THREE.BoxGeometry(1.0, 1.6, 0.12), m: scHel_m4(0, 1.75, -0.45), c: ir });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push({ g: new THREE.BoxGeometry(0.1, 0.9, 0.1), m: scHel_m4(sx * 0.42, 0.45, sz * 0.42), c: ir });
+  for (const sx of [-1, 1]) parts.push({ g: new THREE.BoxGeometry(0.12, 0.12, 0.9), m: scHel_m4(sx * 0.5, 1.3, 0), c: ir });
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) {
+    parts.push({ g: new THREE.ConeGeometry(0.035, 0.16, 4), m: scHel_m4(-0.4 + i * 0.2, 1.05, -0.4 + j * 0.2), c: sp });
+    parts.push({ g: new THREE.ConeGeometry(0.035, 0.16, 4), m: scHel_m4(-0.4 + i * 0.2, 1.1 + j * 0.3, -0.37, Math.PI / 2, 0, 0), c: sp });
+  }
+  for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) parts.push({ g: new THREE.ConeGeometry(0.035, 0.16, 4), m: scHel_m4(sx * 0.5, 1.42, -0.35 + k * 0.23), c: sp });
+  parts.push({ g: new THREE.BoxGeometry(1.04, 0.08, 1.04), m: scHel_m4(0, 1.6, -0.0), c: 0x3a2a1a }); // straps
+  parts.push({ g: new THREE.BoxGeometry(0.9, 0.5, 0.02), m: scHel_m4(0, 1.3, -0.38), c: SCHEL_BLOOD });
+  parts.push({ g: new THREE.CircleGeometry(0.8, 9), m: scHel_m4(0, 0.03, 0.2, -Math.PI / 2, 0, 0), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_blockGeo() { // bloody chopping block with a basket of skulls
+  const parts = [];
+  parts.push({ g: new THREE.CylinderGeometry(0.55, 0.62, 0.9, 9), m: scHel_m4(0, 0.45, 0), c: 0x3a2414 });
+  parts.push({ g: new THREE.CylinderGeometry(0.56, 0.56, 0.04, 9), m: scHel_m4(0, 0.91, 0), c: 0x4a0404 });
+  parts.push({ g: new THREE.BoxGeometry(0.06, 0.7, 0.02), m: scHel_m4(0.3, 0.5, 0.55), c: SCHEL_BLOOD });
+  parts.push({ g: new THREE.CylinderGeometry(0.5, 0.38, 0.55, 9, 1, true), m: scHel_m4(1.2, 0.28, 0.3), c: 0x5a4022 });
+  for (let k = 0; k < 4; k++) parts.push({ g: new THREE.SphereGeometry(0.15, 7, 5), m: scHel_m4(1.1 + (k % 2) * 0.22, 0.5 + (k >> 1) * 0.12, 0.2 + (k % 3) * 0.12), c: SCHEL_BONE });
+  parts.push({ g: new THREE.CircleGeometry(1.1, 10), m: scHel_m4(0.2, 0.03, 0.2, -Math.PI / 2, 0, 0, 1.3, 1, 1), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_hooksGeo() { // a butcher's frame with meat hooks and remains
+  const parts = [], w = SCHEL_WOOD;
+  for (const sx of [-1, 1]) parts.push({ g: new THREE.BoxGeometry(0.22, 4.2, 0.22), m: scHel_m4(sx * 1.8, 2.1, 0), c: w });
+  parts.push({ g: new THREE.BoxGeometry(4.0, 0.25, 0.25), m: scHel_m4(0, 4.1, 0), c: w });
+  for (let k = 0; k < 4; k++) {
+    const x = -1.35 + k * 0.9;
+    parts.push({ g: new THREE.CylinderGeometry(0.02, 0.02, 0.5, 3), m: scHel_m4(x, 3.75, 0), c: SCHEL_IRON });
+    parts.push({ g: new THREE.TorusGeometry(0.12, 0.025, 3, 8, Math.PI * 1.4), m: scHel_m4(x, 3.42, 0, 0, Math.PI / 2, Math.PI), c: SCHEL_IRON });
+    if (k === 1) scHel_corpseParts(parts, scHel_m4(x, 3.35, 0, 0, 0.3, 0, 1, 0.95, 1));
+    else parts.push({ g: new THREE.BoxGeometry(0.35, 0.8 + (k % 2) * 0.3, 0.25), m: scHel_m4(x, 2.85 - (k % 2) * 0.15, 0, 0, k, 0.1), c: k % 2 ? 0x6a1010 : 0x7a2a20 });
+  }
+  parts.push({ g: new THREE.CircleGeometry(1.4, 10), m: scHel_m4(0, 0.03, 0, -Math.PI / 2, 0, 0, 1.5, 1, 1), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_pikeGeo() { // a spike with a skull on top
+  const parts = [];
+  parts.push({ g: new THREE.CylinderGeometry(0.05, 0.09, 3.2, 5), m: scHel_m4(0, 1.6, 0), c: 0x241a16 });
+  parts.push({ g: new THREE.ConeGeometry(0.06, 0.5, 4), m: scHel_m4(0, 3.55, 0), c: 0x8a8a8a });
+  parts.push({ g: new THREE.SphereGeometry(0.2, 8, 6), m: scHel_m4(0, 3.3, 0, 0, 0, 0, 0.9, 1, 1.1), c: SCHEL_BONE });
+  parts.push({ g: new THREE.BoxGeometry(0.2, 0.12, 0.16), m: scHel_m4(0, 3.12, 0.06), c: SCHEL_BONE });
+  for (const sx of [-1, 1]) parts.push({ g: new THREE.SphereGeometry(0.055, 5, 4), m: scHel_m4(sx * 0.07, 3.33, 0.17), c: 0x080404 });
+  parts.push({ g: new THREE.BoxGeometry(0.04, 0.9, 0.02), m: scHel_m4(0.03, 2.75, 0.07), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_bloodTex(api) {
+  const S = 256, c = api.canvas(S, S), g = c.getContext('2d'), R = scHel_rng(1313);
+  g.clearRect(0, 0, S, S);
+  for (let i = 0; i < 26; i++) {
+    const x = R() * S, y = R() * S, r = 4 + R() * 26, a = 0.55 + R() * 0.4;
+    g.fillStyle = 'rgba(' + (70 + R() * 50 | 0) + ',0,0,' + a + ')';
+    g.beginPath(); g.ellipse(x, y, r, r * (0.5 + R() * 0.7), R() * 3, 0, 6.3); g.fill();
+    for (let k = 0; k < 6; k++) { const aa = R() * 6.28, d = r * (1 + R()); g.beginPath(); g.arc(x + Math.cos(aa) * d, y + Math.sin(aa) * d, 1 + R() * 3, 0, 6.3); g.fill(); }
+  }
+  g.lineCap = 'round';
+  for (let i = 0; i < 10; i++) { // drag smears along v
+    const x = R() * S, y = R() * S; g.strokeStyle = 'rgba(80,0,0,' + (0.35 + R() * 0.3) + ')'; g.lineWidth = 3 + R() * 8;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (R() - 0.5) * 20, y + 40 + R() * 80); g.stroke();
+  }
+  return api.tex(c);
+}
+// the winged demon: body + legs (pivot at the hips) + one wing (mirrored for the other side). Faces +z, origin at the chest.
+function scHel_demonGeos() {
+  const sk = 0x2a0e0c, sk2 = 0x3c1410, hn = 0x8a7a60, cl = 0xd8ccb0;
+  const body = [], legs = [], wing = [];
+  body.push({ g: new THREE.CylinderGeometry(0.8, 0.5, 2.3, 8), m: scHel_m4(0, 0.2, 0), c: sk });
+  body.push({ g: new THREE.BoxGeometry(1.9, 0.7, 0.9), m: scHel_m4(0, 1.15, -0.05), c: sk2 });
+  body.push({ g: new THREE.BoxGeometry(0.9, 0.55, 0.65), m: scHel_m4(0, -1.05, 0), c: sk });
+  for (let k = 0; k < 4; k++) body.push({ g: new THREE.BoxGeometry(1.1 - k * 0.12, 0.06, 0.05), m: scHel_m4(0, 0.75 - k * 0.28, 0.66), c: 0x120606 });
+  body.push({ g: new THREE.DodecahedronGeometry(0.5, 0), m: scHel_m4(0, 1.95, 0.35, 0, 0, 0, 1, 1.1, 1.15), c: sk2 });
+  body.push({ g: new THREE.BoxGeometry(0.55, 0.3, 0.55), m: scHel_m4(0, 1.6, 0.75, 0.3, 0, 0), c: sk });
+  for (let k = 0; k < 5; k++) body.push({ g: new THREE.ConeGeometry(0.05, 0.25, 3), m: scHel_m4(-0.2 + k * 0.1, 1.42, 0.98, Math.PI, 0, 0), c: cl });
+  for (const sx of [-1, 1]) {
+    scHel_hornParts(body, sx, sx * 0.35, 2.25, 0.25, 0.55, hn);
+    const sh = [sx * 0.95, 1.25, 0], el = [sx * 1.6, 0.2, 0.55], hd = [sx * 1.15, -0.65, 1.25];
+    body.push({ g: new THREE.CylinderGeometry(0.2, 0.26, 1, 6), m: scHel_seg(...sh, ...el, 1), c: sk });
+    body.push({ g: new THREE.CylinderGeometry(0.14, 0.2, 1, 6), m: scHel_seg(...el, ...hd, 1), c: sk });
+    for (let k = 0; k < 3; k++) body.push({ g: new THREE.ConeGeometry(0.05, 0.55, 4), m: scHel_seg(hd[0], hd[1], hd[2], hd[0] + (k - 1) * 0.15, hd[1] - 0.35, hd[2] + 0.4, 1), c: cl });
+    // legs (separate mesh, pivot at the hips = local origin of the legs group placed at y -1.05)
+    const hip = [sx * 0.38, 0, 0], kn = [sx * 0.62, -0.95, 0.75], an = [sx * 0.5, -2.0, 0.15];
+    legs.push({ g: new THREE.CylinderGeometry(0.22, 0.3, 1, 6), m: scHel_seg(...hip, ...kn, 1), c: sk });
+    legs.push({ g: new THREE.CylinderGeometry(0.13, 0.2, 1, 6), m: scHel_seg(...kn, ...an, 1), c: sk });
+    for (let k = 0; k < 4; k++) { const a = (k - 1.5) * 0.5; legs.push({ g: new THREE.ConeGeometry(0.07, 0.7, 4), m: scHel_seg(an[0], an[1], an[2], an[0] + Math.sin(a) * 0.45, an[1] - 0.45, an[2] + Math.cos(a) * 0.45, 1), c: cl }); }
+  }
+  // spine spikes + tail
+  for (let k = 0; k < 5; k++) body.push({ g: new THREE.ConeGeometry(0.12, 0.5, 4), m: scHel_m4(0, 1.3 - k * 0.5, -0.55, -0.9, 0, 0), c: 0x120606 });
+  let p = [0, -1.1, -0.35], r = 0.22;
+  for (let k = 0; k < 7; k++) {
+    const n = [0, p[1] - 0.35 + k * 0.03, p[2] - 0.55];
+    body.push({ g: new THREE.CylinderGeometry(r * 0.8, r, 1, 5), m: scHel_seg(...p, ...n, 1), c: sk }); p = n; r *= 0.82;
+  }
+  body.push({ g: new THREE.ConeGeometry(0.3, 0.7, 3), m: scHel_seg(...p, p[0], p[1] + 0.1, p[2] - 0.6, 1), c: 0x120606 });
+  // right wing (local +x), pivot at the shoulder
+  const root = [0, 0, 0], arm = [2.6, 0.8, -0.3], wr = [4.8, 1.6, -0.8];
+  const tips = [[8.2, 0.6, -1.3], [7.6, -1.2, -1.6], [6.2, -2.7, -1.4], [4.0, -3.2, -1.0], [1.8, -2.4, -0.6]];
+  wing.push({ g: new THREE.CylinderGeometry(0.12, 0.2, 1, 5), m: scHel_seg(...root, ...arm, 1), c: sk });
+  wing.push({ g: new THREE.CylinderGeometry(0.08, 0.12, 1, 5), m: scHel_seg(...arm, ...wr, 1), c: sk });
+  wing.push({ g: new THREE.ConeGeometry(0.12, 0.6, 4), m: scHel_seg(...wr, wr[0] + 0.2, wr[1] + 0.6, wr[2], 1), c: cl });
+  for (const t of tips.slice(0, 4)) wing.push({ g: new THREE.CylinderGeometry(0.03, 0.07, 1, 4), m: scHel_seg(...wr, ...t, 1), c: sk });
+  const mp = [];
+  for (let i = 0; i < tips.length - 1; i++) { // scalloped membrane between the finger bones
+    const a = tips[i], b = tips[i + 1], m = [(a[0] + b[0]) / 2 * 0.72 + wr[0] * 0.28, (a[1] + b[1]) / 2 * 0.72 + wr[1] * 0.28, (a[2] + b[2]) / 2 * 0.72 + wr[2] * 0.28];
+    mp.push(...wr, ...a, ...m, ...wr, ...m, ...b);
+  }
+  mp.push(...root, ...wr, ...tips[4], ...root, ...arm, ...wr);
+  const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.Float32BufferAttribute(mp, 3)); mg.computeVertexNormals();
+  wing.push({ g: mg, m: new THREE.Matrix4(), c: 0x240504 });
+  return { body: scHel_merge(body), legs: scHel_merge(legs), wing: scHel_merge(wing) };
+}
+
 // ---------- build ----------
 function scHel_build(root, api) {
   const R = scHel_rng(666), TR = api.TRACK, L = TR.length, hw = TR.halfWidth;
   const upd = [], colliders = [];
-  let gateChains = [];
+  let gateChains = [], hangers = [];
+  const mistSpots = [], props = [];
   const reserve = []; // [x, z, r] spots already used by big scenery
   const free = (x, z, r) => { for (const q of reserve) if (Math.hypot(q[0] - x, q[1] - z) < q[2] + r) return false; return true; };
   const clearOfRoad = (x, z, d) => api.trackQuery(x, z).dist >= d;
 
   // shared materials
   const vcMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.05, side: THREE.DoubleSide });
+  // bodies and torture devices: a dull ember underglow keeps them readable in the dark
+  const gMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1, side: THREE.DoubleSide, emissive: 0x2c120c, emissiveIntensity: 1 });
   const obsMat = new THREE.MeshStandardMaterial({ color: 0x1a1220, roughness: 0.16, metalness: 0.55, emissive: 0x1a0305, emissiveIntensity: 1 });
   const boneMat = new THREE.MeshStandardMaterial({ color: 0xc9b790, roughness: 0.68, metalness: 0 });
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x4a4042, roughness: 0.4, metalness: 0.85 });
@@ -8785,6 +9510,34 @@ function scHel_build(root, api) {
     }
     for (const f of far) { const r = 26 + R() * 22; scHel_lavaLake(api, f[0], f[1], r, 0.45, LD, CS, out); reserve.push([f[0], f[1], r]); glowPts.push([f[0], scHel_terrY(f[0], f[1]) + 6, f[1], 90]); }
     reserve.push([186, -135, 24], [50, -73, 22]);
+    // lava seas: the whole road width turns to lava, only the narrow bridge (|lat| < SCHEL_BR_HW) crosses it
+    {
+      const half = [SCHEL_BR_HW, 3.6, 4.6, 6.2, 8.5, hw - 1, hw + 1.2, hw + 3, hw + 6, hw + 10, hw + 16, hw + 24, hw + 34];
+      const sm = (a, b, v) => { const k = Math.max(0, Math.min(1, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
+      for (const br of SCHEL_BRIDGES) {
+        const n = Math.ceil((br[1] - br[0]) * L / 2.5), rows = [];
+        for (let i = 0; i <= n; i++) {
+          const t = br[0] + (br[1] - br[0]) * i / n, s0 = api.trackSample(t), endD = Math.min(t - br[0], br[1] - t) * L;
+          const row = [], w = scHel_brW(SCHEL_BRIDGES.indexOf(br), t, L, hw), far = hw + 34, sc = (far - w) / (far - SCHEL_BR_HW);
+          const halfT = half.map(v => w + (v - SCHEL_BR_HW) * sc);
+          for (const sd of [-1, 1]) {
+            const lats = sd < 0 ? halfT.slice().reverse().map(v => -v) : halfT;
+            const seg = [];
+            for (const lat of lats) {
+              const a2 = Math.abs(lat), x = s0.x - s0.dz * lat, z = s0.z + s0.dx * lat, q = api.trackQuery(x, z);
+              let dt = Math.abs(q.t - t); if (dt > 0.5) dt = 1 - dt;
+              const y = a2 <= hw + 1.2 ? s0.y + 0.11 : scHel_terrY(x, z) + 0.45;
+              const c = (0.3 + 0.7 * sm(w, w + 2.8, a2)) * (0.35 + 0.65 * Math.min(1, endD / 5)) * (a2 > hw + 20 ? 1 - 0.7 * sm(hw + 20, hw + 34, a2) : 1);
+              seg.push({ x, z, y, ok: dt < 0.06 || q.dist >= hw + 2.5, u: x / CS, v: z / CS, c });
+            }
+            row.push(seg);
+          }
+          rows.push(row);
+        }
+        for (let i = 0; i < n; i++) for (let h = 0; h < 2; h++) for (let k = 0; k < half.length - 1; k++)
+          scHel_quad(rows[i][h][k], rows[i][h][k + 1], rows[i + 1][h][k], rows[i + 1][h][k + 1], out);
+      }
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(out.p, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(out.uv, 2));
@@ -8906,6 +9659,12 @@ function scHel_build(root, api) {
       spots.push([p.x, Math.min(scHel_terrY(p.x, p.z), p.y + 0.3) - 0.2, p.z]); reserve.push([p.x, p.z, 2.5]);
       colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 1.7, top: p.y + 5 });
     }
+    // fire braziers mark both ends of each narrow bridge
+    for (const br of SCHEL_BRIDGES) for (const t of [br[0] - 0.005, br[1] + 0.005]) for (const sd of [-1, 1]) {
+      const p = scHel_at(api, t, sd * (hw + 2.4));
+      spots.push([p.x, p.y - 0.4, p.z]); reserve.push([p.x, p.z, 2.5]);
+      colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 1.7, top: p.y + 5 });
+    }
     const base = new THREE.InstancedMesh(scHel_brazierGeo(), vcMat, spots.length);
     const f1 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.6, 1, 9, 1, true).translate(0, 0.5, 0), flameMat2, spots.length);
     const f2 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.0, 1, 9, 1, true).translate(0, 0.5, 0), flameMat, spots.length);
@@ -8985,7 +9744,7 @@ function scHel_build(root, api) {
     for (const sd of [-1, 1]) {
       for (let t = OPEN_T1; t < OPEN_T0 + 1 - 1e-9; t += step) {
         const u = t % 1, t2 = Math.min(t + step, OPEN_T0 + 1), u2 = t2 % 1;
-        if (inRange(u, RAIL_T0, RAIL_T1)) continue;
+        if (inRange(u, RAIL_T0, RAIL_T1) || scHel_inBridge(u, 0.004) >= 0 || scHel_inBridge(u - 0.003) >= 0) continue; // no walls on the narrow bridges
         const a = scHel_at(api, u, sd * WL), b = scHel_at(api, u2, sd * WL);
         const dx = b.x - a.x, dz = b.z - a.z, dy = b.y - a.y, h = Math.hypot(dx, dz) || 1;
         colliders.push({ kind: 'seg', ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.55, top: Math.max(a.y, b.y) + 3.5 });
@@ -9031,10 +9790,26 @@ function scHel_build(root, api) {
       M.push(scHel_m4(p.x, y, p.z, 0, yaw, 0));
       colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 1.4, top: y + 13 });
       const tip = scHel_at(api, t, sd * (hw + 1.4));
-      chains.push({ x: tip.x, z: tip.z, y: y + 12.0, n: 7 + (R() * 3 | 0) });
+      chains.push({ x: tip.x, z: tip.z, y: y + 12.0, n: 6 + (R() * 3 | 0), hang: M.length % 2 ? 'cage' : 'body', yaw: p.yaw + R() * 3 });
       reserve.push([p.x, p.z, 3]);
     }
     const inst = new THREE.InstancedMesh(scHel_gallowsGeo(), vcMat, M.length);
+    M.forEach((m, i) => inst.setMatrixAt(i, m)); inst.castShadow = true; root.add(inst);
+  }
+  // ===== overhead arches across the road with bodies hanging on chains =====
+  const gantryT = [0.120, 0.322, 0.725, 0.932];
+  {
+    const px = hw + 3.5, M = [];
+    for (const t of gantryT) {
+      const p = scHel_at(api, t, 0);
+      M.push(scHel_m4(p.x, p.y - 0.4, p.z, 0, p.yaw, 0));
+      for (const sd of [-1, 1]) { const w = scHel_at(api, t, sd * px); colliders.push({ kind: 'circle', x: w.x, z: w.z, r: 1.3, top: p.y + 18 }); reserve.push([w.x, w.z, 3]); }
+      for (const lat of [-6.5, 0.5, 6.2]) {
+        const a = scHel_at(api, t, lat);
+        chains.push({ x: a.x, z: a.z, y: p.y + 15.4, n: 4 + (R() * 3 | 0), hang: 'body', yaw: p.yaw + Math.PI + (R() - 0.5) * 1.2 });
+      }
+    }
+    const inst = new THREE.InstancedMesh(scHel_gantryGeo(px), vcMat, M.length);
     M.forEach((m, i) => inst.setMatrixAt(i, m)); inst.castShadow = true; root.add(inst);
   }
   {
@@ -9043,7 +9818,13 @@ function scHel_build(root, api) {
     const inst = new THREE.InstancedMesh(link, ironMat, total + 8);
     const hook = new THREE.InstancedMesh(new THREE.TorusGeometry(0.5, 0.13, 4, 8, Math.PI * 1.5), ironMat, chains.length);
     const m4 = new THREE.Matrix4();
-    chains.forEach((c, i) => { c.ph = R() * 6; });
+    let nB = 0, nC = 0;
+    chains.forEach((c, i) => { c.ph = R() * 6; if (c.hang === 'body') c.hi = nB++; else if (c.hang === 'cage') c.hi = nC++; });
+    const bodies = new THREE.InstancedMesh(scHel_corpseGeo(), gMat, Math.max(1, nB)), cages = new THREE.InstancedMesh(scHel_cageGeo(), gMat, Math.max(1, nC));
+    bodies.count = nB; cages.count = nC; root.add(bodies, cages);
+    const tint = new THREE.Color();
+    chains.forEach((c) => { if (c.hang === 'body') bodies.setColorAt(c.hi, tint.setHSL(0.08 + R() * 0.05, 0.2 + R() * 0.2, 0.55 + R() * 0.45)); });
+    hangers = chains.filter(c => c.hang === 'body');
     const pose = (time) => {
       let k = 0;
       chains.forEach((c, ci) => {
@@ -9053,9 +9834,16 @@ function scHel_build(root, api) {
           inst.setMatrixAt(k++, scHel_m4(c.x + Math.sin(sw) * d, c.y - d, c.z + Math.sin(sw2) * d, 0, j % 2 ? Math.PI / 2 : 0, sw, 1, 1, 1, m4));
         }
         const d = c.n * 0.58 + 0.2;
-        hook.setMatrixAt(ci, scHel_m4(c.x + Math.sin(sw) * d, c.y - d, c.z + Math.sin(sw2) * d, 0, 0, Math.PI, 1, 1, 1, m4));
+        const ex = c.x + Math.sin(sw) * d, ey = c.y - d, ez = c.z + Math.sin(sw2) * d;
+        hook.setMatrixAt(ci, scHel_m4(ex, ey, ez, 0, 0, Math.PI, 1, 1, 1, m4));
+        if (c.hang) {
+          const yaw = c.yaw + 0.35 * Math.sin(time * 0.37 + c.ph);
+          (c.hang === 'body' ? bodies : cages).setMatrixAt(c.hi, scHel_m4(ex, ey - 0.25, ez, sw2, yaw, sw, c.hang === 'body' ? 1.8 : 1.4, undefined, undefined, m4));
+          c.fx = ex + Math.sin(sw) * 4; c.fy = ey - 4.3; c.fz = ez + Math.sin(sw2) * 4; // feet (blood drips)
+        }
       });
       inst.count = k; inst.instanceMatrix.needsUpdate = true; hook.instanceMatrix.needsUpdate = true;
+      bodies.instanceMatrix.needsUpdate = true; cages.instanceMatrix.needsUpdate = true;
     };
     pose(0); root.add(inst, hook);
     let acc = 0;
@@ -9083,6 +9871,112 @@ function scHel_build(root, api) {
     inst.count = n; inst.receiveShadow = true; root.add(inst);
   }
 
+  // ===== round 3: torture grounds beside the road, skull pikes, blood =====
+  const bloodPools = []; // [x, y, z, r]
+  {
+    const types = { maiden: scHel_maidenGeo(), rack: scHel_rackGeo(), wheel: scHel_wheelGeo(), pillory: scHel_pilloryGeo(), chair: scHel_chairGeo(), block: scHel_blockGeo(), hooks: scHel_hooksGeo() };
+    const spots = [[0.035, 1, 'maiden'], [0.042, -1, 'pillory'], [0.098, 1, 'wheel'], [0.135, -1, 'rack'], [0.205, 1, 'chair'], [0.222, -1, 'block'],
+      [0.300, -1, 'rack'], [0.312, 1, 'hooks'], [0.345, -1, 'maiden'], [0.372, 1, 'wheel'], [0.622, -1, 'pillory'], [0.712, 1, 'rack'], [0.738, -1, 'chair'],
+      [0.770, 1, 'maiden'], [0.790, -1, 'hooks'], [0.886, 1, 'hooks'], [0.902, -1, 'wheel'], [0.946, -1, 'block'], [0.966, 1, 'chair']];
+    const M = {}; for (const k in types) M[k] = [];
+    for (const [t0, sd, type] of spots) {
+      for (const dtt of [0, 0.006, -0.006, 0.012, -0.012]) {
+        const t = t0 + dtt, lat = sd * (hw + 6.5 + R() * 2.5), p = scHel_at(api, t, lat);
+        if (!clearOfRoad(p.x, p.z, hw + 5) || !free(p.x, p.z, 3.2)) continue;
+        const y = Math.min(scHel_terrY(p.x, p.z), p.y + 0.3) - 0.05;
+        props.push([type, +p.x.toFixed(1), +p.z.toFixed(1), +t.toFixed(3), sd]);
+        M[type].push(scHel_m4(p.x, y, p.z, 0, p.yaw + (sd > 0 ? Math.PI / 2 : -Math.PI / 2) + (R() - 0.5) * 0.5, 0, 1.6));
+        colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 2.0, top: y + 5 });
+        reserve.push([p.x, p.z, 3.4]);
+        bloodPools.push([p.x + (R() - 0.5) * 3, p.z + (R() - 0.5) * 3, 1.0 + R() * 1.4]);
+        mistSpots.push([p.x, y, p.z]);
+        break;
+      }
+    }
+    for (const k in types) { if (!M[k].length) continue; const im = new THREE.InstancedMesh(types[k], gMat, M[k].length); M[k].forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = true; root.add(im); }
+    // rows of skull pikes along the road
+    const pikes = [];
+    for (const [t0, t1, sides] of [[0.022, 0.058, [-1, 1]], [0.196, 0.238, [-1, 1]], [0.865, 0.905, [-1]], [0.705, 0.73, [1]], [0.33, 0.36, [1]]]) for (const sd of sides) for (let t = t0; t < t1; t += 4.5 / L) {
+      const p = scHel_at(api, t, sd * (hw + 4.6 + R() * 0.8));
+      if (!clearOfRoad(p.x, p.z, hw + 3.5) || !free(p.x, p.z, 1)) continue;
+      pikes.push(scHel_m4(p.x, Math.min(scHel_terrY(p.x, p.z), p.y + 0.3) - 0.2, p.z, (R() - 0.5) * 0.25, R() * 6.28, (R() - 0.5) * 0.25, 1.1 + R() * 0.3));
+    }
+    const pm = new THREE.InstancedMesh(scHel_pikeGeo(), gMat, Math.max(1, pikes.length)); pm.count = pikes.length; pikes.forEach((m, i) => pm.setMatrixAt(i, m)); root.add(pm);
+    // glossy blood pools on the ground (devices, under the gallows bodies)
+    for (const c of hangers) if (api.trackQuery(c.x, c.z).dist > hw) bloodPools.push([c.x + (R() - 0.5), c.z + (R() - 0.5), 1.2 + R()]);
+    const pg = new THREE.CircleGeometry(1, 12), pa = pg.attributes.position;
+    for (let i = 1; i < pa.count; i++) { const k = 0.7 + 0.5 * Math.sin(i * 2.7) * Math.sin(i * 1.3); pa.setX(i, pa.getX(i) * k); pa.setY(i, pa.getY(i) * k); }
+    pg.rotateX(-Math.PI / 2);
+    const poolMat = world_polyOff(new THREE.MeshStandardMaterial({ color: 0x2e0202, roughness: 0.12, metalness: 0.35, emissive: 0x120000 }), 2);
+    const pools = new THREE.InstancedMesh(pg, poolMat, bloodPools.length);
+    bloodPools.forEach((b, i) => pools.setMatrixAt(i, scHel_m4(b[0], scHel_terrY(b[0], b[1]) + 0.07, b[1], 0, R() * 6, 0, b[2], 1, b[2] * (0.6 + R() * 0.5))));
+    root.add(pools);
+    // blood on the road: under the hanging bodies, smeared along the edges, drag marks
+    const bt = scHel_bloodTex(api), geos = [];
+    for (const t of gantryT) geos.push(api.strip(t - 7 / L, t + 7 / L, -9, 9, 0.1, 6, 18));
+    for (const [t0, t1] of [[0.02, 0.06], [0.205, 0.235], [0.30, 0.335], [0.70, 0.74], [0.875, 0.90], [0.925, 0.955]]) {
+      geos.push(api.strip(t0, t1, -hw, -hw + 3, 0.1, Math.ceil((t1 - t0) * L / 3), 12));
+      geos.push(api.strip(t0 + 0.004, t1 - 0.002, hw - 3, hw, 0.1, Math.ceil((t1 - t0) * L / 3), 12));
+    }
+    const bm = world_polyOff(new THREE.MeshStandardMaterial({ map: bt, transparent: true, depthWrite: false, roughness: 0.25, metalness: 0.2, color: 0xffffff }), 3);
+    root.add(new THREE.Mesh(scHel_cat(geos), bm));
+  }
+  // ===== round 3: the narrow bridges over the lava seas (stone spine, white-hot edges, bone knobs) =====
+  {
+    const deckTex = scHel_roadTex(api);
+    const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, color: 0xb8a8a0, roughness: 0.85, metalness: 0.05 });
+    const edgeMat = new THREE.MeshBasicMaterial({ color: 0xfff0c0 });
+    const haloMat = new THREE.MeshBasicMaterial({ color: 0xff7a30, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending });
+    const deck = [], edge = [], halo = [], knobs = [];
+    for (const br of SCHEL_BRIDGES) {
+      const segs = Math.ceil((br[1] - br[0]) * L / 2), t0 = br[0] - 0.0015, t1 = br[1] + 0.0015;
+      deck.push(api.strip(t0, t1, -SCHEL_BR_HW, SCHEL_BR_HW, 0.17, segs, 4 * SCHEL_BR_HW));
+      for (const sd of [-1, 1]) {
+        const a = sd * SCHEL_BR_HW, b = sd * (SCHEL_BR_HW - 0.38);
+        edge.push(api.strip(t0, t1, Math.min(a, b), Math.max(a, b), 0.2, segs, 10));
+        halo.push(api.strip(t0, t1, Math.min(a, a + sd * 1.1), Math.max(a, a + sd * 1.1), 0.16, segs, 10));
+        for (let t = br[0]; t <= br[1]; t += 5 / L) { const p = scHel_at(api, t, sd * (SCHEL_BR_HW + 0.2)); knobs.push(scHel_m4(p.x, p.y + 0.15, p.z, 0, p.yaw, 0)); }
+      }
+    }
+    const dm = new THREE.Mesh(scHel_cat(deck), world_polyOff(deckMat, 6)); dm.receiveShadow = true;
+    root.add(dm, new THREE.Mesh(scHel_cat(edge), world_polyOff(edgeMat, 7)), new THREE.Mesh(scHel_cat(halo), world_polyOff(haloMat, 6)));
+    const kg = new THREE.SphereGeometry(0.32, 7, 5); kg.scale(1, 0.8, 1.6);
+    const km = new THREE.InstancedMesh(kg, boneMat, knobs.length); knobs.forEach((m, i) => km.setMatrixAt(i, m)); root.add(km);
+    upd.push((dt, time) => { haloMat.opacity = 0.35 + 0.15 * Math.sin(time * 4); });
+    for (const br of SCHEL_BRIDGES) { const p = scHel_at(api, (br[0] + br[1]) / 2, 0); glowPts.push([p.x, p.y + 6, p.z, 95]); }
+  }
+  // ===== round 3: blood dripping from the hanging bodies + red mist =====
+  {
+    const ND = 160, pos = new Float32Array(ND * 3), vy = new Float32Array(ND), own = new Int16Array(ND);
+    const body = hangers.filter(c => c.hang === 'body');
+    for (const c of body) c.gy = api.groundHeight(c.x, c.z);
+    for (let i = 0; i < ND; i++) { own[i] = i % Math.max(1, body.length); pos[i * 3 + 1] = -999; vy[i] = -R() * 8; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const drips = new THREE.Points(g, new THREE.PointsMaterial({ color: 0x8a0606, size: 0.32, transparent: true, opacity: 0.9, depthWrite: false }));
+    drips.frustumCulled = false; root.add(drips);
+    upd.push((dt) => {
+      if (!body.length) return;
+      const d = Math.min(dt, 0.05);
+      for (let i = 0; i < ND; i++) {
+        const c = body[own[i]], j = i * 3;
+        if (c.fy == null) continue;
+        if (pos[j + 1] < c.gy || pos[j + 1] < -900) { if (R() < 0.04) { pos[j] = c.fx + (R() - 0.5) * 0.5; pos[j + 1] = c.fy + R() * 1.5; pos[j + 2] = c.fz + (R() - 0.5) * 0.5; vy[i] = 0; } else { pos[j + 1] = -999; continue; } }
+        vy[i] -= 18 * d; pos[j + 1] += vy[i] * d;
+      }
+      g.attributes.position.needsUpdate = true;
+    });
+    // red mist drifting low around the torture grounds and under the arches
+    for (const t of gantryT) { const p = scHel_at(api, t, 0); mistSpots.push([p.x, p.y, p.z]); }
+    const NM = Math.min(240, mistSpots.length * 12), mp = new Float32Array(NM * 3), base = new Float32Array(NM * 3), ph = new Float32Array(NM);
+    for (let i = 0; i < NM; i++) { const s0 = mistSpots[i % mistSpots.length]; base[i * 3] = s0[0] + (R() - 0.5) * 22; base[i * 3 + 1] = s0[1] + 0.8 + R() * 3; base[i * 3 + 2] = s0[2] + (R() - 0.5) * 22; ph[i] = R() * 6.28; }
+    const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(mp, 3));
+    const mist = new THREE.Points(mg, new THREE.PointsMaterial({ color: 0x7a0806, size: 16, map: scHel_soft(api, 'rgba(255,255,255,0.55)', 'rgba(255,255,255,0)'), transparent: true, opacity: 0.32, depthWrite: false }));
+    mist.frustumCulled = false; root.add(mist);
+    upd.push((dt, time) => {
+      for (let i = 0; i < NM; i++) { const j = i * 3; mp[j] = base[j] + Math.sin(time * 0.2 + ph[i]) * 4; mp[j + 1] = base[j + 1] + Math.sin(time * 0.5 + ph[i] * 2) * 0.6; mp[j + 2] = base[j + 2] + Math.cos(time * 0.17 + ph[i]) * 4; }
+      mg.attributes.position.needsUpdate = true;
+    });
+  }
   // ===== soft glows (one Points cloud) =====
   {
     const gp = glowPts, small = [], big = [];
@@ -9294,27 +10188,233 @@ function scHel_build(root, api) {
     });
   }
 
-  const reset = scHel_build.reset, step = scHel_build.step;
+  // ===== round 3: the winged demon hunt, lava-bridge falls, crush effects, ambient horror =====
+  const stats = { grabs: 0, crushes: 0, lavaFalls: 0, demon: 'off', meter: 0 };
+  const smokeSoft = scHel_soft(api, 'rgba(255,255,255,0.85)', 'rgba(255,255,255,0)');
+  const mkPool = (N, add, size) => {
+    const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), vel = new Float32Array(N * 3), life = new Float32Array(N);
+    for (let i = 0; i < N; i++) pos[i * 3 + 1] = -999;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const p = new THREE.Points(g, new THREE.PointsMaterial({ size, map: add ? glowTex : smokeSoft, vertexColors: true, transparent: true, depthWrite: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, opacity: add ? 1 : 0.85 }));
+    p.frustumCulled = false; root.add(p);
+    let next = 0, live = 0;
+    return {
+      emit(x, y, z, vx, vy, vz, l, r, gg, b) { const i = next++ % N, j = i * 3; pos[j] = x; pos[j + 1] = y; pos[j + 2] = z; vel[j] = vx; vel[j + 1] = vy; vel[j + 2] = vz; life[i] = l; col[j] = r; col[j + 1] = gg; col[j + 2] = b; live = 1; },
+      update(dt, grav) {
+        if (!live) return; let any = 0;
+        for (let i = 0; i < N; i++) {
+          if (life[i] <= 0) continue; life[i] -= dt; const j = i * 3;
+          if (life[i] <= 0) { pos[j + 1] = -999; continue; } any = 1;
+          vel[j + 1] -= grav * dt; pos[j] += vel[j] * dt; pos[j + 1] += vel[j + 1] * dt; pos[j + 2] += vel[j + 2] * dt;
+        }
+        live = any; g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true;
+      },
+      clear() { life.fill(0); for (let i = 0; i < N; i++) pos[i * 3 + 1] = -999; g.attributes.position.needsUpdate = true; live = 0; }
+    };
+  };
+  const sparkP = mkPool(260, true, 0.9), smokeP = mkPool(200, false, 3.2);
+  // --- the demon (body, legs with talons, two bat wings, burning eyes, a red halo so it reads through the fog) ---
+  const DG = scHel_demonGeos();
+  const dMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.1, emissive: 0x1c0402, emissiveIntensity: 1, side: THREE.DoubleSide });
+  const demon = new THREE.Group(), dIn = new THREE.Group(); demon.rotation.order = 'YXZ'; demon.visible = false;
+  const dBody = new THREE.Mesh(DG.body, dMat), dLegs = new THREE.Mesh(DG.legs, dMat); dLegs.position.y = -1.05;
+  const wingR = new THREE.Mesh(DG.wing, dMat), wingL = new THREE.Mesh(DG.wing, dMat);
+  wingR.position.set(0.75, 1.3, -0.35); wingL.position.set(-0.75, 1.3, -0.35); wingL.scale.x = -1;
+  dBody.castShadow = wingR.castShadow = wingL.castShadow = true;
+  const dEyeMat = new THREE.MeshBasicMaterial({ color: 0xffd040 });
+  for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 5), dEyeMat); e.position.set(sx * 0.2, 2.02, 0.8); dIn.add(e); }
+  dIn.add(dBody, dLegs, wingR, wingL); dIn.scale.setScalar(1.15);
+  const dHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff2a10, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
+  dHalo.scale.set(16, 12, 1); dHalo.position.set(0, 1, -1.5);
+  demon.add(dIn, dHalo); root.add(demon);
+  const D = { st: 'off', timer: 0, meter: 0, idx: -1, done: -1, cd: 0, crush: 0, carry: null, wingT: 0, bar: -1, dropT: 0, leaveT: 0, P: null,
+    pos: new THREE.Vector3(), from: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, pitch: 0, lastStep: -1 };
+  let squash = null;
+  const sink = new Map();
+  const thrOf = (P) => 0.75 * 50 * (P.capScale || 1);
+  const leave = (fx) => { if (D.st !== 'off') { D.leaveT = 2.5; D.vel.set(Math.sin(D.yaw) * 18, 16, Math.cos(D.yaw) * 18); } D.st = 'off'; D.meter = 0; D.bar = -1; fx.status('demon', null); };
+  const showMeter = (fx) => {
+    const b = Math.round(D.meter * 10);
+    if (b === D.bar) return; D.bar = b;
+    fx.status('demon', 'DEMON ' + '■'.repeat(b) + '□'.repeat(10 - b), b >= 7 ? '#ff3020' : b >= 4 ? '#ff9a30' : '#ffd060');
+  };
+  const burst = (x, y, z, n, fire) => {
+    for (let i = 0; i < n; i++) {
+      const a = R() * 6.28, v = 3 + R() * 9;
+      sparkP.emit(x, y + 0.4, z, Math.cos(a) * v, 3 + R() * 9, Math.sin(a) * v, 0.5 + R() * 0.7, 1, fire ? 0.45 : 0.75, fire ? 0.1 : 0.3);
+      if (i % 2 === 0) smokeP.emit(x + (R() - 0.5) * 2, y + 0.5, z + (R() - 0.5) * 2, Math.cos(a) * v * 0.5, 2 + R() * 6, Math.sin(a) * v * 0.5, 0.8 + R() * 0.8, 0.12 + R() * 0.1, 0.04, 0.03);
+    }
+  };
+  const crush = (P, fx) => {
+    D.crush++; stats.crushes = D.crush; D.cd = 6; D.st = 'off';
+    const label = 'CRUSHED ' + D.crush + '/3';
+    if (!fx.hit(P, { stun: 1.3, keep: 0, label, color: '#ff2a2a', cooldown: 1.0 })) fx.toast(P, label, '#ff2a2a');
+    fx.cue('hel_crush');
+    fx.status('crush', '☠ ' + D.crush + '/3', '#ff4d4d');
+    burst(P.x, P.y, P.z, 60, false);
+    if (P.mesh) squash = { car: P, k: 0, base: squash ? squash.base : P.mesh.scale.y };
+    if (D.crush >= 3) fx.fail(P, 'Crushed by a demon three times');
+  };
+  const demonStep = (dt, cars, fx) => {
+    const P = fx.player; if (!P) return;
+    D.P = P; D.lastStep = performance.now();
+    if (D.cd > 0) D.cd -= dt;
+    const q = api.trackQuery(P.x, P.z);
+    let si = -1; for (let i = 0; i < SCHEL_DEMON.length; i++) if (q.t >= SCHEL_DEMON[i][0] && q.t <= SCHEL_DEMON[i][1]) si = i;
+    if (si === 0 && fx.raceTime < 8) si = -1;          // never right off the starting grid
+    if (si < 0 && D.st === 'off') D.done = -1;          // out of every stretch: the next one can hunt again
+    const blocked = !!(P.held || P.stun > 0 || P.penaltyT > 0 || P.ghostT > 0 || P.finished || sink.has(P));
+    switch (D.st) {
+      case 'off':
+        if (si >= 0 && si !== D.done && D.cd <= 0 && !blocked && q.t - SCHEL_DEMON[si][0] < 0.4 * (SCHEL_DEMON[si][1] - SCHEL_DEMON[si][0])) { // only from the start of a stretch
+          D.st = 'swoop'; D.timer = 1.2; D.meter = 0; D.idx = D.done = si; D.bar = -1; D.wingT = 0.3;
+          const fx0 = Math.sin(P.angle), fz0 = Math.cos(P.angle);
+          D.from.set(P.x - fx0 * 50, P.y + 42, P.z - fz0 * 50); D.pos.copy(D.from);
+          fx.cue('hel_shriek'); fx.toast(P, 'A DEMON HUNTS YOU: GO FAST!', '#ff3a2a');
+        }
+        break;
+      case 'swoop': case 'chase':
+        if (si !== D.idx || P.finished) { leave(fx); break; }
+        if (D.st === 'swoop') { D.timer -= dt; if (D.timer <= 0) D.st = 'chase'; }
+        else if (!blocked && !P.airborne) D.meter = Math.max(0, Math.min(1, D.meter + (P.speed < thrOf(P) ? dt / SCHEL_D_FILL : -dt / SCHEL_D_DRAIN)));
+        showMeter(fx);
+        D.wingT -= dt; if (D.wingT <= 0) { D.wingT = 0.6; fx.cue('hel_wing'); }
+        if (D.st === 'chase' && D.meter >= 1 && !blocked) { D.st = 'dive'; D.timer = 0.45; fx.status('demon', null); fx.cue('hel_shriek'); }
+        break;
+      case 'dive':
+        if (blocked) { leave(fx); break; }
+        D.timer -= dt;
+        if (D.timer <= 0) { D.carry = { t0: q.t, lat0: q.lateral, k: 0, x: P.x, y: P.y, z: P.z, yaw: P.angle }; D.st = 'carry'; stats.grabs++; fx.toast(P, 'THE DEMON HAS YOU!', '#ff3a2a'); }
+        break;
+      case 'carry': {
+        const C = D.carry; C.k += dt / SCHEL_D_CARRY;
+        const k = Math.min(1, C.k), e = k * k * (3 - 2 * k), lift = 1 - Math.pow(1 - Math.min(1, k * 1.25), 2);
+        const p = scHel_at(api, C.t0 + 36 * e / L, C.lat0 * (1 - e));   // fly along the road, drift to the centre line
+        C.x = p.x; C.z = p.z; C.y = p.y + 0.6 + SCHEL_D_LIFT * lift; C.yaw = p.yaw;
+        fx.hold(P, { x: C.x, y: C.y, z: C.z, angle: p.yaw + 0.3 * Math.sin(fx.raceTime * 5) });
+        D.wingT -= dt; if (D.wingT <= 0) { D.wingT = 0.42; fx.cue('hel_wing'); }
+        if (C.k >= 1) { fx.release(P, -10); D.st = 'drop'; D.dropT = 0; D.leaveT = 2.5; D.vel.set(Math.sin(C.yaw) * 14, 18, Math.cos(C.yaw) * 14); fx.cue('hel_shriek'); }
+        break;
+      }
+      case 'drop':
+        D.dropT += dt;
+        if ((!P.airborne && !P.held && D.dropT > 0.1) || D.dropT > 4) crush(P, fx);
+        break;
+    }
+    stats.demon = D.st; stats.meter = D.meter;
+  };
+  // --- lava-bridge falls (every car) + gentle steering help for the rivals on the bridges ---
+  const nudge = (car, q, dt) => {
+    if (car._ai) { car.aiLane = 0; car._ai.laneT = Math.max(car._ai.laneT || 0, 1.5); }
+    const s = api.trackSample(q.t), rx = -s.dz, rz = s.dx, vl = car.vx * rx + car.vz * rz;
+    const dv = (Math.max(-5, Math.min(5, -q.lateral * 1.8)) - vl) * Math.min(1, 4 * dt);
+    car.vx += rx * dv; car.vz += rz * dv;
+    const k = Math.max(-0.5, Math.min(0.5, q.lateral * 0.12)), dx = s.dx - rx * k, dz = s.dz - rz * k;
+    let da = Math.atan2(dx, dz) - car.angle; da = Math.atan2(Math.sin(da), Math.cos(da));
+    if (Math.abs(da) < 1.2) car.angle += da * Math.min(1, 3 * dt);
+  };
+  const lavaStep = (dt, cars, fx) => {
+    for (const car of cars) {
+      const S = sink.get(car);
+      if (S) {
+        S.k += dt; const k = Math.min(1, S.k / 0.6);
+        fx.hold(car, { x: S.x, y: S.y - 2.4 * k, z: S.z, angle: S.a + 0.5 * k });
+        if (R() < 0.8) { sparkP.emit(S.x + (R() - 0.5) * 3, S.y + 0.2, S.z + (R() - 0.5) * 3, (R() - 0.5) * 3, 4 + R() * 6, (R() - 0.5) * 3, 0.6, 1, 0.5, 0.1); smokeP.emit(S.x + (R() - 0.5) * 2, S.y + 0.6, S.z + (R() - 0.5) * 2, 0, 3 + R() * 2, 0, 1.2, 0.1, 0.06, 0.05); }
+        if (S.k >= 0.6) { sink.delete(car); stats.lavaFalls++; if (!fx.respawn(car, 'FELL INTO THE LAVA')) fx.release(car, 0); car.burn = 0; }
+        continue;
+      }
+      if (car.held || car.airborne || car.finished || car.penaltyT > 0) continue;
+      const q = api.trackQuery(car.x, car.z);
+      if (!car.isPlayer && scHel_inBridge(q.t, 70 / L) >= 0) nudge(car, q, dt);
+      const bi = scHel_inBridge(q.t);
+      if (bi < 0 || Math.abs(q.lateral) <= scHel_brW(bi, q.t, L, hw) + 0.45) continue;
+      sink.set(car, { k: 0, x: car.x, y: car.y, z: car.z, a: car.angle });
+      car.burn = 1.5; burst(car.x, car.y, car.z, 24, true);
+      if (car.isPlayer) { fx.cue('hel_sizzle'); fx.toast(car, 'INTO THE LAVA!', '#ff6a2a'); }
+    }
+  };
+  // --- ambient: distant screams, chains clanking under the arches ---
+  const amb = { scream: 6, arch: -1 };
+  const ambientStep = (dt, cars, fx) => {
+    const P = fx.player; if (!P) return;
+    amb.scream -= dt; if (amb.scream <= 0) { amb.scream = 9 + R() * 8; fx.cue('hel_scream'); }
+    let near = -1; for (let i = 0; i < gantryT.length; i++) { const g = scHel_at(api, gantryT[i], 0); if (Math.hypot(g.x - P.x, g.z - P.z) < 28) near = i; }
+    if (near >= 0 && near !== amb.arch) fx.cue('hel_chain');
+    amb.arch = near;
+  };
+  // --- visuals: demon flight, effects, crush squash ---
+  const dTmp = new THREE.Vector3();
+  upd.push((dt, time) => {
+    const d = Math.min(dt, 0.05);
+    sparkP.update(d, 14); smokeP.update(d, -1.5);
+    if (squash) {
+      squash.k += d; const k = squash.k, s = k < 0.12 ? 1 - 0.5 * k / 0.12 : k < 1.3 ? 0.5 + 0.5 * (k - 0.12) / 1.18 : 1;
+      if (squash.car.mesh) squash.car.mesh.scale.y = squash.base * s;
+      if (k >= 1.3) squash = null;
+    }
+    const P = D.P, menu = D.st === 'off' && D.leaveT <= 0 && (D.lastStep < 0 || performance.now() - D.lastStep > 600); // the menu (or a pause between hunts)
+    let flap = 7, reach = 0;
+    if (menu) { // the menu: the demon circles high over the gate of hell
+      const g = scHel_at(api, 0.0, 0), a = time * 0.25;
+      demon.visible = true; D.pos.set(g.x + Math.cos(a) * 55, g.y + 42 + 4 * Math.sin(time * 0.9), g.z + Math.sin(a) * 55);
+      D.yaw = Math.atan2(-Math.sin(a), Math.cos(a)); D.pitch = 0.2; flap = 5;
+    } else if (D.st === 'off' || D.st === 'drop') {
+      if (D.leaveT > 0) { D.leaveT -= d; D.pos.addScaledVector(D.vel, d); D.vel.y += 6 * d; D.pitch = -0.3; demon.visible = true; flap = 10; }
+      else demon.visible = false;
+    } else if (P) {
+      demon.visible = true;
+      const fx0 = Math.sin(P.angle), fz0 = Math.cos(P.angle), side = Math.sin(time * 0.8) * 3;
+      if (D.st === 'carry') {
+        const C = D.carry; D.pos.set(C.x + Math.sin(C.yaw) * 3.0, C.y + 4.0, C.z + Math.cos(C.yaw) * 3.0); D.yaw = C.yaw; D.pitch = 0.25; flap = 10; reach = 0.35;
+      } else {
+        const low = D.meter * 4;  // it sinks lower as the meter fills
+        dTmp.set(P.x + fx0 * (18 + 2 * Math.sin(time * 1.3)) + fz0 * side, P.y + 7.5 - low * 0.6 + 1.0 * Math.sin(time * 2.1), P.z + fz0 * (18 + 2 * Math.sin(time * 1.3)) - fx0 * side);
+        if (D.st === 'dive') { dTmp.set(P.x, P.y + 4.6, P.z); D.pos.lerp(dTmp, 1 - Math.exp(-12 * d)); reach = -0.5; flap = 12; }
+        else if (D.st === 'swoop') { const k = 1 - Math.max(0, D.timer) / 1.2, e = k * k * (3 - 2 * k); D.pos.copy(D.from).lerp(dTmp, e); flap = 9; }
+        else D.pos.lerp(dTmp, 1 - Math.exp(-4 * d));
+        D.yaw = P.angle; D.pitch = D.st === 'dive' ? 0.6 : 0.35;
+      }
+    }
+    if (demon.visible) {
+      demon.position.copy(D.pos); demon.rotation.set(D.pitch, D.yaw, 0.12 * Math.sin(time * 1.7));
+      const f = 0.15 + 0.7 * Math.sin(time * flap);
+      wingR.rotation.set(0, 0.25 * Math.cos(time * flap), f); wingL.rotation.set(0, -0.25 * Math.cos(time * flap), -f);
+      dLegs.rotation.x = reach + 0.1 * Math.sin(time * 3);
+      dEyeMat.color.setRGB(1, 0.7 + 0.3 * Math.sin(time * 9), 0.2);
+      dHalo.material.opacity = 0.35 + 0.15 * Math.sin(time * 5);
+    }
+  });
+  const steps = [scHel_build.step, demonStep, lavaStep, ambientStep];
+  const resetGeysers = scHel_build.reset;
+  const resetAllRound3 = () => {
+    resetGeysers();
+    D.st = 'off'; D.meter = 0; D.done = -1; D.cd = 0; D.crush = 0; D.carry = null; D.leaveT = 0; D.bar = -1; demon.visible = false;
+    for (const car of sink.keys()) if (car.held) car.held = null;
+    sink.clear(); sparkP.clear(); smokeP.clear();
+    if (squash && squash.car.mesh) squash.car.mesh.scale.y = squash.base; squash = null;
+    stats.grabs = stats.crushes = stats.lavaFalls = 0; stats.demon = 'off'; stats.meter = 0; amb.scream = 6; amb.arch = -1;
+  };
   return {
     colliders,
     update(dt, time, focus) { for (const u of upd) u(dt, time, focus); },
-    step, reset,
-    geysers // exposed for tests
+    step(dt, cars, fx) { for (const f of steps) f(dt, cars, fx); },
+    reset: resetAllRound3,
+    geysers, stats, demon: D, props // exposed for tests
   };
 }
 
 worldRegisterScene({
-  id: 'hell', name: 'Hell', desc: 'Through the gate of hell: lava rivers, fire geysers and a leap over the chasm',
+  id: 'hell', name: 'Hell', desc: 'Through the gate of hell: lava seas, narrow bridges, fire geysers and a demon that hunts the slow',
   sw: ['#1a0504', '#ff5a10', '#ffb030', '#3a1210', '#c9b790'],
   pts: SCHEL_PTS,
   layout: SCHEL_LAYOUT,
   theme: {
-    sky: 0x1a0504, fog: [0x4a1208, 50, 520], road: 'stone', edge: 'custom', edgeColors: [0xfff0c0, 0xfff0c0], // white-hot edge lines read against the orange lava
-    skyDome: [0x0a0203, 0x6a1a08], sunGlow: [0xff4a18, 0.9],
-    hemi: [0xff8a60, 0x3a0a04, 0.95], amb: [0x6a2418, 0.55], sun: [0xff7040, 1.35, [-300, 150, -210]],
-    ramp: { grass: 0x2a1512, grass2: 0x3d1a10, rock: 0x1b1312, rock2: 0x2e1c18, snow: 0x5a4844, rockH: [30, 70], rockHK: 1, rockSlope: [0.4, 0.8], snowH: [95, 130], snowKill: 0.5 },
+    sky: 0x0e0302, fog: [0x2a0805, 40, 470], road: 'stone', edge: 'custom', edgeColors: [0xfff0c0, 0xfff0c0], // white-hot edge lines read against the orange lava
+    skyDome: [0x040101, 0x3e0d06], sunGlow: [0xff3a10, 0.7],
+    hemi: [0xff6a40, 0x240604, 0.55], amb: [0x4a1410, 0.3], sun: [0xff5a30, 0.9, [-300, 150, -210]],
+    ramp: { grass: 0x22100e, grass2: 0x33140c, rock: 0x150f0e, rock2: 0x261614, snow: 0x463834, rockH: [30, 70], rockHK: 1, rockSlope: [0.4, 0.8], snowH: [95, 130], snowKill: 0.5 },
     roadTex: () => scHel_roadTex({ canvas: world_canvas, tex: world_tex }), roadVS: 4 * SCHEL_HW,
-    roadEmissive: 0xffffff, roadEmissiveK: 0.55,
+    roadEmissive: 0xffffff, roadEmissiveK: 0.5,
     roadRough: 0.75, roadMetal: 0.1,
     skin: { body: 0x1a1216, metal: 0.4, tip: 0xff5a18, ring: 0xc9b790, crate: 0x3a1c14, band: 0x8a2a10, beam: 0xff3a10, post: 0x2a1a1a, cap: null }
   },
@@ -9558,6 +10658,15 @@ function updateCar(car, input, dt, obstacles) {
   dt = Math.min(Math.max(dt, 0), 0.05);
   if (dt <= 0) return;
   car._t += dt;
+  // [orchestrator v6.4] held by a scene creature (e.g. a Hell demon carrying the car): the scene sets car.held = {x, y, z, angle?}
+  // every step and the car simply sits there (no driving physics). fx.release() clears it; the car then falls normally.
+  if (car.held) {
+    const h = car.held;
+    car.x = h.x; car.y = h.y; car.z = h.z; if (h.angle != null) car.angle = h.angle;
+    car.speed = 0; car.vx = 0; car.vz = 0; car.vy = 0; car.airborne = true; car.nitroT = 0;
+    car.mesh.position.set(car.x, car.y, car.z); car.mesh.rotation.y = car.angle;
+    return;
+  }
   const stunned = car.stun > 0;
   const inp = stunned ? VEH_NOINPUT : input;
   const air = car.airborne;
@@ -10196,14 +11305,15 @@ function hudUpdate(hud, s) {
   if (v !== L.lap) { L.lap = v; hud.lap.textContent = v; }
 
   const st = s.status || [];
-  const key = st.join(',');
+  const key = st.map((n) => typeof n === 'string' ? n : n.text + '|' + (n.color || '')).join(',');
   if (key !== L.chips) {
     L.chips = key;
     hud.chips.textContent = '';
-    for (const name of st) {
+    for (const ent of st) {
+      const name = typeof ent === 'string' ? ent : ent.text; // v6.4: scene chips are {text, color}
       const c = document.createElement('div');
       c.className = 'hud_chip' + (name === 'WRONG WAY' ? ' hud_blink' : name === 'NITRO' ? ' hud_glow' : '');
-      c.style.color = HUD_CHIPS[name] || '#fff';
+      c.style.color = (typeof ent === 'string' ? HUD_CHIPS[name] : ent.color) || '#fff';
       if (name === 'SNOW') c.style.boxShadow = '0 0 12px #dff6ff,0 0 22px rgba(190,235,255,.7),inset 0 0 8px rgba(255,255,255,.35)';
       c.textContent = name;
       hud.chips.appendChild(c);
@@ -10321,7 +11431,7 @@ function hudScorePopup(hud, text, color) {
   while (hud.pops.children.length > 4) hud.pops.removeChild(hud.pops.firstChild);
 }
 
-const HUD_GRADE_COL = { 'S++': '#ff5cf0', 'S+': '#ffb02e', S: '#ffd24a', A: '#38e8ff', B: '#5dff8a', C: '#ffffff', D: '#8a93a6' }; // [orchestrator v5] B → S++
+const HUD_GRADE_COL = { 'S++': '#ff5cf0', 'S+': '#ffb02e', S: '#ffd24a', A: '#38e8ff', B: '#5dff8a', C: '#ffffff', D: '#8a93a6', F: '#ff4d4d' }; // [orchestrator v5] B → S++
 
 function hudShowResults(hud, r) {
   const el = hud.results;
@@ -10333,8 +11443,13 @@ function hudShowResults(hud, r) {
     parent.appendChild(e);
     return e;
   };
-  add(el, 'h1', '', 'RACE COMPLETE');
-  add(el, 'div', 'r_sub', 'YOU FINISHED ' + hud_ordinal(r.place).toUpperCase() + ' / ' + r.total);
+  if (r.failed) { // v6.4: the scene ended the race (e.g. crushed by a demon three times)
+    const h = add(el, 'h1', '', 'RACE FAILED'); h.style.textShadow = '0 0 14px #ff3030'; h.style.color = '#ffd0d0';
+    add(el, 'div', 'r_sub', String(r.failed).toUpperCase());
+  } else {
+    add(el, 'h1', '', 'RACE COMPLETE');
+    add(el, 'div', 'r_sub', 'YOU FINISHED ' + hud_ordinal(r.place).toUpperCase() + ' / ' + r.total);
+  }
   const cols = add(el, 'div', 'r_cols');
   const c1 = add(cols, 'div', 'r_col');
   add(c1, 'div', 'r_h', 'PLACE · DRIVER · TIME');
@@ -10343,7 +11458,7 @@ function hudShowResults(hud, r) {
     const tr = add(tb, 'tr', row.isPlayer ? 'me' : '');
     add(tr, 'td', 'n', String(row.place));
     add(tr, 'td', 'nm', row.name);
-    add(tr, 'td', 't', row.time == null ? 'racing…' : formatTime(row.time));
+    add(tr, 'td', 't', row.dnf ? 'DNF' : row.time == null ? 'racing…' : formatTime(row.time));
   }
   const c2 = add(cols, 'div', 'r_col');
   add(c2, 'div', 'r_h', 'SCORE BREAKDOWN');
@@ -10808,6 +11923,9 @@ function musicCue(m, name) {
       aud_tone(m, bus, { type: 'sine', f: 1568, t, dur: 0.1, vol: 0.08, a: 0.004, r: 0.2 });
       aud_tone(m, bus, { type: 'sine', f: 1047, t: t + 0.13, dur: 0.2, vol: 0.34, a: 0.004, r: 0.4 });
       aud_tone(m, bus, { type: 'sine', f: 2094, t: t + 0.13, dur: 0.15, vol: 0.08, a: 0.004, r: 0.3 });
+    } else if (name === 'fail') { // v6.4: race failed (scene rule): a falling minor sting
+      for (const [n, d] of [[67, 0], [63, 0.22], [60, 0.44], [55, 0.7]]) aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(n), f2: aud_mtof(n - 1), fd: 0.5, t: t + d, dur: 0.6, vol: 0.12, a: 0.01, r: 0.5, cut: 2200, cut2: 700 });
+      aud_tone(m, bus, { type: 'sine', f: aud_mtof(36), f2: aud_mtof(31), fd: 1.4, t: t + 0.7, dur: 1.4, vol: 0.32, a: 0.02, r: 0.8 });
     } else if (name === 'finish') {
       for (const n of [72, 76, 79, 84]) aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(n), t, dur: 0.5, vol: 0.1, a: 0.008, r: 0.6, cut: 3500, cut2: 1200, det: 5 });
       aud_tone(m, bus, { type: 'sine', f: aud_mtof(48), t, dur: 0.6, vol: 0.3, a: 0.01, r: 0.4 });
@@ -12956,6 +14074,20 @@ function aud_deepMaybeHowl(m, bus, send, t, far) {
   h.duck = t + d; h.next = t + d + (far ? 45 + Math.random() * 35 : 20 + Math.random() * 25);
 }
 
+// r5: whispers (breathy sibilant formant noise) and a wet meat squelch
+function aud_deepWhisper(m, dest, t, vol) {
+  for (let k = 0; k < 5; k++) {
+    const tt = t + k * 0.13 + Math.random() * 0.05;
+    aud_noise(m, dest, { t: tt, dur: 0.1 + Math.random() * 0.08, type: 'highpass', f: 3800 + Math.random() * 1500, q: 0.8, vol: vol * 0.6, a: 0.02 });
+    aud_noise(m, dest, { t: tt + 0.04, dur: 0.12, f: [700, 1100, 450][k % 3], q: 6, vol: vol * 0.5, a: 0.03 });
+  }
+}
+function aud_deepSquish(m, dest, t, vol) {
+  aud_noise(m, dest, { t, dur: 0.09, f: 1900, f2: 380, q: 2.5, vol, a: 0.003 });
+  aud_noise(m, dest, { t: t + 0.02, dur: 0.14, type: 'lowpass', f: 900, f2: 250, q: 1.2, vol: vol * 0.8, a: 0.004 });
+  aud_tone(m, dest, { type: 'sine', f: 240, f2: 110, fd: 0.08, t, dur: 0.05, vol: vol * 0.5, a: 0.002, r: 0.08 });
+}
+
 // ---------- RACE (104 BPM) ----------
 function aud_deepRace(m, t, s, bus, send) {
   const S = AUD_DEEP_STEP, bar = Math.floor(s / 16), p = s % 16;
@@ -13030,6 +14162,15 @@ function aud_deepRace(m, t, s, bus, send) {
   if (p === 0 && bi % 4 === 0 && !calm && !howling) { aud_deepVoice(m, bus, t, 50, 64 * S - 0.4, 0.03 + 0.02 * I, 'u'); aud_deepVoice(m, bus, t + 0.05, 51, 64 * S - 0.4, 0.018 + 0.02 * I, 'o'); }
   if (sec === 2 && p === 0 && (bi === 2 || bi === 6)) aud_deepChant(m, send, t, 50, 0.05, 1.1);
   if (sec === 3 && p === 8 && bi === 3 && I > 0.4) aud_deepChant(m, send, t, 62, 0.035, 0.8);
+  // --- r5: chase layer (while the horror is on you): ticking, tremolo strings, a tense high choir, whispers ---
+  if (m.deepChase && t - (m.deepChaseT || 0) > 40) m.deepChase = false; // a restart mid-chase must not leave it on
+  if (m.deepChase) {
+    aud_deepDrip(m, bus, t, p % 4 === 0 ? 0.08 : 0.04);
+    if (p % 4 === 2) aud_deepTom(m, bus, t, 150, 0.22);
+    if (p % 2 === 0) aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(ch.v[(p / 2) % 4] + 12), t, dur: S * 0.85, vol: 0.026, a: 0.005, r: 0.04, ft: 'bandpass', cut: 1300, q: 1.2 });
+    if (p === 0 && bi % 2 === 0) aud_deepVoice(m, bus, t, 62, 32 * S - 0.2, 0.022, 'a');
+    if (p === 8 && bi % 2 === 1) aud_deepWhisper(m, send, t, 0.05);
+  }
   // --- dread: swells as the race intensifies ---
   if (I > 0.25 && p === 0 && bi % 4 === 0 && sec !== 2) aud_deepDread(m, bus, t, 64 * S - 0.3, 0.035 + 0.05 * I);
   if (I > 0.7 && p % 4 === 0 && sec === 3) aud_tone(m, send, { type: 'sawtooth', f: aud_mtof(ch.v[3] + 12), t, dur: S * 0.8, vol: 0.022, a: 0.01, r: 0.1, cut: 2400 }); // tremolo strings
@@ -13139,6 +14280,55 @@ function aud_deepCue(m, name, t, bus) {
   if (name === 'croak') { // a Deep One: a wet, pulsing croak
     for (let k = 0; k < 7; k++) aud_tone(m, bus, { type: 'square', f: 105 - k * 4, t: t + k * 0.028, dur: 0.014, vol: 0.4, a: 0.001, r: 0.025, ft: 'bandpass', cut: 900, q: 2 });
     aud_tone(m, bus, { type: 'sawtooth', f: 180, f2: 120, fd: 0.25, t, dur: 0.22, vol: 0.28, a: 0.01, r: 0.1, ft: 'bandpass', cut: 700, q: 3 });
+    return true;
+  }
+  if (name === 'burst') { // bursting through flesh: wet squelches, a crunch, a low thud, then a gore stinger chord and drips
+    for (let k = 0; k < 6; k++) aud_deepSquish(m, bus, t + k * 0.035 + Math.random() * 0.02, 0.4 - k * 0.04);
+    aud_noise(m, bus, { t, dur: 0.02, type: 'highpass', f: 4200, q: 0.7, vol: 0.4, a: 0.001 });
+    aud_noise(m, bus, { t: t + 0.01, dur: 0.12, f: 2300, f2: 700, q: 1.8, vol: 0.32, a: 0.002 });
+    aud_tone(m, bus, { type: 'sine', f: 85, f2: 28, fd: 0.5, t, dur: 0.18, vol: 0.75, a: 0.002, r: 0.5 });
+    for (const n of [50, 51, 56]) aud_deepBrass(m, bus, t + 0.12, n, 1.1, 0.11); // dissonant brass cluster: D, Eb, Ab
+    aud_deepVoice(m, bus, t + 0.14, 74, 0.9, 0.06, 'a'); aud_deepVoice(m, bus, t + 0.16, 75, 0.9, 0.05, 'e');
+    aud_tone(m, bus, { type: 'sawtooth', f: 160, f2: 60, fd: 0.9, t: t + 0.1, dur: 0.9, vol: 0.12, a: 0.01, r: 0.3, ft: 'bandpass', cut: 500, q: 3 });
+    for (let k = 0; k < 7; k++) aud_deepBubble(m, bus, t + 0.5 + k * 0.12 + Math.random() * 0.05, 66 - k * 2, 0.07); // dripping
+    return true;
+  }
+  if (name === 'squelch') { // slammed into rubbery flesh
+    aud_tone(m, bus, { type: 'sine', f: 120, f2: 55, fd: 0.3, t, dur: 0.12, vol: 0.6, a: 0.002, r: 0.3 });
+    aud_tone(m, bus, { type: 'triangle', f: 190, t, dur: 0.25, vol: 0.18, a: 0.005, r: 0.15, vib: 70, vf: 11 });
+    aud_deepSquish(m, bus, t + 0.01, 0.3);
+    return true;
+  }
+  if (name === 'wallrise') { aud_deepHowlSt(m, t).lastBig = t; // the body heaves up: a slow groan, creaking flesh, heartbeat
+    aud_tone(m, bus, { type: 'sawtooth', f: 52, f2: 70, fd: 2.6, t, dur: 2.8, vol: 0.24, a: 0.6, r: 0.8, ft: 'bandpass', cut: 260, cut2: 480, q: 3, vib: 22, vf: 2.4 });
+    aud_tone(m, bus, { type: 'sawtooth', f: 78, f2: 104, fd: 2.6, t, dur: 2.8, vol: 0.12, a: 0.7, r: 0.8, ft: 'bandpass', cut: 620, q: 4 });
+    aud_noise(m, bus, { t, dur: 2.6, f: 300, f2: 900, q: 4, vol: 0.16, a: 1.2, rise: true });
+    for (let k = 0; k < 4; k++) { aud_deepKick(m, bus, t + 0.3 + k * 0.62, 0.55); aud_deepKick(m, bus, t + 0.5 + k * 0.62, 0.35); }
+    return true;
+  }
+  if (name === 'chase' || name === 'growl') { // the horror: a looming roar (the full one starts the chase layer)
+    const big = name === 'chase'; m.deepChaseT = t; if (big) { m.deepChase = true; aud_deepHowlSt(m, t).lastBig = t; }
+    const d = big ? 2.4 : 1.4, g = big ? 2.4 : 1.7;
+    aud_tone(m, bus, { type: 'sawtooth', f: 74, f2: 58, fd: d, t, dur: d, vol: 0.3 * g, a: 0.25, r: 0.6, ft: 'bandpass', cut: 480, cut2: 320, q: 2.4, vib: 60, vf: 21 });
+    aud_tone(m, bus, { type: 'sawtooth', f: 111, f2: 87, fd: d, t: t + 0.03, dur: d, vol: 0.2 * g, a: 0.3, r: 0.6, ft: 'bandpass', cut: 900, cut2: 600, q: 3, vib: 55, vf: 17 });
+    aud_noise(m, bus, { t, dur: d, f: 420, f2: 260, q: 1.5, vol: 0.3 * g, a: 0.3 });
+    aud_tone(m, bus, { type: 'sawtooth', f: 620, f2: 380, fd: d * 0.6, t: t + 0.1, dur: d * 0.6, vol: 0.06 * g, a: 0.1, r: 0.3, ft: 'bandpass', cut: 1400, q: 5 }); // shriek on top
+    if (big) aud_deepWhisper(m, bus, t + d, 0.08);
+    return true;
+  }
+  if (name === 'chaseoff') { m.deepChase = false; aud_deepPing(m, bus, t, 1046, 0.08); return true; }
+  if (name === 'collapse') { // the temple gives way: deep rumble, stone grinding, sharp cracks
+    aud_noise(m, bus, { t, dur: 2.0, type: 'lowpass', f: 160, f2: 520, q: 0.8, vol: 0.4, a: 0.5, rise: true });
+    aud_noise(m, bus, { t: t + 0.2, dur: 1.6, f: 320, q: 3, vol: 0.18, a: 0.4 });
+    for (let k = 0; k < 4; k++) { const tt = t + 0.3 + k * 0.35 + Math.random() * 0.1; aud_noise(m, bus, { t: tt, dur: 0.03, type: 'highpass', f: 3000, q: 0.7, vol: 0.32, a: 0.001 }); aud_noise(m, bus, { t: tt + 0.01, dur: 0.12, f: 1300, f2: 500, q: 1.4, vol: 0.2, a: 0.002 }); }
+    aud_tone(m, bus, { type: 'sine', f: 55, f2: 38, fd: 1.6, t, dur: 1.6, vol: 0.3, a: 0.4, r: 0.6 });
+    return true;
+  }
+  if (name === 'scare') { // a face out of the murk: a shriek, whispers, a hit
+    aud_tone(m, bus, { type: 'sawtooth', f: 880, f2: 1480, fd: 0.35, t, dur: 0.5, vol: 0.12, a: 0.01, r: 0.3, ft: 'bandpass', cut: 1700, q: 3, vib: 60, vf: 9 });
+    aud_tone(m, bus, { type: 'sawtooth', f: 932, f2: 1400, fd: 0.35, t, dur: 0.5, vol: 0.08, a: 0.01, r: 0.3, ft: 'bandpass', cut: 2600, q: 4 });
+    aud_tone(m, bus, { type: 'sine', f: 90, f2: 40, fd: 0.3, t, dur: 0.12, vol: 0.5, a: 0.002, r: 0.3 });
+    aud_deepWhisper(m, bus, t + 0.05, 0.12);
     return true;
   }
   if (name === 'impact') { // a heavy underwater thud + muffled debris
@@ -13764,6 +14954,57 @@ function aud_helCue(m, name, t, bus) {
     aud_tone(m, bus, { type: 'sine', f: 90, f2: 30, t, dur: 0.35, vol: 0.45, a: 0.003, r: 0.3 });
     aud_noise(m, bus, { t, dur: 1.1, f: 260, f2: 2600, q: 0.8, vol: 0.35, a: 0.01 });
     aud_noise(m, bus, { t: t + 0.05, dur: 1.0, type: 'highpass', f: 3000, q: 0.5, vol: 0.12, a: 0.1 });
+    return true;
+  }
+  if (name === 'hel_shriek') { // demon shriek: two screeching formant voices sliding down, with a rasp
+    for (const [f0, f1, d, v] of [[1900, 720, 0.95, 0.09], [1350, 520, 1.05, 0.08], [2600, 1100, 0.7, 0.04]]) {
+      aud_tone(m, bus, { type: 'sawtooth', f: f0, f2: f1, fd: d, t, dur: d, vol: v, a: 0.03, r: 0.2, vib: 70, vf: 23, ft: 'bandpass', cut: f0 * 0.9, cut2: f1, q: 3 });
+    }
+    aud_noise(m, bus, { t, dur: 0.9, f: 3200, f2: 1200, q: 2.5, vol: 0.16, a: 0.04 });
+    return true;
+  }
+  if (name === 'hel_wing') { // one heavy wingbeat: leathery whoosh + a dull flap
+    aud_noise(m, bus, { t, dur: 0.28, f: 520, f2: 260, q: 1.1, vol: 0.3, a: 0.06 });
+    aud_noise(m, bus, { t: t + 0.03, dur: 0.12, f: 1500, q: 1.5, vol: 0.07 });
+    aud_tone(m, bus, { type: 'triangle', f: 210, f2: 150, t, dur: 0.09, vol: 0.14, a: 0.01, r: 0.08 });
+    return true;
+  }
+  if (name === 'hel_crush') { // the car slams down: metal crunch, glass, a deep thud
+    aud_tone(m, bus, { type: 'sine', f: 190, f2: 60, t, dur: 0.25, vol: 0.5, a: 0.002, r: 0.25 });
+    aud_noise(m, bus, { t, dur: 0.45, f: 900, f2: 400, q: 1.3, vol: 0.55, a: 0.002 });
+    for (let k = 0; k < 7; k++) aud_tone(m, bus, { type: 'square', f: 300 + Math.random() * 900, t: t + k * 0.025, dur: 0.02, vol: 0.06, a: 0.001, r: 0.06, cut: 3000 });
+    aud_noise(m, bus, { t: t + 0.05, dur: 0.6, type: 'highpass', f: 5500, q: 0.7, vol: 0.12, a: 0.005 });
+    aud_helChina(m, bus, t, 0.3);
+    return true;
+  }
+  if (name === 'hel_chain') { // chains clanking overhead
+    for (let k = 0; k < 5; k++) {
+      const tt = t + k * 0.09 + Math.random() * 0.04, f = 1700 + Math.random() * 900;
+      aud_tone(m, bus, { type: 'triangle', f, t: tt, dur: 0.01, vol: 0.07, a: 0.001, r: 0.18 });
+      aud_tone(m, bus, { type: 'sine', f: f * 1.47, t: tt, dur: 0.01, vol: 0.04, a: 0.001, r: 0.12 });
+      aud_noise(m, bus, { t: tt, dur: 0.02, f: 4200, q: 2, vol: 0.05 });
+    }
+    return true;
+  }
+  if (name === 'hel_scream') { // a scream far away in the dark
+    const f0 = 520 + Math.random() * 180;
+    aud_tone(m, bus, { type: 'sawtooth', f: f0, f2: f0 * 1.6, fd: 0.35, t, dur: 1.1, vol: 0.035, a: 0.15, r: 0.6, vib: 40, vf: 6, ft: 'bandpass', cut: 1100, q: 4 });
+    aud_tone(m, bus, { type: 'sawtooth', f: f0 * 1.01, t: t + 0.4, dur: 0.7, vol: 0.02, a: 0.1, r: 0.5, vib: 60, vf: 7, ft: 'bandpass', cut: 1800, q: 5 });
+    return true;
+  }
+  if (name === 'hel_sizzle') { // falling into the lava: hiss, bubbling pops
+    aud_noise(m, bus, { t, dur: 1.1, type: 'highpass', f: 2600, f2: 5200, q: 0.6, vol: 0.22, a: 0.02 });
+    aud_noise(m, bus, { t, dur: 0.6, f: 700, f2: 250, q: 0.9, vol: 0.25, a: 0.01 });
+    for (let k = 0; k < 6; k++) aud_tone(m, bus, { type: 'sine', f: 260 + Math.random() * 300, f2: 500 + Math.random() * 400, t: t + 0.1 + k * 0.12, dur: 0.04, vol: 0.12, a: 0.003, r: 0.05 });
+    return true;
+  }
+  if (name === 'fail') { // RACE FAILED: a tolling bell over a sinking tritone and a dark choir
+    aud_helBell(m, bus, t, 52, 0.2); aud_helBell(m, bus, t + 1.1, 46, 0.15);
+    const A0 = aud_helAmp(m, bus);
+    aud_helPower(m, A0.rhythm, t, AUD_HEL_E + 6, 0.5, false, 0.18);
+    aud_helPower(m, A0.rhythm, t + 0.55, AUD_HEL_E, 1.6, false, 0.2);
+    for (const n of [52, 55, 58]) aud_helChoir(m, bus, t + 0.5, n, 2.2, 0.06, 'o');
+    aud_helCrash(m, bus, t + 0.55, 0.18);
     return true;
   }
   const A = aud_helAmp(m, bus);
@@ -15902,7 +17143,7 @@ function main_checkRams() {
     const a = cars[i];
     for (let j = i + 1; j < cars.length; j++) {
       const b = cars[j];
-      if (a.ghostT > 0 || b.ghostT > 0 || a.penaltyT > 0 || b.penaltyT > 0 || Math.abs(a.y - b.y) >= 3) continue;
+      if (a.ghostT > 0 || b.ghostT > 0 || a.penaltyT > 0 || b.penaltyT > 0 || a.held || b.held || Math.abs(a.y - b.y) >= 3) continue;
       const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
       if (d > VEH_CARCAR_R * 2 + 0.4 || d < 1e-4) continue;
       for (const [att, vic, s] of [[a, b, 1], [b, a, -1]]) {
@@ -15937,6 +17178,18 @@ const main_sceneFx = {
   // v6.1: points for the player (e.g. crushing a crab); shows a score popup. Ignored for rivals.
   score(car, pts, label, color) { if (car && car.isPlayer && race.state === 'RACING') main_addScore(pts | 0, 'scene', label || 'BONUS', color); },
   cue(name) { musicCue(music, name); },
+  // v6.4 ---------------------------------------------------------------------------------------------------------
+  // hold(car, {x, y, z, angle?}): a creature carries the car; call every step while carrying (driving physics paused).
+  hold(car, p) { if (car && p && !car.finished) { car.held = { x: p.x, y: p.y, z: p.z, angle: p.angle }; car.offT = 0; } },
+  // release(car, vy): let go; the car falls from where it is (vy = initial vertical speed, negative = thrown down).
+  release(car, vy) { if (car && car.held) { car.held = null; car.airborne = true; car.vy = vy || 0; } },
+  // respawn(car, label): put the car back on the centre line a little behind its last good spot (off-track rules:
+  // short freeze + ghost, −150 for the player). label replaces the toast, e.g. 'FELL INTO THE LAVA'.
+  respawn(car, label) { if (!car || car.finished || car.penaltyT > 0) return false; car.held = null; car._keepNitro = car.nitro; main_respawn(car, label); return true; },
+  // status(key, text, color): a persistent HUD chip for the player (text null removes it), e.g. ('crush', '☠ 1/3', '#ff4d4d').
+  status(key, text, color) { if (!race.sceneChips) race.sceneChips = {}; if (text == null) delete race.sceneChips[key]; else race.sceneChips[key] = { text: String(text), color }; },
+  // fail(car, reason): the PLAYER loses the race right now (scene rule, e.g. crushed three times). Ignored for rivals.
+  fail(car, reason) { if (car && car.isPlayer && race.state === 'RACING' && !race.failReason) race.failReason = String(reason || 'Race failed'); },
   get raceTime() { return race.time; },
   get player() { return player; },
 };
@@ -16011,20 +17264,22 @@ function main_grade(score, laps) {
 function main_buildResult(order) {
   return {
     place: player.place, total: cars.length,
-    rows: order.map((c) => ({ place: c.place, name: c.isPlayer ? c.name : `${c.name} · ${main_algoDef(c.rlAlgo).name}`, time: c.finished ? c.finishTime : null /* [QA] raw seconds; hudShowResults formats it */, isPlayer: c.isPlayer })),
+    rows: order.map((c) => ({ place: c.place, name: c.isPlayer ? c.name : `${c.name} · ${main_algoDef(c.rlAlgo).name}`, time: c.finished ? c.finishTime : null /* [QA] raw seconds; hudShowResults formats it */, isPlayer: c.isPlayer, dnf: c.isPlayer && !!c.failed })),
+    failed: race.failReason || null, // v6.4
     breakdown: race.result.breakdown, score: race.score, best: race.result.best, isNewBest: race.result.isNewBest,
     grade: race.result.grade, theme: world.theme, laps: race.laps,
   };
 }
 function main_finishScore() {
-  const bonus = MAIN_FINISH_BONUS[player.place - 1] || 0;
+  const failed = !!race.failReason;
+  const bonus = failed ? 0 : (MAIN_FINISH_BONUS[player.place - 1] || 0);
   race.score += bonus; race.pts.finish = bonus;
   const key = `${world.theme}-${race.laps}${race.difficulty && race.difficulty !== 'standard' ? '-' + race.difficulty : ''}`; // best scores per difficulty
   const prev = main_best[key];
-  const isNewBest = prev === undefined || race.score > prev;
+  const isNewBest = !failed && (prev === undefined || race.score > prev); // v6.4: a failed race never sets a best
   if (isNewBest) { main_best[key] = race.score; main_saveBest(main_best); menuSetHighScores(menu, main_best); }
   race.result = {
-    grade: main_grade(race.score, race.laps), isNewBest, best: isNewBest ? race.score : prev,
+    grade: failed ? 'F' : main_grade(race.score, race.laps), isNewBest, best: isNewBest ? race.score : prev,
     breakdown: [
       { label: `Overtakes ×${race.nOvertakes}`, points: race.pts.overtakes },
       { label: `Lapping bonus ×${race.nLapped} (150 × laps ahead)`, points: race.pts.lapping },
@@ -16034,7 +17289,7 @@ function main_finishScore() {
       { label: `Nitro canisters ×${race.nNitro}`, points: race.pts.nitro },
       { label: `Clean laps ×${race.nClean}`, points: race.pts.clean },
       { label: `Off-track resets ×${race.nResets}`, points: race.pts.resets },
-      { label: `Finish ${main_ordinal(player.place)}`, points: bonus },
+      failed ? { label: 'Did not finish', points: 0 } : { label: `Finish ${main_ordinal(player.place)}`, points: bonus },
     ],
   };
 }
@@ -16068,7 +17323,7 @@ function main_setGhost(car, on) {
   car.ghostOn = on;
 }
 
-function main_respawn(car) {
+function main_respawn(car, label) {
   const tBack = car.lastGoodT - 6 / TRACK.length; // a little behind the last good spot, on the centerline
   const s = trackSample(tBack);
   placeCar(car, s.x, s.z, Math.atan2(s.dx, s.dz));
@@ -16083,13 +17338,14 @@ function main_respawn(car) {
   car.ghostT = MAIN_PENALTY + MAIN_GHOST;
   main_setGhost(car, true);
   if (car.isPlayer) {
-    hudToast(hud, `TOO LONG OFF TRACK: ${MAIN_PENALTY}s PENALTY`, '#ff4d4d');
+    hudToast(hud, label ? `${label}: ${MAIN_PENALTY}s PENALTY` : `TOO LONG OFF TRACK: ${MAIN_PENALTY}s PENALTY`, '#ff4d4d');
     race.lapResets++; race.nResets++; race.combo = 1; race.comboT = 0;
-    main_addScore(-150, 'resets', 'OFF-TRACK RESET');
+    main_addScore(-150, 'resets', label || 'OFF-TRACK RESET');
   }
 }
 
 function main_checkOffTrack(car, dt) {
+  if (car.held) { car.offT = 0; return; } // v6.4: carried by a creature
   const q = trackQuery(car.x, car.z);
   if (q.dist <= TRACK.halfWidth && !car.airborne) car.lastGoodT = q.t;
   if (q.dist > TRACK.halfWidth + MAIN_OFF_MARGIN) car.offT = (car.offT || 0) + dt; // off the road (flying counts too)
@@ -16132,6 +17388,8 @@ function main_placeGrid() {
 function resetRace() {
   if (race.state === 'WARMUP') rlTrainStop(rl);
   race.recorded = false;
+  race.failReason = null; race.sceneChips = {}; // v6.4
+  for (const c of cars) { c.held = null; c.failed = false; }
   main_placeGrid();
   if (world.resetNitros) world.resetNitros();
   if (world.resetScene) world.resetScene(); // v6: scene hazards back to their start state // [v5.7] random canisters: each race starts from the layout spots
@@ -16304,6 +17562,7 @@ function playerStatus() {
   if (player.penaltyT > 0) st.push('PENALTY');
   else if (player.ghostT > 0) st.push('GHOST');
   if (race.wrongWayT > 0.8 && !player.finished) st.push('WRONG WAY');
+  if (race.sceneChips) for (const k in race.sceneChips) st.push(race.sceneChips[k]); // v6.4
   return st;
 }
 
@@ -16340,6 +17599,7 @@ function step(dt) {
       if (car.ghostT <= 0) main_setGhost(car, false);
       else if (car.ghostT < 0.6) { const vis = Math.floor(car.ghostT * 10) % 2 === 0; if (vis === car.ghostOn) main_setGhost(car, !vis); }
     }
+    if (car.failed) continue; // v6.4: the player failed the race (scene rule): the car stays where it is
     if (car.penaltyT > 0) { car.penaltyT -= dt; continue; } // frozen on the road
     let inp;
     if (car.isPlayer && !car.finished) inp = input;
@@ -16354,14 +17614,14 @@ function step(dt) {
     main_checkOffTrack(car, dt);
     // v5: a rival stuck on the road (e.g. nosed into a wall by an untrained policy) is reset like an off-track car
     if (!car.isPlayer && race.state !== 'COUNTDOWN') {
-      car.stuckT = Math.abs(car.speed) < 2 && !car.finished ? (car.stuckT || 0) + dt : 0;
+      car.stuckT = Math.abs(car.speed) < 2 && !car.finished && !car.held ? (car.stuckT || 0) + dt : 0;
       if (car.stuckT > 5 && car.penaltyT <= 0) { car.stuckT = 0; car._keepNitro = car.nitro; main_respawn(car); }
     }
     if (car.isPlayer && car.wallHit > 22 && !(race.wallToastT > 0)) { hudToast(hud, 'WALL!', '#ffb24d'); race.wallToastT = 1.0; }
   }
   for (const c of cars) if (c.crashCD > 0) c.crashCD -= dt;
   main_checkRams(); // v5.6: before the bounce, so the closing speed is the real impact speed
-  resolveCarCollisions(cars.filter((c) => !(c.ghostT > 0)));
+  resolveCarCollisions(cars.filter((c) => !(c.ghostT > 0) && !c.held));
   collectNitros();
   world.sceneStep(dt, cars, main_sceneFx); // v6: scene hazards (e.g. undersea tentacles)
 
@@ -16380,6 +17640,16 @@ function step(dt) {
   if (player.nitroT > 0 && race.prevNitroT <= 0) musicCue(music, 'nitro');
   race.prevNitroT = player.nitroT;
 
+  if (race.failReason && race.state === 'RACING' && !player.finished) { // v6.4: scene rule failed the player
+    race.state = 'FINISHED'; race.resultsTimer = 0;
+    player.failed = true; player.held = null; player.speed = 0; player.vx = 0; player.vz = 0;
+    musicCue(music, 'fail');
+    musicSetMode(music, 'finish');
+    main_finishScore();
+    race.recorded = true; // a failed race doesn't count toward the rivals' records
+    hudHideMessage(hud);
+    hudShowResults(hud, main_buildResult(order));
+  }
   if (player.finished && race.state === 'RACING') {
     race.state = 'FINISHED';
     race.resultsTimer = 0;
@@ -16403,7 +17673,7 @@ function step(dt) {
 openMenu();
 updateCamera(camera, player, 1 / 60);
 
-window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, renderer, _test: { main_checkOvertakes, main_grade, trackSample, trackQuery, TRACK, groundHeight,
+window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, renderer, _test: { main_checkOvertakes, main_grade, trackSample, trackQuery, TRACK, groundHeight, sceneFx: main_sceneFx,
   // v6.1 test hook: run n physics steps of dt without rendering (fast, deterministic measurements). cb() runs before each step
   // (e.g. a scripted driver setting window.__game.input). Rendering and real time are not involved.
   sim(n, dt, cb) { dt = dt || 1 / 60; for (let i = 0; i < n; i++) { if (cb) cb(); step(dt); elapsed += dt; world.update(dt, elapsed, player); } } } };

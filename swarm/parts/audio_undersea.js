@@ -155,6 +155,20 @@ function aud_deepMaybeHowl(m, bus, send, t, far) {
   h.duck = t + d; h.next = t + d + (far ? 45 + Math.random() * 35 : 20 + Math.random() * 25);
 }
 
+// r5: whispers (breathy sibilant formant noise) and a wet meat squelch
+function aud_deepWhisper(m, dest, t, vol) {
+  for (let k = 0; k < 5; k++) {
+    const tt = t + k * 0.13 + Math.random() * 0.05;
+    aud_noise(m, dest, { t: tt, dur: 0.1 + Math.random() * 0.08, type: 'highpass', f: 3800 + Math.random() * 1500, q: 0.8, vol: vol * 0.6, a: 0.02 });
+    aud_noise(m, dest, { t: tt + 0.04, dur: 0.12, f: [700, 1100, 450][k % 3], q: 6, vol: vol * 0.5, a: 0.03 });
+  }
+}
+function aud_deepSquish(m, dest, t, vol) {
+  aud_noise(m, dest, { t, dur: 0.09, f: 1900, f2: 380, q: 2.5, vol, a: 0.003 });
+  aud_noise(m, dest, { t: t + 0.02, dur: 0.14, type: 'lowpass', f: 900, f2: 250, q: 1.2, vol: vol * 0.8, a: 0.004 });
+  aud_tone(m, dest, { type: 'sine', f: 240, f2: 110, fd: 0.08, t, dur: 0.05, vol: vol * 0.5, a: 0.002, r: 0.08 });
+}
+
 // ---------- RACE (104 BPM) ----------
 function aud_deepRace(m, t, s, bus, send) {
   const S = AUD_DEEP_STEP, bar = Math.floor(s / 16), p = s % 16;
@@ -229,6 +243,15 @@ function aud_deepRace(m, t, s, bus, send) {
   if (p === 0 && bi % 4 === 0 && !calm && !howling) { aud_deepVoice(m, bus, t, 50, 64 * S - 0.4, 0.03 + 0.02 * I, 'u'); aud_deepVoice(m, bus, t + 0.05, 51, 64 * S - 0.4, 0.018 + 0.02 * I, 'o'); }
   if (sec === 2 && p === 0 && (bi === 2 || bi === 6)) aud_deepChant(m, send, t, 50, 0.05, 1.1);
   if (sec === 3 && p === 8 && bi === 3 && I > 0.4) aud_deepChant(m, send, t, 62, 0.035, 0.8);
+  // --- r5: chase layer (while the horror is on you): ticking, tremolo strings, a tense high choir, whispers ---
+  if (m.deepChase && t - (m.deepChaseT || 0) > 40) m.deepChase = false; // a restart mid-chase must not leave it on
+  if (m.deepChase) {
+    aud_deepDrip(m, bus, t, p % 4 === 0 ? 0.08 : 0.04);
+    if (p % 4 === 2) aud_deepTom(m, bus, t, 150, 0.22);
+    if (p % 2 === 0) aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(ch.v[(p / 2) % 4] + 12), t, dur: S * 0.85, vol: 0.026, a: 0.005, r: 0.04, ft: 'bandpass', cut: 1300, q: 1.2 });
+    if (p === 0 && bi % 2 === 0) aud_deepVoice(m, bus, t, 62, 32 * S - 0.2, 0.022, 'a');
+    if (p === 8 && bi % 2 === 1) aud_deepWhisper(m, send, t, 0.05);
+  }
   // --- dread: swells as the race intensifies ---
   if (I > 0.25 && p === 0 && bi % 4 === 0 && sec !== 2) aud_deepDread(m, bus, t, 64 * S - 0.3, 0.035 + 0.05 * I);
   if (I > 0.7 && p % 4 === 0 && sec === 3) aud_tone(m, send, { type: 'sawtooth', f: aud_mtof(ch.v[3] + 12), t, dur: S * 0.8, vol: 0.022, a: 0.01, r: 0.1, cut: 2400 }); // tremolo strings
@@ -338,6 +361,55 @@ function aud_deepCue(m, name, t, bus) {
   if (name === 'croak') { // a Deep One: a wet, pulsing croak
     for (let k = 0; k < 7; k++) aud_tone(m, bus, { type: 'square', f: 105 - k * 4, t: t + k * 0.028, dur: 0.014, vol: 0.4, a: 0.001, r: 0.025, ft: 'bandpass', cut: 900, q: 2 });
     aud_tone(m, bus, { type: 'sawtooth', f: 180, f2: 120, fd: 0.25, t, dur: 0.22, vol: 0.28, a: 0.01, r: 0.1, ft: 'bandpass', cut: 700, q: 3 });
+    return true;
+  }
+  if (name === 'burst') { // bursting through flesh: wet squelches, a crunch, a low thud, then a gore stinger chord and drips
+    for (let k = 0; k < 6; k++) aud_deepSquish(m, bus, t + k * 0.035 + Math.random() * 0.02, 0.4 - k * 0.04);
+    aud_noise(m, bus, { t, dur: 0.02, type: 'highpass', f: 4200, q: 0.7, vol: 0.4, a: 0.001 });
+    aud_noise(m, bus, { t: t + 0.01, dur: 0.12, f: 2300, f2: 700, q: 1.8, vol: 0.32, a: 0.002 });
+    aud_tone(m, bus, { type: 'sine', f: 85, f2: 28, fd: 0.5, t, dur: 0.18, vol: 0.75, a: 0.002, r: 0.5 });
+    for (const n of [50, 51, 56]) aud_deepBrass(m, bus, t + 0.12, n, 1.1, 0.11); // dissonant brass cluster: D, Eb, Ab
+    aud_deepVoice(m, bus, t + 0.14, 74, 0.9, 0.06, 'a'); aud_deepVoice(m, bus, t + 0.16, 75, 0.9, 0.05, 'e');
+    aud_tone(m, bus, { type: 'sawtooth', f: 160, f2: 60, fd: 0.9, t: t + 0.1, dur: 0.9, vol: 0.12, a: 0.01, r: 0.3, ft: 'bandpass', cut: 500, q: 3 });
+    for (let k = 0; k < 7; k++) aud_deepBubble(m, bus, t + 0.5 + k * 0.12 + Math.random() * 0.05, 66 - k * 2, 0.07); // dripping
+    return true;
+  }
+  if (name === 'squelch') { // slammed into rubbery flesh
+    aud_tone(m, bus, { type: 'sine', f: 120, f2: 55, fd: 0.3, t, dur: 0.12, vol: 0.6, a: 0.002, r: 0.3 });
+    aud_tone(m, bus, { type: 'triangle', f: 190, t, dur: 0.25, vol: 0.18, a: 0.005, r: 0.15, vib: 70, vf: 11 });
+    aud_deepSquish(m, bus, t + 0.01, 0.3);
+    return true;
+  }
+  if (name === 'wallrise') { aud_deepHowlSt(m, t).lastBig = t; // the body heaves up: a slow groan, creaking flesh, heartbeat
+    aud_tone(m, bus, { type: 'sawtooth', f: 52, f2: 70, fd: 2.6, t, dur: 2.8, vol: 0.24, a: 0.6, r: 0.8, ft: 'bandpass', cut: 260, cut2: 480, q: 3, vib: 22, vf: 2.4 });
+    aud_tone(m, bus, { type: 'sawtooth', f: 78, f2: 104, fd: 2.6, t, dur: 2.8, vol: 0.12, a: 0.7, r: 0.8, ft: 'bandpass', cut: 620, q: 4 });
+    aud_noise(m, bus, { t, dur: 2.6, f: 300, f2: 900, q: 4, vol: 0.16, a: 1.2, rise: true });
+    for (let k = 0; k < 4; k++) { aud_deepKick(m, bus, t + 0.3 + k * 0.62, 0.55); aud_deepKick(m, bus, t + 0.5 + k * 0.62, 0.35); }
+    return true;
+  }
+  if (name === 'chase' || name === 'growl') { // the horror: a looming roar (the full one starts the chase layer)
+    const big = name === 'chase'; m.deepChaseT = t; if (big) { m.deepChase = true; aud_deepHowlSt(m, t).lastBig = t; }
+    const d = big ? 2.4 : 1.4, g = big ? 2.4 : 1.7;
+    aud_tone(m, bus, { type: 'sawtooth', f: 74, f2: 58, fd: d, t, dur: d, vol: 0.3 * g, a: 0.25, r: 0.6, ft: 'bandpass', cut: 480, cut2: 320, q: 2.4, vib: 60, vf: 21 });
+    aud_tone(m, bus, { type: 'sawtooth', f: 111, f2: 87, fd: d, t: t + 0.03, dur: d, vol: 0.2 * g, a: 0.3, r: 0.6, ft: 'bandpass', cut: 900, cut2: 600, q: 3, vib: 55, vf: 17 });
+    aud_noise(m, bus, { t, dur: d, f: 420, f2: 260, q: 1.5, vol: 0.3 * g, a: 0.3 });
+    aud_tone(m, bus, { type: 'sawtooth', f: 620, f2: 380, fd: d * 0.6, t: t + 0.1, dur: d * 0.6, vol: 0.06 * g, a: 0.1, r: 0.3, ft: 'bandpass', cut: 1400, q: 5 }); // shriek on top
+    if (big) aud_deepWhisper(m, bus, t + d, 0.08);
+    return true;
+  }
+  if (name === 'chaseoff') { m.deepChase = false; aud_deepPing(m, bus, t, 1046, 0.08); return true; }
+  if (name === 'collapse') { // the temple gives way: deep rumble, stone grinding, sharp cracks
+    aud_noise(m, bus, { t, dur: 2.0, type: 'lowpass', f: 160, f2: 520, q: 0.8, vol: 0.4, a: 0.5, rise: true });
+    aud_noise(m, bus, { t: t + 0.2, dur: 1.6, f: 320, q: 3, vol: 0.18, a: 0.4 });
+    for (let k = 0; k < 4; k++) { const tt = t + 0.3 + k * 0.35 + Math.random() * 0.1; aud_noise(m, bus, { t: tt, dur: 0.03, type: 'highpass', f: 3000, q: 0.7, vol: 0.32, a: 0.001 }); aud_noise(m, bus, { t: tt + 0.01, dur: 0.12, f: 1300, f2: 500, q: 1.4, vol: 0.2, a: 0.002 }); }
+    aud_tone(m, bus, { type: 'sine', f: 55, f2: 38, fd: 1.6, t, dur: 1.6, vol: 0.3, a: 0.4, r: 0.6 });
+    return true;
+  }
+  if (name === 'scare') { // a face out of the murk: a shriek, whispers, a hit
+    aud_tone(m, bus, { type: 'sawtooth', f: 880, f2: 1480, fd: 0.35, t, dur: 0.5, vol: 0.12, a: 0.01, r: 0.3, ft: 'bandpass', cut: 1700, q: 3, vib: 60, vf: 9 });
+    aud_tone(m, bus, { type: 'sawtooth', f: 932, f2: 1400, fd: 0.35, t, dur: 0.5, vol: 0.08, a: 0.01, r: 0.3, ft: 'bandpass', cut: 2600, q: 4 });
+    aud_tone(m, bus, { type: 'sine', f: 90, f2: 40, fd: 0.3, t, dur: 0.12, vol: 0.5, a: 0.002, r: 0.3 });
+    aud_deepWhisper(m, bus, t + 0.05, 0.12);
     return true;
   }
   if (name === 'impact') { // a heavy underwater thud + muffled debris

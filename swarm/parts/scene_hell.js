@@ -11,8 +11,6 @@ const SCHEL_LAYOUT = {
     { type: 'nitro', t0: 0.060, t1: 0.074, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.140, t1: 0.154, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.350, t1: 0.364, l0: -5, l1: 5 },
-    { type: 'nitro', t0: 0.500, t1: 0.514, l0: -5, l1: 5 },
-    { type: 'nitro', t0: 0.660, t1: 0.674, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.790, t1: 0.804, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.955, t1: 0.968, l0: -5, l1: 5 },
     { type: 'fire', t0: 0.282, t1: 0.305, l0: -12.5, l1: 0 },    // plunge into the caldera: left half burns
@@ -21,13 +19,25 @@ const SCHEL_LAYOUT = {
     { type: 'fire', t0: 0.848, t1: 0.862, l0: -12.5, l1: 6 },  // lava chasm after the jump (right 6.5 m stay clear)
     { type: 'fire', t0: 0.900, t1: 0.925, l0: 2, l1: 12.5 }
   ],
-  obst: [[0.085, 6.5, 0], [0.110, -6.5, 1], [0.165, 6.5, 2], [0.215, -6.5, 0], [0.330, 6.5, 1], [0.378, -6.5, 2], [0.462, 7, 0],
-    [0.530, 6.5, 1], [0.546, -6.5, 0], [0.645, -6.5, 2], [0.692, 6.5, 0], [0.780, -6.5, 1], [0.815, 7, 2], [0.880, -6.5, 0], [0.940, 6.5, 1]],
-  cans: [[0.190, 0], [0.845, 0], [0.100, -3], [0.320, -4], [0.390, -3], [0.520, 0], [0.550, 3], [0.610, 3], [0.700, 4],
+  obst: [[0.085, 6.5, 0], [0.110, -6.5, 1], [0.165, 6.5, 2], [0.215, -6.5, 0], [0.330, 6.5, 1], [0.378, -6.5, 2],
+    [0.546, -6.5, 0], [0.618, -6.5, 2], [0.696, 6.5, 0], [0.780, -6.5, 1], [0.815, 7, 2], [0.880, -6.5, 0], [0.940, 6.5, 1]],
+  cans: [[0.190, 0], [0.845, 0], [0.100, -3], [0.320, -4], [0.390, -3], [0.538, 0], [0.555, 3], [0.610, 3], [0.705, 4],
     [0.920, -5], [0.985, 0]],
   peaks: null, hs: 1.0, baseK: 0.6, halfWidth: SCHEL_HW
 };
-const SCHEL_GEYSER_T = [0.245, 0.475, 0.625, 0.760];
+const SCHEL_GEYSER_T = [0.245, 0.457, 0.745];
+// round 3: lava seas crossed by a single narrow bridge (独木桥), and the stretches where a winged demon hunts the player
+const SCHEL_BRIDGES = [[0.482, 0.518], [0.632, 0.680]];
+const SCHEL_FUN_IN = 12, SCHEL_FUN_OUT = 7; // metres over which the lava closes in from the road edges to the bridge (fair entry)
+const SCHEL_BR_HW = 3.0;       // bridge half-width (6 m deck); a car whose centre passes |lat| > 3.45 falls in
+const SCHEL_DEMON = [[0.055, 0.175], [0.250, 0.395], [0.870, 0.975]];
+const SCHEL_D_FILL = 3.75, SCHEL_D_DRAIN = 2.5, SCHEL_D_CARRY = 1.9, SCHEL_D_LIFT = 25;
+// half-width of solid ground at track position t inside bridge bi (funnels at both ends, the bridge deck in between)
+function scHel_brW(bi, t, L, hw) {
+  const b = SCHEL_BRIDGES[bi], a = (t - b[0]) * L / SCHEL_FUN_IN, e = (b[1] - t) * L / SCHEL_FUN_OUT, k = Math.max(0, 1 - Math.min(a, e));
+  return SCHEL_BR_HW + (hw - SCHEL_BR_HW) * Math.min(1, k);
+}
+function scHel_inBridge(t, pad) { for (let i = 0; i < SCHEL_BRIDGES.length; i++) { const b = SCHEL_BRIDGES[i]; if (t >= b[0] - (pad || 0) && t <= b[1]) return i; } return -1; }
 const SCHEL_GEYSER_LANE = [-0.5, 0, 0.5]; // lanes as a fraction of the half-width
 const SCHEL_GR = 4.8;          // geyser radius (m): covers ~10 of the 25 m road width
 const SCHEL_WARN = 1.2, SCHEL_ERUPT = 1.5, SCHEL_HITWIN = 1.25;
@@ -82,6 +92,19 @@ function scHel_seg(ax, ay, az, bx, by, bz, r0) {
   return new THREE.Matrix4().compose(new THREE.Vector3((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2), q, new THREE.Vector3(r0 || 1, len, r0 || 1));
 }
 
+// concatenate geometries (indexed or not) into one non-indexed geometry with position / normal / uv
+function scHel_cat(geos) {
+  const P = [], N = [], U = [];
+  for (const g0 of geos) {
+    const g = g0.index ? g0.toNonIndexed() : g0, pa = g.attributes.position, na = g.attributes.normal, ua = g.attributes.uv;
+    for (let i = 0; i < pa.count; i++) { P.push(pa.getX(i), pa.getY(i), pa.getZ(i)); if (na) N.push(na.getX(i), na.getY(i), na.getZ(i)); else N.push(0, 1, 0); if (ua) U.push(ua.getX(i), ua.getY(i)); else U.push(0, 0); }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  return out;
+}
 // ---------- textures ----------
 function scHel_roadTex(api) {
   const c = api.canvas(256, 512), g = c.getContext('2d');
@@ -292,17 +315,248 @@ function scHel_brazierGeo() {
   return scHel_merge(parts);
 }
 
+// ---------- round 3: horror prefabs (low-poly, stylised) ----------
+const SCHEL_SKIN = 0x9a9078, SCHEL_ROT = 0x6e6450, SCHEL_BLOOD = 0x7a0606, SCHEL_RAG = 0x2a2018, SCHEL_IRON = 0x2e2829,
+  SCHEL_WOOD = 0x3a2616, SCHEL_BONE = 0xb8a888;
+// a hanging body: origin at the bound wrists, the body hangs along -y and faces +z (about 2.3 m)
+function scHel_corpseParts(parts, base, lying) {
+  const B = base || new THREE.Matrix4(), P = (g, m, c) => parts.push({ g, m: B.clone().multiply(m), c });
+  for (const sx of [-1, 1]) {
+    P(new THREE.BoxGeometry(0.09, 0.64, 0.09), scHel_m4(sx * 0.22, -0.31, 0, 0, 0, sx * 0.08), SCHEL_SKIN);
+    P(new THREE.BoxGeometry(0.12, 0.8, 0.13), scHel_m4(sx * 0.1, -1.82, sx * 0.03, sx * 0.06, 0, -sx * 0.03), sx < 0 ? SCHEL_ROT : SCHEL_SKIN);
+    P(new THREE.BoxGeometry(0.1, 0.06, 0.2), scHel_m4(sx * 0.1, -2.24, 0.05), SCHEL_ROT);
+  }
+  P(new THREE.SphereGeometry(0.135, 7, 5), scHel_m4(0, lying ? -0.7 : -0.66, 0.08, 0.5, 0, 0.15, 1, 1.12, 1), SCHEL_ROT);
+  P(new THREE.BoxGeometry(0.42, 0.6, 0.22), scHel_m4(0, -0.98, 0), SCHEL_SKIN);
+  for (let k = 0; k < 4; k++) P(new THREE.BoxGeometry(0.34, 0.025, 0.03), scHel_m4(0, -0.8 - k * 0.07, 0.115), 0x2a1a14);
+  P(new THREE.BoxGeometry(0.22, 0.28, 0.03), scHel_m4(0.05, -1.14, 0.12), SCHEL_BLOOD);
+  P(new THREE.BoxGeometry(0.08, 0.5, 0.03), scHel_m4(0.12, -1.5, 0.11), SCHEL_BLOOD); // blood running down a leg
+  P(new THREE.BoxGeometry(0.38, 0.2, 0.22), scHel_m4(0, -1.36, 0), SCHEL_RAG);
+}
+function scHel_corpseGeo() { const p = []; scHel_corpseParts(p); return scHel_merge(p); }
+// gibbet cage with remains: origin at the hook on top, cage hangs down to about -2.5
+function scHel_cageGeo() {
+  const parts = [];
+  for (let k = 0; k < 9; k++) { const a = k / 9 * 6.283; parts.push({ g: new THREE.CylinderGeometry(0.035, 0.035, 2.0, 4), m: scHel_m4(Math.cos(a) * 0.55, -1.45, Math.sin(a) * 0.55), c: SCHEL_IRON }); }
+  for (const y of [-0.45, -1.45, -2.45]) parts.push({ g: new THREE.TorusGeometry(0.55, 0.045, 4, 14), m: scHel_m4(0, y, 0, Math.PI / 2, 0, 0), c: SCHEL_IRON });
+  parts.push({ g: new THREE.ConeGeometry(0.6, 0.45, 9, 1, true), m: scHel_m4(0, -0.22, 0), c: SCHEL_IRON });
+  parts.push({ g: new THREE.CylinderGeometry(0.58, 0.58, 0.06, 10), m: scHel_m4(0, -2.47, 0), c: SCHEL_IRON });
+  // a slumped skeleton
+  parts.push({ g: new THREE.SphereGeometry(0.13, 7, 5), m: scHel_m4(0.1, -1.05, 0.12, 0.6, 0, 0.3), c: SCHEL_BONE });
+  for (let k = 0; k < 5; k++) parts.push({ g: new THREE.TorusGeometry(0.15 - k * 0.012, 0.018, 3, 10, Math.PI * 1.4), m: scHel_m4(0.05, -1.3 - k * 0.08, 0.05, Math.PI / 2, 0, 0.4), c: SCHEL_BONE });
+  parts.push({ g: new THREE.CylinderGeometry(0.03, 0.03, 0.6, 4), m: scHel_m4(0.05, -1.5, -0.02), c: SCHEL_BONE });
+  for (const sx of [-1, 1]) {
+    parts.push({ g: new THREE.CylinderGeometry(0.03, 0.025, 0.8, 4), m: scHel_m4(sx * 0.18, -2.1, 0.18, 1.2, 0, sx * 0.2), c: SCHEL_BONE });
+    parts.push({ g: new THREE.CylinderGeometry(0.025, 0.02, 0.6, 4), m: scHel_m4(sx * 0.28, -1.5, 0.12, 0.3, 0, sx * 0.9), c: SCHEL_BONE });
+  }
+  parts.push({ g: new THREE.CircleGeometry(0.45, 9), m: scHel_m4(0, -2.43, 0, -Math.PI / 2, 0, 0), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+// overhead arch across the road (posts at local x = ±px), chains hang from the beam
+function scHel_gantryGeo(px) {
+  const parts = [], c = 0x160f13;
+  for (const sx of [-1, 1]) {
+    parts.push({ g: new THREE.CylinderGeometry(0.7, 1.1, 18, 6), m: scHel_m4(sx * px, 8, 0), c });
+    parts.push({ g: new THREE.ConeGeometry(0.8, 3.2, 5), m: scHel_m4(sx * px, 18.6, 0), c });
+    parts.push({ g: new THREE.BoxGeometry(2.6, 1.4, 2.6), m: scHel_m4(sx * px, -0.3, 0), c: 0x2a1e1c });
+    parts.push({ g: new THREE.BoxGeometry(0.4, 4.5, 0.4), m: scHel_m4(sx * (px - 1.6), 14.2, 0, 0, 0, sx * 0.75), c }); // brace
+  }
+  parts.push({ g: new THREE.BoxGeometry(2 * px + 1.4, 1.2, 1.2), m: scHel_m4(0, 16, 0), c });
+  for (let k = -Math.floor(px / 2); k <= Math.floor(px / 2); k++) parts.push({ g: new THREE.ConeGeometry(0.3, 1.6, 4), m: scHel_m4(k * 2, 17.3, 0), c });
+  const sk = []; scHel_skullParts(sk, 0.75, 0xc8b690, 0x0a0505);
+  for (const q of sk) { q.m = new THREE.Matrix4().makeTranslation(0, 17.4, 0.6).multiply(q.m); parts.push(q); }
+  return scHel_merge(parts);
+}
+// the torture devices (all face +z, stand on y = 0)
+function scHel_maidenGeo() {
+  const parts = [], H = 2.9;
+  parts.push({ g: new THREE.BoxGeometry(1.8, 0.3, 1.6), m: scHel_m4(0, 0.15, 0), c: 0x2a1e1c });
+  parts.push({ g: new THREE.CylinderGeometry(0.62, 0.78, H, 10, 1, true, Math.PI / 2, Math.PI), m: scHel_m4(0, 0.3 + H / 2, 0), c: SCHEL_IRON });  // back shell
+  parts.push({ g: new THREE.CylinderGeometry(0.62, 0.78, H, 10, 1, true, -Math.PI / 2, Math.PI), m: scHel_m4(0.7, 0.3 + H / 2, 0.75, 0, -1.9, 0), c: 0x3a2622 }); // open door
+  parts.push({ g: new THREE.SphereGeometry(0.5, 9, 6, 0, Math.PI * 2, 0, Math.PI / 2), m: scHel_m4(0, 0.3 + H, 0, 0, 0, 0, 1.25, 0.8, 1.25), c: SCHEL_IRON });
+  parts.push({ g: new THREE.SphereGeometry(0.28, 8, 6), m: scHel_m4(0, 0.3 + H + 0.25, 0.38, 0, 0, 0, 1, 1.2, 0.6), c: 0x5a4a40 }); // stern face
+  for (let r = 0; r < 6; r++) for (let k = 0; k < 4; k++) {
+    const y = 0.7 + r * 0.42, a = -0.9 + k * 0.6;
+    parts.push({ g: new THREE.ConeGeometry(0.05, 0.42, 4), m: scHel_m4(Math.sin(a) * 0.55, y, -Math.cos(a) * 0.55 + 0.2, Math.PI / 2, 0, 0), c: 0xa0a0a0 });
+    const dx = 0.7 + Math.cos(-1.9) * 0, dz = 0.75;
+    parts.push({ g: new THREE.ConeGeometry(0.05, 0.42, 4), m: scHel_m4(dx - 0.3 + k * 0.14, y, dz + 0.25, 0, 0, Math.PI / 2), c: 0xa0a0a0 });
+  }
+  parts.push({ g: new THREE.CircleGeometry(0.9, 10), m: scHel_m4(0.1, 0.31, 0.2, -Math.PI / 2, 0, 0, 1, 1.3, 1), c: SCHEL_BLOOD });
+  parts.push({ g: new THREE.BoxGeometry(0.5, 1.2, 0.03), m: scHel_m4(0, 1.2, -0.3), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_rackGeo() {
+  const parts = [], w = SCHEL_WOOD;
+  for (const sx of [-1, 1]) {
+    parts.push({ g: new THREE.BoxGeometry(0.18, 0.2, 3.6), m: scHel_m4(sx * 0.55, 0.95, 0), c: w });
+    for (const sz of [-1, 1]) parts.push({ g: new THREE.BoxGeometry(0.18, 1.0, 0.18), m: scHel_m4(sx * 0.55, 0.45, sz * 1.6), c: w });
+  }
+  for (let k = 0; k < 7; k++) parts.push({ g: new THREE.BoxGeometry(1.1, 0.06, 0.32), m: scHel_m4(0, 1.05, -1.3 + k * 0.43), c: 0x2e1e12 });
+  for (const sz of [-1, 1]) {
+    parts.push({ g: new THREE.CylinderGeometry(0.14, 0.14, 1.4, 8), m: scHel_m4(0, 1.15, sz * 1.75, 0, 0, Math.PI / 2), c: w });
+    for (let k = 0; k < 4; k++) parts.push({ g: new THREE.BoxGeometry(0.06, 0.9, 0.06), m: scHel_m4(0.78, 1.15, sz * 1.75, k * 0.785, 0, 0), c: w }); // capstan handles
+    for (const sx of [-1, 1]) parts.push({ g: new THREE.CylinderGeometry(0.02, 0.02, 0.6, 3), m: scHel_m4(sx * 0.15, 1.2, sz * 1.45, Math.PI / 2, 0, 0), c: 0x8a7a5a }); // ropes
+  }
+  // a victim stretched on it
+  scHel_corpseParts(parts, scHel_m4(0, 1.22, -1.25, Math.PI / 2, 0, 0, 1, 1.12, 1), true);
+  parts.push({ g: new THREE.CircleGeometry(0.8, 9), m: scHel_m4(0.2, 0.03, 0.3, -Math.PI / 2, 0, 0, 1, 1.6, 1), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_wheelGeo() {
+  const parts = [], H = 4.2;
+  parts.push({ g: new THREE.CylinderGeometry(0.16, 0.22, H, 6), m: scHel_m4(0, H / 2, 0), c: SCHEL_WOOD });
+  parts.push({ g: new THREE.TorusGeometry(1.25, 0.1, 5, 18), m: scHel_m4(0, H, 0, Math.PI / 2, 0, 0), c: SCHEL_WOOD });
+  for (let k = 0; k < 8; k++) parts.push({ g: new THREE.BoxGeometry(0.07, 0.07, 2.4), m: scHel_m4(0, H, 0, 0, k * Math.PI / 8, 0), c: SCHEL_WOOD });
+  parts.push({ g: new THREE.CylinderGeometry(0.22, 0.22, 0.3, 8), m: scHel_m4(0, H, 0), c: SCHEL_IRON });
+  // a broken body woven over the rim
+  scHel_corpseParts(parts, scHel_m4(-0.2, H + 0.2, 1.0, Math.PI / 2 - 0.25, 0.4, 0, 1, 1, 1), true);
+  for (let k = 0; k < 3; k++) parts.push({ g: new THREE.BoxGeometry(0.05, 1.4 + k * 0.6, 0.05), m: scHel_m4(-0.4 + k * 0.3, H - 0.7 - k * 0.3, 1.0), c: SCHEL_BLOOD }); // blood streaks down the pole
+  parts.push({ g: new THREE.CircleGeometry(0.9, 9), m: scHel_m4(0, 0.03, 0.4, -Math.PI / 2, 0, 0), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_pilloryGeo() {
+  const parts = [];
+  parts.push({ g: new THREE.BoxGeometry(1.4, 0.3, 1.4), m: scHel_m4(0, 0.15, 0), c: 0x2a1e1c });
+  parts.push({ g: new THREE.BoxGeometry(0.22, 2.4, 0.22), m: scHel_m4(0, 1.4, 0), c: SCHEL_WOOD });
+  parts.push({ g: new THREE.BoxGeometry(1.9, 0.5, 0.16), m: scHel_m4(0, 2.0, 0.12), c: SCHEL_WOOD });
+  for (const x of [-0.6, 0, 0.6]) parts.push({ g: new THREE.CircleGeometry(x ? 0.09 : 0.14, 8), m: scHel_m4(x, 2.0, 0.21), c: 0x050303 });
+  // a victim locked in: head and hands through the holes, slumped body behind
+  parts.push({ g: new THREE.SphereGeometry(0.15, 7, 5), m: scHel_m4(0, 2.0, 0.32, 0.4, 0, 0), c: SCHEL_ROT });
+  for (const x of [-0.6, 0.6]) parts.push({ g: new THREE.BoxGeometry(0.1, 0.08, 0.16), m: scHel_m4(x, 2.0, 0.3), c: SCHEL_SKIN });
+  parts.push({ g: new THREE.BoxGeometry(0.42, 0.6, 0.24), m: scHel_m4(0, 1.6, -0.2, -0.7, 0, 0), c: SCHEL_SKIN });
+  for (const x of [-0.1, 0.1]) parts.push({ g: new THREE.BoxGeometry(0.12, 0.7, 0.13), m: scHel_m4(x, 0.8, -0.45, 0.4, 0, 0), c: SCHEL_ROT });
+  parts.push({ g: new THREE.BoxGeometry(0.06, 0.6, 0.02), m: scHel_m4(0, 1.6, 0.21), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_chairGeo() {
+  const parts = [], ir = SCHEL_IRON, sp = 0x9a9a9a;
+  parts.push({ g: new THREE.BoxGeometry(1.0, 0.14, 1.0), m: scHel_m4(0, 0.9, 0), c: ir });
+  parts.push({ g: new THREE.BoxGeometry(1.0, 1.6, 0.12), m: scHel_m4(0, 1.75, -0.45), c: ir });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push({ g: new THREE.BoxGeometry(0.1, 0.9, 0.1), m: scHel_m4(sx * 0.42, 0.45, sz * 0.42), c: ir });
+  for (const sx of [-1, 1]) parts.push({ g: new THREE.BoxGeometry(0.12, 0.12, 0.9), m: scHel_m4(sx * 0.5, 1.3, 0), c: ir });
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) {
+    parts.push({ g: new THREE.ConeGeometry(0.035, 0.16, 4), m: scHel_m4(-0.4 + i * 0.2, 1.05, -0.4 + j * 0.2), c: sp });
+    parts.push({ g: new THREE.ConeGeometry(0.035, 0.16, 4), m: scHel_m4(-0.4 + i * 0.2, 1.1 + j * 0.3, -0.37, Math.PI / 2, 0, 0), c: sp });
+  }
+  for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) parts.push({ g: new THREE.ConeGeometry(0.035, 0.16, 4), m: scHel_m4(sx * 0.5, 1.42, -0.35 + k * 0.23), c: sp });
+  parts.push({ g: new THREE.BoxGeometry(1.04, 0.08, 1.04), m: scHel_m4(0, 1.6, -0.0), c: 0x3a2a1a }); // straps
+  parts.push({ g: new THREE.BoxGeometry(0.9, 0.5, 0.02), m: scHel_m4(0, 1.3, -0.38), c: SCHEL_BLOOD });
+  parts.push({ g: new THREE.CircleGeometry(0.8, 9), m: scHel_m4(0, 0.03, 0.2, -Math.PI / 2, 0, 0), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_blockGeo() { // bloody chopping block with a basket of skulls
+  const parts = [];
+  parts.push({ g: new THREE.CylinderGeometry(0.55, 0.62, 0.9, 9), m: scHel_m4(0, 0.45, 0), c: 0x3a2414 });
+  parts.push({ g: new THREE.CylinderGeometry(0.56, 0.56, 0.04, 9), m: scHel_m4(0, 0.91, 0), c: 0x4a0404 });
+  parts.push({ g: new THREE.BoxGeometry(0.06, 0.7, 0.02), m: scHel_m4(0.3, 0.5, 0.55), c: SCHEL_BLOOD });
+  parts.push({ g: new THREE.CylinderGeometry(0.5, 0.38, 0.55, 9, 1, true), m: scHel_m4(1.2, 0.28, 0.3), c: 0x5a4022 });
+  for (let k = 0; k < 4; k++) parts.push({ g: new THREE.SphereGeometry(0.15, 7, 5), m: scHel_m4(1.1 + (k % 2) * 0.22, 0.5 + (k >> 1) * 0.12, 0.2 + (k % 3) * 0.12), c: SCHEL_BONE });
+  parts.push({ g: new THREE.CircleGeometry(1.1, 10), m: scHel_m4(0.2, 0.03, 0.2, -Math.PI / 2, 0, 0, 1.3, 1, 1), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_hooksGeo() { // a butcher's frame with meat hooks and remains
+  const parts = [], w = SCHEL_WOOD;
+  for (const sx of [-1, 1]) parts.push({ g: new THREE.BoxGeometry(0.22, 4.2, 0.22), m: scHel_m4(sx * 1.8, 2.1, 0), c: w });
+  parts.push({ g: new THREE.BoxGeometry(4.0, 0.25, 0.25), m: scHel_m4(0, 4.1, 0), c: w });
+  for (let k = 0; k < 4; k++) {
+    const x = -1.35 + k * 0.9;
+    parts.push({ g: new THREE.CylinderGeometry(0.02, 0.02, 0.5, 3), m: scHel_m4(x, 3.75, 0), c: SCHEL_IRON });
+    parts.push({ g: new THREE.TorusGeometry(0.12, 0.025, 3, 8, Math.PI * 1.4), m: scHel_m4(x, 3.42, 0, 0, Math.PI / 2, Math.PI), c: SCHEL_IRON });
+    if (k === 1) scHel_corpseParts(parts, scHel_m4(x, 3.35, 0, 0, 0.3, 0, 1, 0.95, 1));
+    else parts.push({ g: new THREE.BoxGeometry(0.35, 0.8 + (k % 2) * 0.3, 0.25), m: scHel_m4(x, 2.85 - (k % 2) * 0.15, 0, 0, k, 0.1), c: k % 2 ? 0x6a1010 : 0x7a2a20 });
+  }
+  parts.push({ g: new THREE.CircleGeometry(1.4, 10), m: scHel_m4(0, 0.03, 0, -Math.PI / 2, 0, 0, 1.5, 1, 1), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_pikeGeo() { // a spike with a skull on top
+  const parts = [];
+  parts.push({ g: new THREE.CylinderGeometry(0.05, 0.09, 3.2, 5), m: scHel_m4(0, 1.6, 0), c: 0x241a16 });
+  parts.push({ g: new THREE.ConeGeometry(0.06, 0.5, 4), m: scHel_m4(0, 3.55, 0), c: 0x8a8a8a });
+  parts.push({ g: new THREE.SphereGeometry(0.2, 8, 6), m: scHel_m4(0, 3.3, 0, 0, 0, 0, 0.9, 1, 1.1), c: SCHEL_BONE });
+  parts.push({ g: new THREE.BoxGeometry(0.2, 0.12, 0.16), m: scHel_m4(0, 3.12, 0.06), c: SCHEL_BONE });
+  for (const sx of [-1, 1]) parts.push({ g: new THREE.SphereGeometry(0.055, 5, 4), m: scHel_m4(sx * 0.07, 3.33, 0.17), c: 0x080404 });
+  parts.push({ g: new THREE.BoxGeometry(0.04, 0.9, 0.02), m: scHel_m4(0.03, 2.75, 0.07), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_bloodTex(api) {
+  const S = 256, c = api.canvas(S, S), g = c.getContext('2d'), R = scHel_rng(1313);
+  g.clearRect(0, 0, S, S);
+  for (let i = 0; i < 26; i++) {
+    const x = R() * S, y = R() * S, r = 4 + R() * 26, a = 0.55 + R() * 0.4;
+    g.fillStyle = 'rgba(' + (70 + R() * 50 | 0) + ',0,0,' + a + ')';
+    g.beginPath(); g.ellipse(x, y, r, r * (0.5 + R() * 0.7), R() * 3, 0, 6.3); g.fill();
+    for (let k = 0; k < 6; k++) { const aa = R() * 6.28, d = r * (1 + R()); g.beginPath(); g.arc(x + Math.cos(aa) * d, y + Math.sin(aa) * d, 1 + R() * 3, 0, 6.3); g.fill(); }
+  }
+  g.lineCap = 'round';
+  for (let i = 0; i < 10; i++) { // drag smears along v
+    const x = R() * S, y = R() * S; g.strokeStyle = 'rgba(80,0,0,' + (0.35 + R() * 0.3) + ')'; g.lineWidth = 3 + R() * 8;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (R() - 0.5) * 20, y + 40 + R() * 80); g.stroke();
+  }
+  return api.tex(c);
+}
+// the winged demon: body + legs (pivot at the hips) + one wing (mirrored for the other side). Faces +z, origin at the chest.
+function scHel_demonGeos() {
+  const sk = 0x2a0e0c, sk2 = 0x3c1410, hn = 0x8a7a60, cl = 0xd8ccb0;
+  const body = [], legs = [], wing = [];
+  body.push({ g: new THREE.CylinderGeometry(0.8, 0.5, 2.3, 8), m: scHel_m4(0, 0.2, 0), c: sk });
+  body.push({ g: new THREE.BoxGeometry(1.9, 0.7, 0.9), m: scHel_m4(0, 1.15, -0.05), c: sk2 });
+  body.push({ g: new THREE.BoxGeometry(0.9, 0.55, 0.65), m: scHel_m4(0, -1.05, 0), c: sk });
+  for (let k = 0; k < 4; k++) body.push({ g: new THREE.BoxGeometry(1.1 - k * 0.12, 0.06, 0.05), m: scHel_m4(0, 0.75 - k * 0.28, 0.66), c: 0x120606 });
+  body.push({ g: new THREE.DodecahedronGeometry(0.5, 0), m: scHel_m4(0, 1.95, 0.35, 0, 0, 0, 1, 1.1, 1.15), c: sk2 });
+  body.push({ g: new THREE.BoxGeometry(0.55, 0.3, 0.55), m: scHel_m4(0, 1.6, 0.75, 0.3, 0, 0), c: sk });
+  for (let k = 0; k < 5; k++) body.push({ g: new THREE.ConeGeometry(0.05, 0.25, 3), m: scHel_m4(-0.2 + k * 0.1, 1.42, 0.98, Math.PI, 0, 0), c: cl });
+  for (const sx of [-1, 1]) {
+    scHel_hornParts(body, sx, sx * 0.35, 2.25, 0.25, 0.55, hn);
+    const sh = [sx * 0.95, 1.25, 0], el = [sx * 1.6, 0.2, 0.55], hd = [sx * 1.15, -0.65, 1.25];
+    body.push({ g: new THREE.CylinderGeometry(0.2, 0.26, 1, 6), m: scHel_seg(...sh, ...el, 1), c: sk });
+    body.push({ g: new THREE.CylinderGeometry(0.14, 0.2, 1, 6), m: scHel_seg(...el, ...hd, 1), c: sk });
+    for (let k = 0; k < 3; k++) body.push({ g: new THREE.ConeGeometry(0.05, 0.55, 4), m: scHel_seg(hd[0], hd[1], hd[2], hd[0] + (k - 1) * 0.15, hd[1] - 0.35, hd[2] + 0.4, 1), c: cl });
+    // legs (separate mesh, pivot at the hips = local origin of the legs group placed at y -1.05)
+    const hip = [sx * 0.38, 0, 0], kn = [sx * 0.62, -0.95, 0.75], an = [sx * 0.5, -2.0, 0.15];
+    legs.push({ g: new THREE.CylinderGeometry(0.22, 0.3, 1, 6), m: scHel_seg(...hip, ...kn, 1), c: sk });
+    legs.push({ g: new THREE.CylinderGeometry(0.13, 0.2, 1, 6), m: scHel_seg(...kn, ...an, 1), c: sk });
+    for (let k = 0; k < 4; k++) { const a = (k - 1.5) * 0.5; legs.push({ g: new THREE.ConeGeometry(0.07, 0.7, 4), m: scHel_seg(an[0], an[1], an[2], an[0] + Math.sin(a) * 0.45, an[1] - 0.45, an[2] + Math.cos(a) * 0.45, 1), c: cl }); }
+  }
+  // spine spikes + tail
+  for (let k = 0; k < 5; k++) body.push({ g: new THREE.ConeGeometry(0.12, 0.5, 4), m: scHel_m4(0, 1.3 - k * 0.5, -0.55, -0.9, 0, 0), c: 0x120606 });
+  let p = [0, -1.1, -0.35], r = 0.22;
+  for (let k = 0; k < 7; k++) {
+    const n = [0, p[1] - 0.35 + k * 0.03, p[2] - 0.55];
+    body.push({ g: new THREE.CylinderGeometry(r * 0.8, r, 1, 5), m: scHel_seg(...p, ...n, 1), c: sk }); p = n; r *= 0.82;
+  }
+  body.push({ g: new THREE.ConeGeometry(0.3, 0.7, 3), m: scHel_seg(...p, p[0], p[1] + 0.1, p[2] - 0.6, 1), c: 0x120606 });
+  // right wing (local +x), pivot at the shoulder
+  const root = [0, 0, 0], arm = [2.6, 0.8, -0.3], wr = [4.8, 1.6, -0.8];
+  const tips = [[8.2, 0.6, -1.3], [7.6, -1.2, -1.6], [6.2, -2.7, -1.4], [4.0, -3.2, -1.0], [1.8, -2.4, -0.6]];
+  wing.push({ g: new THREE.CylinderGeometry(0.12, 0.2, 1, 5), m: scHel_seg(...root, ...arm, 1), c: sk });
+  wing.push({ g: new THREE.CylinderGeometry(0.08, 0.12, 1, 5), m: scHel_seg(...arm, ...wr, 1), c: sk });
+  wing.push({ g: new THREE.ConeGeometry(0.12, 0.6, 4), m: scHel_seg(...wr, wr[0] + 0.2, wr[1] + 0.6, wr[2], 1), c: cl });
+  for (const t of tips.slice(0, 4)) wing.push({ g: new THREE.CylinderGeometry(0.03, 0.07, 1, 4), m: scHel_seg(...wr, ...t, 1), c: sk });
+  const mp = [];
+  for (let i = 0; i < tips.length - 1; i++) { // scalloped membrane between the finger bones
+    const a = tips[i], b = tips[i + 1], m = [(a[0] + b[0]) / 2 * 0.72 + wr[0] * 0.28, (a[1] + b[1]) / 2 * 0.72 + wr[1] * 0.28, (a[2] + b[2]) / 2 * 0.72 + wr[2] * 0.28];
+    mp.push(...wr, ...a, ...m, ...wr, ...m, ...b);
+  }
+  mp.push(...root, ...wr, ...tips[4], ...root, ...arm, ...wr);
+  const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.Float32BufferAttribute(mp, 3)); mg.computeVertexNormals();
+  wing.push({ g: mg, m: new THREE.Matrix4(), c: 0x240504 });
+  return { body: scHel_merge(body), legs: scHel_merge(legs), wing: scHel_merge(wing) };
+}
+
 // ---------- build ----------
 function scHel_build(root, api) {
   const R = scHel_rng(666), TR = api.TRACK, L = TR.length, hw = TR.halfWidth;
   const upd = [], colliders = [];
-  let gateChains = [];
+  let gateChains = [], hangers = [];
+  const mistSpots = [], props = [];
   const reserve = []; // [x, z, r] spots already used by big scenery
   const free = (x, z, r) => { for (const q of reserve) if (Math.hypot(q[0] - x, q[1] - z) < q[2] + r) return false; return true; };
   const clearOfRoad = (x, z, d) => api.trackQuery(x, z).dist >= d;
 
   // shared materials
   const vcMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.05, side: THREE.DoubleSide });
+  // bodies and torture devices: a dull ember underglow keeps them readable in the dark
+  const gMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1, side: THREE.DoubleSide, emissive: 0x2c120c, emissiveIntensity: 1 });
   const obsMat = new THREE.MeshStandardMaterial({ color: 0x1a1220, roughness: 0.16, metalness: 0.55, emissive: 0x1a0305, emissiveIntensity: 1 });
   const boneMat = new THREE.MeshStandardMaterial({ color: 0xc9b790, roughness: 0.68, metalness: 0 });
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x4a4042, roughness: 0.4, metalness: 0.85 });
@@ -361,6 +615,34 @@ function scHel_build(root, api) {
     }
     for (const f of far) { const r = 26 + R() * 22; scHel_lavaLake(api, f[0], f[1], r, 0.45, LD, CS, out); reserve.push([f[0], f[1], r]); glowPts.push([f[0], scHel_terrY(f[0], f[1]) + 6, f[1], 90]); }
     reserve.push([186, -135, 24], [50, -73, 22]);
+    // lava seas: the whole road width turns to lava, only the narrow bridge (|lat| < SCHEL_BR_HW) crosses it
+    {
+      const half = [SCHEL_BR_HW, 3.6, 4.6, 6.2, 8.5, hw - 1, hw + 1.2, hw + 3, hw + 6, hw + 10, hw + 16, hw + 24, hw + 34];
+      const sm = (a, b, v) => { const k = Math.max(0, Math.min(1, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
+      for (const br of SCHEL_BRIDGES) {
+        const n = Math.ceil((br[1] - br[0]) * L / 2.5), rows = [];
+        for (let i = 0; i <= n; i++) {
+          const t = br[0] + (br[1] - br[0]) * i / n, s0 = api.trackSample(t), endD = Math.min(t - br[0], br[1] - t) * L;
+          const row = [], w = scHel_brW(SCHEL_BRIDGES.indexOf(br), t, L, hw), far = hw + 34, sc = (far - w) / (far - SCHEL_BR_HW);
+          const halfT = half.map(v => w + (v - SCHEL_BR_HW) * sc);
+          for (const sd of [-1, 1]) {
+            const lats = sd < 0 ? halfT.slice().reverse().map(v => -v) : halfT;
+            const seg = [];
+            for (const lat of lats) {
+              const a2 = Math.abs(lat), x = s0.x - s0.dz * lat, z = s0.z + s0.dx * lat, q = api.trackQuery(x, z);
+              let dt = Math.abs(q.t - t); if (dt > 0.5) dt = 1 - dt;
+              const y = a2 <= hw + 1.2 ? s0.y + 0.11 : scHel_terrY(x, z) + 0.45;
+              const c = (0.3 + 0.7 * sm(w, w + 2.8, a2)) * (0.35 + 0.65 * Math.min(1, endD / 5)) * (a2 > hw + 20 ? 1 - 0.7 * sm(hw + 20, hw + 34, a2) : 1);
+              seg.push({ x, z, y, ok: dt < 0.06 || q.dist >= hw + 2.5, u: x / CS, v: z / CS, c });
+            }
+            row.push(seg);
+          }
+          rows.push(row);
+        }
+        for (let i = 0; i < n; i++) for (let h = 0; h < 2; h++) for (let k = 0; k < half.length - 1; k++)
+          scHel_quad(rows[i][h][k], rows[i][h][k + 1], rows[i + 1][h][k], rows[i + 1][h][k + 1], out);
+      }
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(out.p, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(out.uv, 2));
@@ -482,6 +764,12 @@ function scHel_build(root, api) {
       spots.push([p.x, Math.min(scHel_terrY(p.x, p.z), p.y + 0.3) - 0.2, p.z]); reserve.push([p.x, p.z, 2.5]);
       colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 1.7, top: p.y + 5 });
     }
+    // fire braziers mark both ends of each narrow bridge
+    for (const br of SCHEL_BRIDGES) for (const t of [br[0] - 0.005, br[1] + 0.005]) for (const sd of [-1, 1]) {
+      const p = scHel_at(api, t, sd * (hw + 2.4));
+      spots.push([p.x, p.y - 0.4, p.z]); reserve.push([p.x, p.z, 2.5]);
+      colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 1.7, top: p.y + 5 });
+    }
     const base = new THREE.InstancedMesh(scHel_brazierGeo(), vcMat, spots.length);
     const f1 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.6, 1, 9, 1, true).translate(0, 0.5, 0), flameMat2, spots.length);
     const f2 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.0, 1, 9, 1, true).translate(0, 0.5, 0), flameMat, spots.length);
@@ -561,7 +849,7 @@ function scHel_build(root, api) {
     for (const sd of [-1, 1]) {
       for (let t = OPEN_T1; t < OPEN_T0 + 1 - 1e-9; t += step) {
         const u = t % 1, t2 = Math.min(t + step, OPEN_T0 + 1), u2 = t2 % 1;
-        if (inRange(u, RAIL_T0, RAIL_T1)) continue;
+        if (inRange(u, RAIL_T0, RAIL_T1) || scHel_inBridge(u, 0.004) >= 0 || scHel_inBridge(u - 0.003) >= 0) continue; // no walls on the narrow bridges
         const a = scHel_at(api, u, sd * WL), b = scHel_at(api, u2, sd * WL);
         const dx = b.x - a.x, dz = b.z - a.z, dy = b.y - a.y, h = Math.hypot(dx, dz) || 1;
         colliders.push({ kind: 'seg', ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.55, top: Math.max(a.y, b.y) + 3.5 });
@@ -607,10 +895,26 @@ function scHel_build(root, api) {
       M.push(scHel_m4(p.x, y, p.z, 0, yaw, 0));
       colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 1.4, top: y + 13 });
       const tip = scHel_at(api, t, sd * (hw + 1.4));
-      chains.push({ x: tip.x, z: tip.z, y: y + 12.0, n: 7 + (R() * 3 | 0) });
+      chains.push({ x: tip.x, z: tip.z, y: y + 12.0, n: 6 + (R() * 3 | 0), hang: M.length % 2 ? 'cage' : 'body', yaw: p.yaw + R() * 3 });
       reserve.push([p.x, p.z, 3]);
     }
     const inst = new THREE.InstancedMesh(scHel_gallowsGeo(), vcMat, M.length);
+    M.forEach((m, i) => inst.setMatrixAt(i, m)); inst.castShadow = true; root.add(inst);
+  }
+  // ===== overhead arches across the road with bodies hanging on chains =====
+  const gantryT = [0.120, 0.322, 0.725, 0.932];
+  {
+    const px = hw + 3.5, M = [];
+    for (const t of gantryT) {
+      const p = scHel_at(api, t, 0);
+      M.push(scHel_m4(p.x, p.y - 0.4, p.z, 0, p.yaw, 0));
+      for (const sd of [-1, 1]) { const w = scHel_at(api, t, sd * px); colliders.push({ kind: 'circle', x: w.x, z: w.z, r: 1.3, top: p.y + 18 }); reserve.push([w.x, w.z, 3]); }
+      for (const lat of [-6.5, 0.5, 6.2]) {
+        const a = scHel_at(api, t, lat);
+        chains.push({ x: a.x, z: a.z, y: p.y + 15.4, n: 4 + (R() * 3 | 0), hang: 'body', yaw: p.yaw + Math.PI + (R() - 0.5) * 1.2 });
+      }
+    }
+    const inst = new THREE.InstancedMesh(scHel_gantryGeo(px), vcMat, M.length);
     M.forEach((m, i) => inst.setMatrixAt(i, m)); inst.castShadow = true; root.add(inst);
   }
   {
@@ -619,7 +923,13 @@ function scHel_build(root, api) {
     const inst = new THREE.InstancedMesh(link, ironMat, total + 8);
     const hook = new THREE.InstancedMesh(new THREE.TorusGeometry(0.5, 0.13, 4, 8, Math.PI * 1.5), ironMat, chains.length);
     const m4 = new THREE.Matrix4();
-    chains.forEach((c, i) => { c.ph = R() * 6; });
+    let nB = 0, nC = 0;
+    chains.forEach((c, i) => { c.ph = R() * 6; if (c.hang === 'body') c.hi = nB++; else if (c.hang === 'cage') c.hi = nC++; });
+    const bodies = new THREE.InstancedMesh(scHel_corpseGeo(), gMat, Math.max(1, nB)), cages = new THREE.InstancedMesh(scHel_cageGeo(), gMat, Math.max(1, nC));
+    bodies.count = nB; cages.count = nC; root.add(bodies, cages);
+    const tint = new THREE.Color();
+    chains.forEach((c) => { if (c.hang === 'body') bodies.setColorAt(c.hi, tint.setHSL(0.08 + R() * 0.05, 0.2 + R() * 0.2, 0.55 + R() * 0.45)); });
+    hangers = chains.filter(c => c.hang === 'body');
     const pose = (time) => {
       let k = 0;
       chains.forEach((c, ci) => {
@@ -629,9 +939,16 @@ function scHel_build(root, api) {
           inst.setMatrixAt(k++, scHel_m4(c.x + Math.sin(sw) * d, c.y - d, c.z + Math.sin(sw2) * d, 0, j % 2 ? Math.PI / 2 : 0, sw, 1, 1, 1, m4));
         }
         const d = c.n * 0.58 + 0.2;
-        hook.setMatrixAt(ci, scHel_m4(c.x + Math.sin(sw) * d, c.y - d, c.z + Math.sin(sw2) * d, 0, 0, Math.PI, 1, 1, 1, m4));
+        const ex = c.x + Math.sin(sw) * d, ey = c.y - d, ez = c.z + Math.sin(sw2) * d;
+        hook.setMatrixAt(ci, scHel_m4(ex, ey, ez, 0, 0, Math.PI, 1, 1, 1, m4));
+        if (c.hang) {
+          const yaw = c.yaw + 0.35 * Math.sin(time * 0.37 + c.ph);
+          (c.hang === 'body' ? bodies : cages).setMatrixAt(c.hi, scHel_m4(ex, ey - 0.25, ez, sw2, yaw, sw, c.hang === 'body' ? 1.8 : 1.4, undefined, undefined, m4));
+          c.fx = ex + Math.sin(sw) * 4; c.fy = ey - 4.3; c.fz = ez + Math.sin(sw2) * 4; // feet (blood drips)
+        }
       });
       inst.count = k; inst.instanceMatrix.needsUpdate = true; hook.instanceMatrix.needsUpdate = true;
+      bodies.instanceMatrix.needsUpdate = true; cages.instanceMatrix.needsUpdate = true;
     };
     pose(0); root.add(inst, hook);
     let acc = 0;
@@ -659,6 +976,112 @@ function scHel_build(root, api) {
     inst.count = n; inst.receiveShadow = true; root.add(inst);
   }
 
+  // ===== round 3: torture grounds beside the road, skull pikes, blood =====
+  const bloodPools = []; // [x, y, z, r]
+  {
+    const types = { maiden: scHel_maidenGeo(), rack: scHel_rackGeo(), wheel: scHel_wheelGeo(), pillory: scHel_pilloryGeo(), chair: scHel_chairGeo(), block: scHel_blockGeo(), hooks: scHel_hooksGeo() };
+    const spots = [[0.035, 1, 'maiden'], [0.042, -1, 'pillory'], [0.098, 1, 'wheel'], [0.135, -1, 'rack'], [0.205, 1, 'chair'], [0.222, -1, 'block'],
+      [0.300, -1, 'rack'], [0.312, 1, 'hooks'], [0.345, -1, 'maiden'], [0.372, 1, 'wheel'], [0.622, -1, 'pillory'], [0.712, 1, 'rack'], [0.738, -1, 'chair'],
+      [0.770, 1, 'maiden'], [0.790, -1, 'hooks'], [0.886, 1, 'hooks'], [0.902, -1, 'wheel'], [0.946, -1, 'block'], [0.966, 1, 'chair']];
+    const M = {}; for (const k in types) M[k] = [];
+    for (const [t0, sd, type] of spots) {
+      for (const dtt of [0, 0.006, -0.006, 0.012, -0.012]) {
+        const t = t0 + dtt, lat = sd * (hw + 6.5 + R() * 2.5), p = scHel_at(api, t, lat);
+        if (!clearOfRoad(p.x, p.z, hw + 5) || !free(p.x, p.z, 3.2)) continue;
+        const y = Math.min(scHel_terrY(p.x, p.z), p.y + 0.3) - 0.05;
+        props.push([type, +p.x.toFixed(1), +p.z.toFixed(1), +t.toFixed(3), sd]);
+        M[type].push(scHel_m4(p.x, y, p.z, 0, p.yaw + (sd > 0 ? Math.PI / 2 : -Math.PI / 2) + (R() - 0.5) * 0.5, 0, 1.6));
+        colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 2.0, top: y + 5 });
+        reserve.push([p.x, p.z, 3.4]);
+        bloodPools.push([p.x + (R() - 0.5) * 3, p.z + (R() - 0.5) * 3, 1.0 + R() * 1.4]);
+        mistSpots.push([p.x, y, p.z]);
+        break;
+      }
+    }
+    for (const k in types) { if (!M[k].length) continue; const im = new THREE.InstancedMesh(types[k], gMat, M[k].length); M[k].forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = true; root.add(im); }
+    // rows of skull pikes along the road
+    const pikes = [];
+    for (const [t0, t1, sides] of [[0.022, 0.058, [-1, 1]], [0.196, 0.238, [-1, 1]], [0.865, 0.905, [-1]], [0.705, 0.73, [1]], [0.33, 0.36, [1]]]) for (const sd of sides) for (let t = t0; t < t1; t += 4.5 / L) {
+      const p = scHel_at(api, t, sd * (hw + 4.6 + R() * 0.8));
+      if (!clearOfRoad(p.x, p.z, hw + 3.5) || !free(p.x, p.z, 1)) continue;
+      pikes.push(scHel_m4(p.x, Math.min(scHel_terrY(p.x, p.z), p.y + 0.3) - 0.2, p.z, (R() - 0.5) * 0.25, R() * 6.28, (R() - 0.5) * 0.25, 1.1 + R() * 0.3));
+    }
+    const pm = new THREE.InstancedMesh(scHel_pikeGeo(), gMat, Math.max(1, pikes.length)); pm.count = pikes.length; pikes.forEach((m, i) => pm.setMatrixAt(i, m)); root.add(pm);
+    // glossy blood pools on the ground (devices, under the gallows bodies)
+    for (const c of hangers) if (api.trackQuery(c.x, c.z).dist > hw) bloodPools.push([c.x + (R() - 0.5), c.z + (R() - 0.5), 1.2 + R()]);
+    const pg = new THREE.CircleGeometry(1, 12), pa = pg.attributes.position;
+    for (let i = 1; i < pa.count; i++) { const k = 0.7 + 0.5 * Math.sin(i * 2.7) * Math.sin(i * 1.3); pa.setX(i, pa.getX(i) * k); pa.setY(i, pa.getY(i) * k); }
+    pg.rotateX(-Math.PI / 2);
+    const poolMat = world_polyOff(new THREE.MeshStandardMaterial({ color: 0x2e0202, roughness: 0.12, metalness: 0.35, emissive: 0x120000 }), 2);
+    const pools = new THREE.InstancedMesh(pg, poolMat, bloodPools.length);
+    bloodPools.forEach((b, i) => pools.setMatrixAt(i, scHel_m4(b[0], scHel_terrY(b[0], b[1]) + 0.07, b[1], 0, R() * 6, 0, b[2], 1, b[2] * (0.6 + R() * 0.5))));
+    root.add(pools);
+    // blood on the road: under the hanging bodies, smeared along the edges, drag marks
+    const bt = scHel_bloodTex(api), geos = [];
+    for (const t of gantryT) geos.push(api.strip(t - 7 / L, t + 7 / L, -9, 9, 0.1, 6, 18));
+    for (const [t0, t1] of [[0.02, 0.06], [0.205, 0.235], [0.30, 0.335], [0.70, 0.74], [0.875, 0.90], [0.925, 0.955]]) {
+      geos.push(api.strip(t0, t1, -hw, -hw + 3, 0.1, Math.ceil((t1 - t0) * L / 3), 12));
+      geos.push(api.strip(t0 + 0.004, t1 - 0.002, hw - 3, hw, 0.1, Math.ceil((t1 - t0) * L / 3), 12));
+    }
+    const bm = world_polyOff(new THREE.MeshStandardMaterial({ map: bt, transparent: true, depthWrite: false, roughness: 0.25, metalness: 0.2, color: 0xffffff }), 3);
+    root.add(new THREE.Mesh(scHel_cat(geos), bm));
+  }
+  // ===== round 3: the narrow bridges over the lava seas (stone spine, white-hot edges, bone knobs) =====
+  {
+    const deckTex = scHel_roadTex(api);
+    const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, color: 0xb8a8a0, roughness: 0.85, metalness: 0.05 });
+    const edgeMat = new THREE.MeshBasicMaterial({ color: 0xfff0c0 });
+    const haloMat = new THREE.MeshBasicMaterial({ color: 0xff7a30, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending });
+    const deck = [], edge = [], halo = [], knobs = [];
+    for (const br of SCHEL_BRIDGES) {
+      const segs = Math.ceil((br[1] - br[0]) * L / 2), t0 = br[0] - 0.0015, t1 = br[1] + 0.0015;
+      deck.push(api.strip(t0, t1, -SCHEL_BR_HW, SCHEL_BR_HW, 0.17, segs, 4 * SCHEL_BR_HW));
+      for (const sd of [-1, 1]) {
+        const a = sd * SCHEL_BR_HW, b = sd * (SCHEL_BR_HW - 0.38);
+        edge.push(api.strip(t0, t1, Math.min(a, b), Math.max(a, b), 0.2, segs, 10));
+        halo.push(api.strip(t0, t1, Math.min(a, a + sd * 1.1), Math.max(a, a + sd * 1.1), 0.16, segs, 10));
+        for (let t = br[0]; t <= br[1]; t += 5 / L) { const p = scHel_at(api, t, sd * (SCHEL_BR_HW + 0.2)); knobs.push(scHel_m4(p.x, p.y + 0.15, p.z, 0, p.yaw, 0)); }
+      }
+    }
+    const dm = new THREE.Mesh(scHel_cat(deck), world_polyOff(deckMat, 6)); dm.receiveShadow = true;
+    root.add(dm, new THREE.Mesh(scHel_cat(edge), world_polyOff(edgeMat, 7)), new THREE.Mesh(scHel_cat(halo), world_polyOff(haloMat, 6)));
+    const kg = new THREE.SphereGeometry(0.32, 7, 5); kg.scale(1, 0.8, 1.6);
+    const km = new THREE.InstancedMesh(kg, boneMat, knobs.length); knobs.forEach((m, i) => km.setMatrixAt(i, m)); root.add(km);
+    upd.push((dt, time) => { haloMat.opacity = 0.35 + 0.15 * Math.sin(time * 4); });
+    for (const br of SCHEL_BRIDGES) { const p = scHel_at(api, (br[0] + br[1]) / 2, 0); glowPts.push([p.x, p.y + 6, p.z, 95]); }
+  }
+  // ===== round 3: blood dripping from the hanging bodies + red mist =====
+  {
+    const ND = 160, pos = new Float32Array(ND * 3), vy = new Float32Array(ND), own = new Int16Array(ND);
+    const body = hangers.filter(c => c.hang === 'body');
+    for (const c of body) c.gy = api.groundHeight(c.x, c.z);
+    for (let i = 0; i < ND; i++) { own[i] = i % Math.max(1, body.length); pos[i * 3 + 1] = -999; vy[i] = -R() * 8; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const drips = new THREE.Points(g, new THREE.PointsMaterial({ color: 0x8a0606, size: 0.32, transparent: true, opacity: 0.9, depthWrite: false }));
+    drips.frustumCulled = false; root.add(drips);
+    upd.push((dt) => {
+      if (!body.length) return;
+      const d = Math.min(dt, 0.05);
+      for (let i = 0; i < ND; i++) {
+        const c = body[own[i]], j = i * 3;
+        if (c.fy == null) continue;
+        if (pos[j + 1] < c.gy || pos[j + 1] < -900) { if (R() < 0.04) { pos[j] = c.fx + (R() - 0.5) * 0.5; pos[j + 1] = c.fy + R() * 1.5; pos[j + 2] = c.fz + (R() - 0.5) * 0.5; vy[i] = 0; } else { pos[j + 1] = -999; continue; } }
+        vy[i] -= 18 * d; pos[j + 1] += vy[i] * d;
+      }
+      g.attributes.position.needsUpdate = true;
+    });
+    // red mist drifting low around the torture grounds and under the arches
+    for (const t of gantryT) { const p = scHel_at(api, t, 0); mistSpots.push([p.x, p.y, p.z]); }
+    const NM = Math.min(240, mistSpots.length * 12), mp = new Float32Array(NM * 3), base = new Float32Array(NM * 3), ph = new Float32Array(NM);
+    for (let i = 0; i < NM; i++) { const s0 = mistSpots[i % mistSpots.length]; base[i * 3] = s0[0] + (R() - 0.5) * 22; base[i * 3 + 1] = s0[1] + 0.8 + R() * 3; base[i * 3 + 2] = s0[2] + (R() - 0.5) * 22; ph[i] = R() * 6.28; }
+    const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(mp, 3));
+    const mist = new THREE.Points(mg, new THREE.PointsMaterial({ color: 0x7a0806, size: 16, map: scHel_soft(api, 'rgba(255,255,255,0.55)', 'rgba(255,255,255,0)'), transparent: true, opacity: 0.32, depthWrite: false }));
+    mist.frustumCulled = false; root.add(mist);
+    upd.push((dt, time) => {
+      for (let i = 0; i < NM; i++) { const j = i * 3; mp[j] = base[j] + Math.sin(time * 0.2 + ph[i]) * 4; mp[j + 1] = base[j + 1] + Math.sin(time * 0.5 + ph[i] * 2) * 0.6; mp[j + 2] = base[j + 2] + Math.cos(time * 0.17 + ph[i]) * 4; }
+      mg.attributes.position.needsUpdate = true;
+    });
+  }
   // ===== soft glows (one Points cloud) =====
   {
     const gp = glowPts, small = [], big = [];
@@ -870,27 +1293,233 @@ function scHel_build(root, api) {
     });
   }
 
-  const reset = scHel_build.reset, step = scHel_build.step;
+  // ===== round 3: the winged demon hunt, lava-bridge falls, crush effects, ambient horror =====
+  const stats = { grabs: 0, crushes: 0, lavaFalls: 0, demon: 'off', meter: 0 };
+  const smokeSoft = scHel_soft(api, 'rgba(255,255,255,0.85)', 'rgba(255,255,255,0)');
+  const mkPool = (N, add, size) => {
+    const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), vel = new Float32Array(N * 3), life = new Float32Array(N);
+    for (let i = 0; i < N; i++) pos[i * 3 + 1] = -999;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const p = new THREE.Points(g, new THREE.PointsMaterial({ size, map: add ? glowTex : smokeSoft, vertexColors: true, transparent: true, depthWrite: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, opacity: add ? 1 : 0.85 }));
+    p.frustumCulled = false; root.add(p);
+    let next = 0, live = 0;
+    return {
+      emit(x, y, z, vx, vy, vz, l, r, gg, b) { const i = next++ % N, j = i * 3; pos[j] = x; pos[j + 1] = y; pos[j + 2] = z; vel[j] = vx; vel[j + 1] = vy; vel[j + 2] = vz; life[i] = l; col[j] = r; col[j + 1] = gg; col[j + 2] = b; live = 1; },
+      update(dt, grav) {
+        if (!live) return; let any = 0;
+        for (let i = 0; i < N; i++) {
+          if (life[i] <= 0) continue; life[i] -= dt; const j = i * 3;
+          if (life[i] <= 0) { pos[j + 1] = -999; continue; } any = 1;
+          vel[j + 1] -= grav * dt; pos[j] += vel[j] * dt; pos[j + 1] += vel[j + 1] * dt; pos[j + 2] += vel[j + 2] * dt;
+        }
+        live = any; g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true;
+      },
+      clear() { life.fill(0); for (let i = 0; i < N; i++) pos[i * 3 + 1] = -999; g.attributes.position.needsUpdate = true; live = 0; }
+    };
+  };
+  const sparkP = mkPool(260, true, 0.9), smokeP = mkPool(200, false, 3.2);
+  // --- the demon (body, legs with talons, two bat wings, burning eyes, a red halo so it reads through the fog) ---
+  const DG = scHel_demonGeos();
+  const dMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.1, emissive: 0x1c0402, emissiveIntensity: 1, side: THREE.DoubleSide });
+  const demon = new THREE.Group(), dIn = new THREE.Group(); demon.rotation.order = 'YXZ'; demon.visible = false;
+  const dBody = new THREE.Mesh(DG.body, dMat), dLegs = new THREE.Mesh(DG.legs, dMat); dLegs.position.y = -1.05;
+  const wingR = new THREE.Mesh(DG.wing, dMat), wingL = new THREE.Mesh(DG.wing, dMat);
+  wingR.position.set(0.75, 1.3, -0.35); wingL.position.set(-0.75, 1.3, -0.35); wingL.scale.x = -1;
+  dBody.castShadow = wingR.castShadow = wingL.castShadow = true;
+  const dEyeMat = new THREE.MeshBasicMaterial({ color: 0xffd040 });
+  for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 5), dEyeMat); e.position.set(sx * 0.2, 2.02, 0.8); dIn.add(e); }
+  dIn.add(dBody, dLegs, wingR, wingL); dIn.scale.setScalar(1.15);
+  const dHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff2a10, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
+  dHalo.scale.set(16, 12, 1); dHalo.position.set(0, 1, -1.5);
+  demon.add(dIn, dHalo); root.add(demon);
+  const D = { st: 'off', timer: 0, meter: 0, idx: -1, done: -1, cd: 0, crush: 0, carry: null, wingT: 0, bar: -1, dropT: 0, leaveT: 0, P: null,
+    pos: new THREE.Vector3(), from: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, pitch: 0, lastStep: -1 };
+  let squash = null;
+  const sink = new Map();
+  const thrOf = (P) => 0.75 * 50 * (P.capScale || 1);
+  const leave = (fx) => { if (D.st !== 'off') { D.leaveT = 2.5; D.vel.set(Math.sin(D.yaw) * 18, 16, Math.cos(D.yaw) * 18); } D.st = 'off'; D.meter = 0; D.bar = -1; fx.status('demon', null); };
+  const showMeter = (fx) => {
+    const b = Math.round(D.meter * 10);
+    if (b === D.bar) return; D.bar = b;
+    fx.status('demon', 'DEMON ' + '■'.repeat(b) + '□'.repeat(10 - b), b >= 7 ? '#ff3020' : b >= 4 ? '#ff9a30' : '#ffd060');
+  };
+  const burst = (x, y, z, n, fire) => {
+    for (let i = 0; i < n; i++) {
+      const a = R() * 6.28, v = 3 + R() * 9;
+      sparkP.emit(x, y + 0.4, z, Math.cos(a) * v, 3 + R() * 9, Math.sin(a) * v, 0.5 + R() * 0.7, 1, fire ? 0.45 : 0.75, fire ? 0.1 : 0.3);
+      if (i % 2 === 0) smokeP.emit(x + (R() - 0.5) * 2, y + 0.5, z + (R() - 0.5) * 2, Math.cos(a) * v * 0.5, 2 + R() * 6, Math.sin(a) * v * 0.5, 0.8 + R() * 0.8, 0.12 + R() * 0.1, 0.04, 0.03);
+    }
+  };
+  const crush = (P, fx) => {
+    D.crush++; stats.crushes = D.crush; D.cd = 6; D.st = 'off';
+    const label = 'CRUSHED ' + D.crush + '/3';
+    if (!fx.hit(P, { stun: 1.3, keep: 0, label, color: '#ff2a2a', cooldown: 1.0 })) fx.toast(P, label, '#ff2a2a');
+    fx.cue('hel_crush');
+    fx.status('crush', '☠ ' + D.crush + '/3', '#ff4d4d');
+    burst(P.x, P.y, P.z, 60, false);
+    if (P.mesh) squash = { car: P, k: 0, base: squash ? squash.base : P.mesh.scale.y };
+    if (D.crush >= 3) fx.fail(P, 'Crushed by a demon three times');
+  };
+  const demonStep = (dt, cars, fx) => {
+    const P = fx.player; if (!P) return;
+    D.P = P; D.lastStep = performance.now();
+    if (D.cd > 0) D.cd -= dt;
+    const q = api.trackQuery(P.x, P.z);
+    let si = -1; for (let i = 0; i < SCHEL_DEMON.length; i++) if (q.t >= SCHEL_DEMON[i][0] && q.t <= SCHEL_DEMON[i][1]) si = i;
+    if (si === 0 && fx.raceTime < 8) si = -1;          // never right off the starting grid
+    if (si < 0 && D.st === 'off') D.done = -1;          // out of every stretch: the next one can hunt again
+    const blocked = !!(P.held || P.stun > 0 || P.penaltyT > 0 || P.ghostT > 0 || P.finished || sink.has(P));
+    switch (D.st) {
+      case 'off':
+        if (si >= 0 && si !== D.done && D.cd <= 0 && !blocked && q.t - SCHEL_DEMON[si][0] < 0.4 * (SCHEL_DEMON[si][1] - SCHEL_DEMON[si][0])) { // only from the start of a stretch
+          D.st = 'swoop'; D.timer = 1.2; D.meter = 0; D.idx = D.done = si; D.bar = -1; D.wingT = 0.3;
+          const fx0 = Math.sin(P.angle), fz0 = Math.cos(P.angle);
+          D.from.set(P.x - fx0 * 50, P.y + 42, P.z - fz0 * 50); D.pos.copy(D.from);
+          fx.cue('hel_shriek'); fx.toast(P, 'A DEMON HUNTS YOU: GO FAST!', '#ff3a2a');
+        }
+        break;
+      case 'swoop': case 'chase':
+        if (si !== D.idx || P.finished) { leave(fx); break; }
+        if (D.st === 'swoop') { D.timer -= dt; if (D.timer <= 0) D.st = 'chase'; }
+        else if (!blocked && !P.airborne) D.meter = Math.max(0, Math.min(1, D.meter + (P.speed < thrOf(P) ? dt / SCHEL_D_FILL : -dt / SCHEL_D_DRAIN)));
+        showMeter(fx);
+        D.wingT -= dt; if (D.wingT <= 0) { D.wingT = 0.6; fx.cue('hel_wing'); }
+        if (D.st === 'chase' && D.meter >= 1 && !blocked) { D.st = 'dive'; D.timer = 0.45; fx.status('demon', null); fx.cue('hel_shriek'); }
+        break;
+      case 'dive':
+        if (blocked) { leave(fx); break; }
+        D.timer -= dt;
+        if (D.timer <= 0) { D.carry = { t0: q.t, lat0: q.lateral, k: 0, x: P.x, y: P.y, z: P.z, yaw: P.angle }; D.st = 'carry'; stats.grabs++; fx.toast(P, 'THE DEMON HAS YOU!', '#ff3a2a'); }
+        break;
+      case 'carry': {
+        const C = D.carry; C.k += dt / SCHEL_D_CARRY;
+        const k = Math.min(1, C.k), e = k * k * (3 - 2 * k), lift = 1 - Math.pow(1 - Math.min(1, k * 1.25), 2);
+        const p = scHel_at(api, C.t0 + 36 * e / L, C.lat0 * (1 - e));   // fly along the road, drift to the centre line
+        C.x = p.x; C.z = p.z; C.y = p.y + 0.6 + SCHEL_D_LIFT * lift; C.yaw = p.yaw;
+        fx.hold(P, { x: C.x, y: C.y, z: C.z, angle: p.yaw + 0.3 * Math.sin(fx.raceTime * 5) });
+        D.wingT -= dt; if (D.wingT <= 0) { D.wingT = 0.42; fx.cue('hel_wing'); }
+        if (C.k >= 1) { fx.release(P, -10); D.st = 'drop'; D.dropT = 0; D.leaveT = 2.5; D.vel.set(Math.sin(C.yaw) * 14, 18, Math.cos(C.yaw) * 14); fx.cue('hel_shriek'); }
+        break;
+      }
+      case 'drop':
+        D.dropT += dt;
+        if ((!P.airborne && !P.held && D.dropT > 0.1) || D.dropT > 4) crush(P, fx);
+        break;
+    }
+    stats.demon = D.st; stats.meter = D.meter;
+  };
+  // --- lava-bridge falls (every car) + gentle steering help for the rivals on the bridges ---
+  const nudge = (car, q, dt) => {
+    if (car._ai) { car.aiLane = 0; car._ai.laneT = Math.max(car._ai.laneT || 0, 1.5); }
+    const s = api.trackSample(q.t), rx = -s.dz, rz = s.dx, vl = car.vx * rx + car.vz * rz;
+    const dv = (Math.max(-5, Math.min(5, -q.lateral * 1.8)) - vl) * Math.min(1, 4 * dt);
+    car.vx += rx * dv; car.vz += rz * dv;
+    const k = Math.max(-0.5, Math.min(0.5, q.lateral * 0.12)), dx = s.dx - rx * k, dz = s.dz - rz * k;
+    let da = Math.atan2(dx, dz) - car.angle; da = Math.atan2(Math.sin(da), Math.cos(da));
+    if (Math.abs(da) < 1.2) car.angle += da * Math.min(1, 3 * dt);
+  };
+  const lavaStep = (dt, cars, fx) => {
+    for (const car of cars) {
+      const S = sink.get(car);
+      if (S) {
+        S.k += dt; const k = Math.min(1, S.k / 0.6);
+        fx.hold(car, { x: S.x, y: S.y - 2.4 * k, z: S.z, angle: S.a + 0.5 * k });
+        if (R() < 0.8) { sparkP.emit(S.x + (R() - 0.5) * 3, S.y + 0.2, S.z + (R() - 0.5) * 3, (R() - 0.5) * 3, 4 + R() * 6, (R() - 0.5) * 3, 0.6, 1, 0.5, 0.1); smokeP.emit(S.x + (R() - 0.5) * 2, S.y + 0.6, S.z + (R() - 0.5) * 2, 0, 3 + R() * 2, 0, 1.2, 0.1, 0.06, 0.05); }
+        if (S.k >= 0.6) { sink.delete(car); stats.lavaFalls++; if (!fx.respawn(car, 'FELL INTO THE LAVA')) fx.release(car, 0); car.burn = 0; }
+        continue;
+      }
+      if (car.held || car.airborne || car.finished || car.penaltyT > 0) continue;
+      const q = api.trackQuery(car.x, car.z);
+      if (!car.isPlayer && scHel_inBridge(q.t, 70 / L) >= 0) nudge(car, q, dt);
+      const bi = scHel_inBridge(q.t);
+      if (bi < 0 || Math.abs(q.lateral) <= scHel_brW(bi, q.t, L, hw) + 0.45) continue;
+      sink.set(car, { k: 0, x: car.x, y: car.y, z: car.z, a: car.angle });
+      car.burn = 1.5; burst(car.x, car.y, car.z, 24, true);
+      if (car.isPlayer) { fx.cue('hel_sizzle'); fx.toast(car, 'INTO THE LAVA!', '#ff6a2a'); }
+    }
+  };
+  // --- ambient: distant screams, chains clanking under the arches ---
+  const amb = { scream: 6, arch: -1 };
+  const ambientStep = (dt, cars, fx) => {
+    const P = fx.player; if (!P) return;
+    amb.scream -= dt; if (amb.scream <= 0) { amb.scream = 9 + R() * 8; fx.cue('hel_scream'); }
+    let near = -1; for (let i = 0; i < gantryT.length; i++) { const g = scHel_at(api, gantryT[i], 0); if (Math.hypot(g.x - P.x, g.z - P.z) < 28) near = i; }
+    if (near >= 0 && near !== amb.arch) fx.cue('hel_chain');
+    amb.arch = near;
+  };
+  // --- visuals: demon flight, effects, crush squash ---
+  const dTmp = new THREE.Vector3();
+  upd.push((dt, time) => {
+    const d = Math.min(dt, 0.05);
+    sparkP.update(d, 14); smokeP.update(d, -1.5);
+    if (squash) {
+      squash.k += d; const k = squash.k, s = k < 0.12 ? 1 - 0.5 * k / 0.12 : k < 1.3 ? 0.5 + 0.5 * (k - 0.12) / 1.18 : 1;
+      if (squash.car.mesh) squash.car.mesh.scale.y = squash.base * s;
+      if (k >= 1.3) squash = null;
+    }
+    const P = D.P, menu = D.st === 'off' && D.leaveT <= 0 && (D.lastStep < 0 || performance.now() - D.lastStep > 600); // the menu (or a pause between hunts)
+    let flap = 7, reach = 0;
+    if (menu) { // the menu: the demon circles high over the gate of hell
+      const g = scHel_at(api, 0.0, 0), a = time * 0.25;
+      demon.visible = true; D.pos.set(g.x + Math.cos(a) * 55, g.y + 42 + 4 * Math.sin(time * 0.9), g.z + Math.sin(a) * 55);
+      D.yaw = Math.atan2(-Math.sin(a), Math.cos(a)); D.pitch = 0.2; flap = 5;
+    } else if (D.st === 'off' || D.st === 'drop') {
+      if (D.leaveT > 0) { D.leaveT -= d; D.pos.addScaledVector(D.vel, d); D.vel.y += 6 * d; D.pitch = -0.3; demon.visible = true; flap = 10; }
+      else demon.visible = false;
+    } else if (P) {
+      demon.visible = true;
+      const fx0 = Math.sin(P.angle), fz0 = Math.cos(P.angle), side = Math.sin(time * 0.8) * 3;
+      if (D.st === 'carry') {
+        const C = D.carry; D.pos.set(C.x + Math.sin(C.yaw) * 3.0, C.y + 4.0, C.z + Math.cos(C.yaw) * 3.0); D.yaw = C.yaw; D.pitch = 0.25; flap = 10; reach = 0.35;
+      } else {
+        const low = D.meter * 4;  // it sinks lower as the meter fills
+        dTmp.set(P.x + fx0 * (18 + 2 * Math.sin(time * 1.3)) + fz0 * side, P.y + 7.5 - low * 0.6 + 1.0 * Math.sin(time * 2.1), P.z + fz0 * (18 + 2 * Math.sin(time * 1.3)) - fx0 * side);
+        if (D.st === 'dive') { dTmp.set(P.x, P.y + 4.6, P.z); D.pos.lerp(dTmp, 1 - Math.exp(-12 * d)); reach = -0.5; flap = 12; }
+        else if (D.st === 'swoop') { const k = 1 - Math.max(0, D.timer) / 1.2, e = k * k * (3 - 2 * k); D.pos.copy(D.from).lerp(dTmp, e); flap = 9; }
+        else D.pos.lerp(dTmp, 1 - Math.exp(-4 * d));
+        D.yaw = P.angle; D.pitch = D.st === 'dive' ? 0.6 : 0.35;
+      }
+    }
+    if (demon.visible) {
+      demon.position.copy(D.pos); demon.rotation.set(D.pitch, D.yaw, 0.12 * Math.sin(time * 1.7));
+      const f = 0.15 + 0.7 * Math.sin(time * flap);
+      wingR.rotation.set(0, 0.25 * Math.cos(time * flap), f); wingL.rotation.set(0, -0.25 * Math.cos(time * flap), -f);
+      dLegs.rotation.x = reach + 0.1 * Math.sin(time * 3);
+      dEyeMat.color.setRGB(1, 0.7 + 0.3 * Math.sin(time * 9), 0.2);
+      dHalo.material.opacity = 0.35 + 0.15 * Math.sin(time * 5);
+    }
+  });
+  const steps = [scHel_build.step, demonStep, lavaStep, ambientStep];
+  const resetGeysers = scHel_build.reset;
+  const resetAllRound3 = () => {
+    resetGeysers();
+    D.st = 'off'; D.meter = 0; D.done = -1; D.cd = 0; D.crush = 0; D.carry = null; D.leaveT = 0; D.bar = -1; demon.visible = false;
+    for (const car of sink.keys()) if (car.held) car.held = null;
+    sink.clear(); sparkP.clear(); smokeP.clear();
+    if (squash && squash.car.mesh) squash.car.mesh.scale.y = squash.base; squash = null;
+    stats.grabs = stats.crushes = stats.lavaFalls = 0; stats.demon = 'off'; stats.meter = 0; amb.scream = 6; amb.arch = -1;
+  };
   return {
     colliders,
     update(dt, time, focus) { for (const u of upd) u(dt, time, focus); },
-    step, reset,
-    geysers // exposed for tests
+    step(dt, cars, fx) { for (const f of steps) f(dt, cars, fx); },
+    reset: resetAllRound3,
+    geysers, stats, demon: D, props // exposed for tests
   };
 }
 
 worldRegisterScene({
-  id: 'hell', name: 'Hell', desc: 'Through the gate of hell: lava rivers, fire geysers and a leap over the chasm',
+  id: 'hell', name: 'Hell', desc: 'Through the gate of hell: lava seas, narrow bridges, fire geysers and a demon that hunts the slow',
   sw: ['#1a0504', '#ff5a10', '#ffb030', '#3a1210', '#c9b790'],
   pts: SCHEL_PTS,
   layout: SCHEL_LAYOUT,
   theme: {
-    sky: 0x1a0504, fog: [0x4a1208, 50, 520], road: 'stone', edge: 'custom', edgeColors: [0xfff0c0, 0xfff0c0], // white-hot edge lines read against the orange lava
-    skyDome: [0x0a0203, 0x6a1a08], sunGlow: [0xff4a18, 0.9],
-    hemi: [0xff8a60, 0x3a0a04, 0.95], amb: [0x6a2418, 0.55], sun: [0xff7040, 1.35, [-300, 150, -210]],
-    ramp: { grass: 0x2a1512, grass2: 0x3d1a10, rock: 0x1b1312, rock2: 0x2e1c18, snow: 0x5a4844, rockH: [30, 70], rockHK: 1, rockSlope: [0.4, 0.8], snowH: [95, 130], snowKill: 0.5 },
+    sky: 0x0e0302, fog: [0x2a0805, 40, 470], road: 'stone', edge: 'custom', edgeColors: [0xfff0c0, 0xfff0c0], // white-hot edge lines read against the orange lava
+    skyDome: [0x040101, 0x3e0d06], sunGlow: [0xff3a10, 0.7],
+    hemi: [0xff6a40, 0x240604, 0.55], amb: [0x4a1410, 0.3], sun: [0xff5a30, 0.9, [-300, 150, -210]],
+    ramp: { grass: 0x22100e, grass2: 0x33140c, rock: 0x150f0e, rock2: 0x261614, snow: 0x463834, rockH: [30, 70], rockHK: 1, rockSlope: [0.4, 0.8], snowH: [95, 130], snowKill: 0.5 },
     roadTex: () => scHel_roadTex({ canvas: world_canvas, tex: world_tex }), roadVS: 4 * SCHEL_HW,
-    roadEmissive: 0xffffff, roadEmissiveK: 0.55,
+    roadEmissive: 0xffffff, roadEmissiveK: 0.5,
     roadRough: 0.75, roadMetal: 0.1,
     skin: { body: 0x1a1216, metal: 0.4, tip: 0xff5a18, ring: 0xc9b790, crate: 0x3a1c14, band: 0x8a2a10, beam: 0xff3a10, post: 0x2a1a1a, cap: null }
   },

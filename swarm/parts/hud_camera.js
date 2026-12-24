@@ -262,14 +262,15 @@ function hudUpdate(hud, s) {
   if (v !== L.lap) { L.lap = v; hud.lap.textContent = v; }
 
   const st = s.status || [];
-  const key = st.join(',');
+  const key = st.map((n) => typeof n === 'string' ? n : n.text + '|' + (n.color || '')).join(',');
   if (key !== L.chips) {
     L.chips = key;
     hud.chips.textContent = '';
-    for (const name of st) {
+    for (const ent of st) {
+      const name = typeof ent === 'string' ? ent : ent.text; // v6.4: scene chips are {text, color}
       const c = document.createElement('div');
       c.className = 'hud_chip' + (name === 'WRONG WAY' ? ' hud_blink' : name === 'NITRO' ? ' hud_glow' : '');
-      c.style.color = HUD_CHIPS[name] || '#fff';
+      c.style.color = (typeof ent === 'string' ? HUD_CHIPS[name] : ent.color) || '#fff';
       if (name === 'SNOW') c.style.boxShadow = '0 0 12px #dff6ff,0 0 22px rgba(190,235,255,.7),inset 0 0 8px rgba(255,255,255,.35)';
       c.textContent = name;
       hud.chips.appendChild(c);
@@ -387,7 +388,7 @@ function hudScorePopup(hud, text, color) {
   while (hud.pops.children.length > 4) hud.pops.removeChild(hud.pops.firstChild);
 }
 
-const HUD_GRADE_COL = { 'S++': '#ff5cf0', 'S+': '#ffb02e', S: '#ffd24a', A: '#38e8ff', B: '#5dff8a', C: '#ffffff', D: '#8a93a6' }; // [orchestrator v5] B → S++
+const HUD_GRADE_COL = { 'S++': '#ff5cf0', 'S+': '#ffb02e', S: '#ffd24a', A: '#38e8ff', B: '#5dff8a', C: '#ffffff', D: '#8a93a6', F: '#ff4d4d' }; // [orchestrator v5] B → S++
 
 function hudShowResults(hud, r) {
   const el = hud.results;
@@ -399,8 +400,13 @@ function hudShowResults(hud, r) {
     parent.appendChild(e);
     return e;
   };
-  add(el, 'h1', '', 'RACE COMPLETE');
-  add(el, 'div', 'r_sub', 'YOU FINISHED ' + hud_ordinal(r.place).toUpperCase() + ' / ' + r.total);
+  if (r.failed) { // v6.4: the scene ended the race (e.g. crushed by a demon three times)
+    const h = add(el, 'h1', '', 'RACE FAILED'); h.style.textShadow = '0 0 14px #ff3030'; h.style.color = '#ffd0d0';
+    add(el, 'div', 'r_sub', String(r.failed).toUpperCase());
+  } else {
+    add(el, 'h1', '', 'RACE COMPLETE');
+    add(el, 'div', 'r_sub', 'YOU FINISHED ' + hud_ordinal(r.place).toUpperCase() + ' / ' + r.total);
+  }
   const cols = add(el, 'div', 'r_cols');
   const c1 = add(cols, 'div', 'r_col');
   add(c1, 'div', 'r_h', 'PLACE · DRIVER · TIME');
@@ -409,7 +415,7 @@ function hudShowResults(hud, r) {
     const tr = add(tb, 'tr', row.isPlayer ? 'me' : '');
     add(tr, 'td', 'n', String(row.place));
     add(tr, 'td', 'nm', row.name);
-    add(tr, 'td', 't', row.time == null ? 'racing…' : formatTime(row.time));
+    add(tr, 'td', 't', row.dnf ? 'DNF' : row.time == null ? 'racing…' : formatTime(row.time));
   }
   const c2 = add(cols, 'div', 'r_col');
   add(c2, 'div', 'r_h', 'SCORE BREAKDOWN');

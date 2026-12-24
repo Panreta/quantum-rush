@@ -615,3 +615,18 @@ is on (if set), otherwise capScale; it scales caps, acceleration, slope pull, bl
   It does NOT see textures held only in `ShaderMaterial` uniforms. A scene that creates such textures must dispose them in its
   own `dispose()` (returned from `build`). Check with several round trips into the scene: `renderer.info.memory.textures` must stay flat.
 - Fog may hide scenery, never hazards: anything a player must react to needs an emissive/glow cue readable through the scene's fog.
+
+## v6.4 (2026-12-24): scene rules that can carry cars, respawn them, show HUD chips and fail the race
+New `fx` helpers for a scene's `step(dt, cars, fx)` (main.js; `window.__game._test.sceneFx` for tests):
+- `fx.hold(car, {x, y, z, angle?})`: a creature carries the car. Call it every step while carrying. Driving physics, off-track
+  timers, car-car collisions and rams are paused for a held car, and the mesh follows the given position.
+- `fx.release(car, vy)`: let go. The car falls from where it is (vy = starting vertical speed, negative = thrown down) and
+  lands with the normal physics. Detect the landing yourself (`!car.airborne`) for crush effects.
+- `fx.respawn(car, label)`: off-track style reset: back on the centre line a little behind the last good spot, short freeze
+  plus ghost. For the player, −150 and the toast `label: 1.5s PENALTY` (e.g. 'FELL INTO THE LAVA'). Returns false if
+  the car is already frozen.
+- `fx.status(key, text, color)`: a persistent HUD chip for the player (top right, beside NITRO/GHOST). `text = null` removes
+  it. Cleared on every race reset.
+- `fx.fail(car, reason)`: the PLAYER loses the race now (ignored for rivals). The race ends as **RACE FAILED** with the
+  reason, a DNF row, grade F and no finish bonus; it doesn't count as a best score or a rival record. R restarts.
+- Music: a generic `fail` cue (a falling minor sting); a style's own `cue` may override it.

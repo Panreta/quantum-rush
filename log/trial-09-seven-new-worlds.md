@@ -332,3 +332,90 @@ circle that walked in during the impact window.
 - All 11 maps loaded with 0 errors.
 - Memory stayed flat over 5 Deep Sea round trips (13 textures).
 - Off-road test on Standard, 90 s: 2.9 laps, 0 off-road events, 0 resets, 0 errors.
+
+## Follow-up 4 (2026-12-24): Deep Sea temple escape with Cthulhu's flesh wall; Hell torture, demons and lava bridges
+
+### 1. The requests
+1. **Deep Sea:** "still not that scary". The user wants it to feel like a temple, escaping with a relic from monsters. They
+   also want to borrow a plot from the novel, where the ship rams Cthulhu and tears a hole in its body: sometimes the body
+   should cover the whole road. Accelerating into it bursts it into chunks of meat (肉块), nasty, and the music should show it.
+2. **Hell** ("my favourite part so far"):
+   - Dead bodies on chains, medieval torture devices (刑具), bloody and scary.
+   - Winged demons that chase you. If you're not fast enough for 3–5 s, one lifts you into the air and drops you to crush you.
+     Three crushes fail the race.
+   - Some stretches become a lava sea with only a narrow single bridge (独木桥).
+
+### 2. The team and the plumbing
+- Two builders were **resumed** in parallel (Deep Sea and Hell). Each kept the context of its own two files.
+- Two of the ideas needed things a scene couldn't do: a car carried through the air, and a race that can be *lost*. So the
+  orchestrator first added **CONTRACT v6.4**: `fx.hold` / `fx.release` (carry a car; physics, off-track timers and collisions
+  pause for a held car), `fx.respawn(car, label)`, `fx.status` (persistent HUD chips), `fx.fail` (RACE FAILED: DNF, grade
+  F, no best score) and a generic `fail` music cue.
+- The orchestrator tested the plumbing in a real race before briefing anyone: hold lifted the car 24 m without drift, it fell
+  and landed 45 steps after release, respawn froze it for 1.5 s, and fail froze the car and showed the RACE FAILED screen.
+  Restart cleared everything.
+- Both briefs then pointed at the contract section instead of explaining the internals.
+
+### 3. Deep Sea round 5
+- **Relic escape:**
+  - A glowing relic gem rides on the player's car, with a RELIC chip.
+  - Along the road: an empty shrine near the start, 4 colossal carved portals, colonnades, temple stairs, and 12 idols whose
+    eyes burn red as you pass.
+- **Collapse:** pillars crack (dust, red cracks, a marked hatch on the road) and topple across half the road. A fourth site
+  was dropped because it would have fallen on the starting grid.
+- **Chase:** on two stretches per lap a shoggoth-like mass of eyes and toothed mouths pursues you, with an "IT'S BEHIND YOU"
+  toast, a chip, a roar and a tense music layer.
+- **Horror extras:** rare drowned faces lunge at the camera, and red eyes open in the dark.
+- **The flesh wall** (the novel's ramming scene):
+  - At two spots, each right after a nitro pad, Cthulhu's flank rises across the full road. It's warned about 3 s ahead
+    (groan, toast, a red NITRO band).
+  - With nitro you burst through: 46 meat chunks, ichor, a wet burst and a gore stinger, +100. Then the chunks slither back
+    together.
+  - Without nitro you bounce off, and the wall sinks after about 4 s. Rivals follow the same rules.
+- **Review catch:** the first wall screenshot looked like a giant crab: reddish-brown, with hooked claws and shell bumps. The
+  orchestrator sent it back to be recoloured and reshaped as Cthulhu's green hide, with suckered tentacles, slit-pupil eyes
+  and slime.
+
+### 4. Hell round 3
+- **Scenery:**
+  - Darker lighting and fog.
+  - 12 bodies swaying on chains under 4 spiked arches across the road, more on the roadside gallows, and gibbet cages.
+  - Beside the road: iron maidens, racks, breaking wheels, pillories, spiked chairs, chopping blocks, meat-hook frames and
+    skull spikes.
+  - Blood pools, smears and drips, and a low red mist.
+- **Demon chase:**
+  - Three stretches per lap, on fast sections only.
+  - The DEMON meter fills in 3.75 s while you're below 0.75 × your own top speed (scaled by difficulty, so Hard stays
+    possible), and drains when you're faster.
+  - A full meter means a grab: the demon lifts the car 25 m over 1.9 s and drops it on the centre line. That's a crush, and a
+    ☠ n/3 chip appears.
+  - The third crush fails the race. A grab has a 6 s cooldown, there's at most one per stretch, and none in the first 8 s.
+- **Lava bridges:**
+  - Two straight sections where a 6 m bridge with white-hot edges crosses a lava sea.
+  - The lava narrows in over 12 m at the entry. That lead-in fixed the one fall the full-speed test driver had.
+  - If you fall off, the car sinks, then you get 'FELL INTO THE LAVA' (an off-track style respawn). Rivals are nudged toward
+    the middle.
+
+### 5. Tests
+
+| Test | Result |
+|---|---|
+| All 11 maps (full build) | 0 errors |
+| Memory, 5 round trips each into Deep Sea and Hell | flat (13 textures) |
+| Off-road test, Standard, 90 s | Deep Sea: 2.6 laps, 0 off-road, 0 resets. Hell: 3.1 laps, 0 off-road, 0 resets, 0 lava falls |
+| Deep Sea wall (builder test) | a nitro car bursts it (+100, cue); a car without nitro is held ~4.5 s until it sinks; rivals follow the same rules |
+| Hell demon, full-speed driver, 3 laps | 0 grabs; the meter never passed 60% |
+| Hell demon, slow driver, orchestrator's independent test | crushed at about 62 s, 65 s and 80 s → RACE FAILED, grade F |
+
+**A test that lied, then told the truth.** The orchestrator's first "slow driver" only lifted off the throttle above 25 m/s
+and was never grabbed. A per-step trace (speed, meter, state) showed why. Hell's downhill sections and nitro pads kept that
+car at 40–76 m/s, so it was never actually slow. With braking added, the driver held 25 m/s and the rule worked as specified.
+Lesson: a scripted driver's intent ("slow") must be checked against what it actually did (its logged speed) before trusting
+a negative result.
+
+### 6. Lessons
+- **Plumbing first, briefs second.** Carrying a car and failing a race touched vehicles, main and HUD. Building and testing
+  them once let two builders use them in parallel without touching shared files.
+- **Look at the screenshots.** The test passed while the flesh wall looked like a giant crab. Only a look caught it.
+- **Scale rules with difficulty.** The demon's speed limit is relative to the player's own top speed, so Hard (0.8×)
+  is still winnable.

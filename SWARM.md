@@ -87,6 +87,10 @@
     "music is running" (Trial 09 follow-ups).
 21. **Measure before you fix, with one shared tool.** `swarm/tools/hotspots.js` gave every builder the same before/after
     numbers for "cars fall off here"; a physics-only test hook (`_test.sim`) made it fast and immune to rendering load.
+22. **When a scene needs new powers, the orchestrator adds them once, tests them, then briefs.** Carrying a car and failing
+    the race (contract v6.4: `fx.hold/release/respawn/status/fail`) touched vehicles, main and HUD. Built and tested first, they
+    let the Deep Sea and Hell builders work in parallel without editing shared files. Check scripted test drivers against
+    what they actually did (log their speed) before trusting a negative result.
 
 ## Files
 ```

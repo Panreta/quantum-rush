@@ -437,6 +437,9 @@ function musicCue(m, name) {
       aud_tone(m, bus, { type: 'sine', f: 1568, t, dur: 0.1, vol: 0.08, a: 0.004, r: 0.2 });
       aud_tone(m, bus, { type: 'sine', f: 1047, t: t + 0.13, dur: 0.2, vol: 0.34, a: 0.004, r: 0.4 });
       aud_tone(m, bus, { type: 'sine', f: 2094, t: t + 0.13, dur: 0.15, vol: 0.08, a: 0.004, r: 0.3 });
+    } else if (name === 'fail') { // v6.4: race failed (scene rule): a falling minor sting
+      for (const [n, d] of [[67, 0], [63, 0.22], [60, 0.44], [55, 0.7]]) aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(n), f2: aud_mtof(n - 1), fd: 0.5, t: t + d, dur: 0.6, vol: 0.12, a: 0.01, r: 0.5, cut: 2200, cut2: 700 });
+      aud_tone(m, bus, { type: 'sine', f: aud_mtof(36), f2: aud_mtof(31), fd: 1.4, t: t + 0.7, dur: 1.4, vol: 0.32, a: 0.02, r: 0.8 });
     } else if (name === 'finish') {
       for (const n of [72, 76, 79, 84]) aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(n), t, dur: 0.5, vol: 0.1, a: 0.008, r: 0.6, cut: 3500, cut2: 1200, det: 5 });
       aud_tone(m, bus, { type: 'sine', f: aud_mtof(48), t, dur: 0.6, vol: 0.3, a: 0.01, r: 0.4 });
