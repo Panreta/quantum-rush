@@ -1015,10 +1015,14 @@ function scSav_build(root, api) {
     scSav_rigDone(RZ); scSav_rigDone(RG);
   });
 
+  const crash = scSav_crash(root, api, { sites: [SCSAV_SITE_A, SCSAV_SITE_B] }); // v6.7 crashables
+  for (const c of crash.colliders) colliders.push(c);
+  updates.push(crash.update);
   return {
     colliders,
     update(dt, time, f) { for (const u of updates) u(dt, time, f); },
     step(dt, cars, fx) {
+      crash.step(dt, cars, fx);
       stepAge = 0;
       for (const S of sites) siteAdvance(S, dt);
       for (const S of sites) {
@@ -1037,8 +1041,8 @@ function scSav_build(root, api) {
         }
       }
     },
-    reset() { sites.forEach(siteReset); stepAge = 9; },
-    sites
+    reset() { sites.forEach(siteReset); stepAge = 9; crash.reset(); },
+    sites, crash
   };
 }
 function scSav_topAt(geo, m, x, z) { // highest point of a transformed mesh straight below (x, z)
@@ -1093,3 +1097,214 @@ worldRegisterScene({
   },
   build: scSav_build
 });
+
+// ================= crashables (v6.7): termite mounds, hay + gourd stacks, safari crates, clay water jars =================
+// With nitro: smash through at full speed, +50 and a type-specific burst. Without nitro: it still breaks (never blocks),
+// but the car keeps only 60% of its speed. Broken ones re-form >= 12 s later, > 120 m from the player.
+const SCSAV_CR = [
+  { name: 'TERMITE MOUND', label: 'SMASHED A TERMITE MOUND', color: '#ffb070', R: 1.6, n: 4, sc: 1.05 },
+  { name: 'HAY STACK', label: 'SCATTERED THE HAY', color: '#ffe08a', R: 2.0, n: 4, sc: 1.25 },
+  { name: 'SUPPLY CRATES', label: 'WRECKED THE SAFARI CRATES', color: '#e8c08a', R: 2.0, n: 3, sc: 1.35 },
+  { name: 'WATER JARS', label: 'SHATTERED THE WATER JARS', color: '#9fd8ff', R: 1.9, n: 3, sc: 1.3 },
+];
+function scSav_crashGeos() {
+  const out = [];
+  { // termite mound: a tall cathedral spire with buttress lumps and vent holes
+    const P = [], prof = [[1.45, 0], [1.3, 0.5], [1.0, 1.4], [0.75, 2.3], [0.55, 3.1], [0.3, 3.8], [0.12, 4.2], [0.01, 4.35]].map(p => new THREE.Vector2(p[0], p[1]));
+    P.push({ g: new THREE.LatheGeometry(prof, 9), c: (x, y, z) => (Math.sin(y * 5 + Math.atan2(x, z) * 3) > 0.6 ? 0x9a4e2a : 0xc0703c) });
+    [[0.9, 0, 0.4, 1.9], [-0.8, 0, -0.5, 1.5], [0.2, 0, -1.0, 2.4]].forEach(([x, y, z, h]) => { const g = new THREE.ConeGeometry(0.5, h, 6); g.translate(0, h / 2, 0); P.push({ g, m: scSav_mat(x, y, z, 0, 0, 0), c: 0xb5653a }); });
+    for (let k = 0; k < 5; k++) { const a = k * 1.3, y = 0.6 + k * 0.55, r = 1.25 - k * 0.17; scSav_ell(P, 0.12, 0.16, 0.06, Math.sin(a) * r, y, Math.cos(a) * r, 0x2a140a, 6); }
+    out.push(scSav_merge(P));
+  }
+  { // two round bales with one on top, calabash gourds tied on the side
+    const P = [], straw = (x, y, z) => (Math.sin(Math.atan2(y - 1, x) * 14 + z * 2) > 0.7 ? 0xb08a3a : 0xdcb462);
+    for (const [x, y] of [[-0.75, 0.82], [0.75, 0.82], [0, 2.25]]) { const g = new THREE.CylinderGeometry(0.85, 0.85, 1.5, 14); P.push({ g, m: scSav_mat(x, y, 0, Math.PI / 2, 0, 0), c: straw }); }
+    for (const [x, z, s] of [[1.65, 0.3, 1], [1.55, -0.55, 0.8], [-1.6, 0.4, 0.9]]) {
+      scSav_ell(P, 0.42 * s, 0.38 * s, 0.42 * s, x, 0.4 * s, z, 0xc07a30, 10); scSav_ell(P, 0.22 * s, 0.26 * s, 0.22 * s, x, 0.95 * s, z, 0xb06a28, 8);
+      scSav_cyl(P, 0.05, 0.06, 0.25, x, 1.38 * s, z, 0, 0, 0, 0x6a4020, 5);
+    }
+    scSav_box(P, 3.2, 0.06, 0.08, 0, 1.55, 0.76, 0, 0, 0, 0x6a4a2a); // twine
+    out.push(scSav_merge(P));
+  }
+  { // stacked safari supply crates, stencil panel, a red jerrycan
+    const P = [], wood = (x, y, z) => (Math.abs(((y + 0.06) % 0.6) - 0.3) < 0.04 ? 0x5a3a1a : 0x9a6a34);
+    for (const [x, y, z, s, a] of [[-0.7, 0.6, 0, 1.2, 0.05], [0.7, 0.6, 0.1, 1.2, -0.08], [0, 1.75, 0, 1.1, 0.3]]) {
+      P.push({ g: new THREE.BoxGeometry(s, s, s), m: scSav_mat(x, y, z, 0, a, 0), c: wood });
+      P.push({ g: new THREE.BoxGeometry(s * 0.6, s * 0.35, 0.02), m: scSav_mat(x + Math.sin(a) * s * 0.51, y, z + Math.cos(a) * s * 0.51, 0, a, 0), c: 0xe8d8a8 });
+    }
+    scSav_box(P, 0.5, 0.75, 0.25, 1.6, 0.38, 0.3, 0, 0.3, 0, 0xc0302a); scSav_box(P, 0.12, 0.12, 0.12, 1.62, 0.82, 0.3, 0, 0, 0, 0x2a2a2a);
+    scSav_box(P, 2.6, 0.08, 1.4, 0, 2.33, 0, 0, 0.3, 0, 0x5e6a3a); // olive tarp
+    out.push(scSav_merge(P));
+  }
+  { // clay water jars with painted bands on a low wooden stand
+    const P = [], prof = [[0.01, 0], [0.32, 0.03], [0.55, 0.3], [0.62, 0.6], [0.5, 0.95], [0.26, 1.12], [0.24, 1.25], [0.3, 1.32]].map(p => new THREE.Vector2(p[0], p[1]));
+    const clay = (x, y, z) => { const yy = y % 1.5; return (Math.abs(yy - 0.62) < 0.05 || Math.abs(yy - 0.82) < 0.03) ? 0xf0e6d0 : (yy < 0.4 ? 0x9a4a28 : 0xb8643a); };
+    scSav_box(P, 2.8, 0.12, 1.2, 0, 0.42, 0, 0, 0, 0, 0x6a4626);
+    for (const [x, z] of [[-1.15, 0.3], [1.15, 0.3], [-1.15, -0.3], [1.15, -0.3]]) scSav_box(P, 0.1, 0.42, 0.1, x, 0.21, z, 0, 0, 0, 0x4a2e16);
+    for (const [x, y, z, s] of [[-0.75, 0.48, 0, 1], [0.0, 0.48, 0.05, 1.08], [0.78, 0.48, -0.05, 0.95], [-0.35, 1.9, 0, 0.8], [0.42, 1.95, 0.02, 0.75]]) P.push({ g: new THREE.LatheGeometry(prof, 12), m: scSav_mat(x, y, z, 0, 0, 0, s, s, s), c: clay });
+    out.push(scSav_merge(P));
+  }
+  return out;
+}
+function scSav_crash(root, api, o) {
+  const { trackSample, trackQuery, TRACK } = api;
+  const HW = TRACK.halfWidth, LEN = TRACK.length, rnd = scSav_rng(777), colliders = [], items = [], pending = [];
+  const F = (t, lat) => { const s = trackSample(t); return { x: s.x - s.dz * lat, z: s.z + s.dx * lat, y: s.y, a: Math.atan2(s.dx, s.dz) }; };
+  // where they may stand: not near a jump crest (take-off / landing), a zone, the herd crossings, the grid; visible early
+  const crests = (api.layout.crests || []).map(c => c[0]), obs = api.obstacles.map(ob => { const q = trackQuery(ob.x, ob.z); return { t: q.t, lat: q.lateral }; });
+  const NS = Math.round(LEN / 2), valid = [];
+  const blind = (t) => { const ty = trackSample(t).y + 1.6; for (const d of [35, 60, 85]) { const t0 = t - d / LEN, ey = trackSample(t0).y + 2.4; for (let k = 1; k < d / 3; k++) { const u = k * 3 / d; if (trackSample(t0 + u * d / LEN).y > ey + (ty - ey) * u) return true; } } return false; };
+  for (let i = 0; i < NS; i++) {
+    const t = i / NS; let ok = t > 0.05 && t < 0.965;
+    for (const c of crests) if (t > c - 0.012 && t < c + 0.04) ok = false;
+    for (const z of api.zones) if (t > z.t0 - (z.type === 'nitro' ? 0.004 : 0.012) && t < z.t1 + 0.004) ok = false;
+    for (const s of o.sites) if (Math.abs(t - s) * LEN < 75) ok = false;
+    for (const b of obs) if (Math.abs(((b.t - t + 1.5) % 1) - 0.5) * LEN < 14) ok = false;
+    if (ok && blind(t)) ok = false;
+    if (ok) valid.push(t);
+  }
+  const spaced = (it, t) => items.every(b => b === it || !b.active || Math.abs(((b.t - t + 1.5) % 1) - 0.5) * LEN >= 40);
+  const geos = scSav_crashGeos(), ims = [];
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x1a0c04 });
+  SCSAV_CR.forEach((k, ki) => {
+    const im = new THREE.InstancedMesh(geos[ki], mat, k.n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.castShadow = true; root.add(im); ims.push(im);
+    for (let i = 0; i < k.n; i++) {
+      const it = { kind: ki, idx: i, active: false, timer: 0, t: 0, lat: 0, x: 0, y: 0, z: 0, yaw: 0, pop: 1, ph: rnd() * 6 };
+      it.col = { kind: 'circle', x: 1e7, z: 1e7, r: k.R, top: -999, moving: true, smash: (car) => {
+        if (!it.active) return true;
+        it.active = false; it.timer = 12 + rnd() * 6; it.col.top = -999; it.col.x = 1e7;
+        const nitro = car.nitroT > 0;
+        if (!nitro) { car.vx *= 0.6; car.vz *= 0.6; car.speed *= 0.6; } // breaks anyway, but costs 40% of the speed
+        pending.push({ it, car, nitro }); if (pending.length > 48) pending.shift();
+        return true;
+      } };
+      colliders.push(it.col); items.push(it);
+    }
+  });
+  let focus = null;
+  const place = (it, first) => {
+    for (let k = 0; k < (first ? 300 : 60); k++) {
+      const t = valid[Math.floor(rnd() * valid.length)]; if (t == null) break;
+      if (!spaced(it, t)) continue;
+      const p = trackSample(t);
+      if (!first && focus && Math.hypot(p.x - focus.x, p.z - focus.z) < 120) continue;
+      // one side only: next to a standard obstacle it takes the obstacle's side, otherwise a random side
+      // (beside an obstacle it stands further out than the obstacle, so it shows past it and the other half stays open)
+      const ob = obs.find(b => Math.abs(((b.t - t + 1.5) % 1) - 0.5) * LEN < 30), sd = ob ? Math.sign(ob.lat) || 1 : (rnd() < 0.5 ? -1 : 1);
+      const R = SCSAV_CR[it.kind].R, lat = ob ? sd * (HW - R - 0.7) : sd * (3 + R + rnd() * (HW - 4.2 - 2 * R));
+      const f = F(t, lat);
+      Object.assign(it, { t, lat, x: f.x, y: f.y + 0.03, z: f.z, yaw: f.a + (rnd() - 0.5) * 1.2, active: true, pop: first ? 1 : 0 });
+      it.col.x = f.x; it.col.z = f.z; it.col.top = f.y + 3.8;
+      return;
+    }
+    it.timer = 2; // no free spot right now; try again shortly
+  };
+  // ---- debris: chunks (instanced), bits (points), dust puffs (sprites) ----
+  const chG = (() => { const g = new THREE.IcosahedronGeometry(0.4, 0), p = g.attributes.position, r = scSav_rng(4); for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * (0.7 + r() * 0.6), p.getY(i) * (0.7 + r() * 0.6), p.getZ(i) * (0.7 + r() * 0.6)); return scSav_merge([{ g, c: 0xffffff }]); })();
+  const CH = 110, chIM = new THREE.InstancedMesh(chG, new THREE.MeshLambertMaterial({ vertexColors: true }), CH), ch = [];
+  chIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage); chIM.frustumCulled = false; root.add(chIM);
+  const col3 = new THREE.Color(), M4 = new THREE.Matrix4(), Z4 = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (let i = 0; i < CH; i++) { ch.push({ life: 0 }); chIM.setMatrixAt(i, Z4); chIM.setColorAt(i, col3.set(0xffffff)); }
+  let chN = 0;
+  const BN = 420, bPos = new Float32Array(BN * 3), bCol = new Float32Array(BN * 3), bits = [];
+  for (let i = 0; i < BN; i++) { bits.push({ life: 0 }); bPos[i * 3 + 1] = -9999; }
+  const bG = new THREE.BufferGeometry(); bG.setAttribute('position', new THREE.BufferAttribute(bPos, 3)); bG.setAttribute('color', new THREE.BufferAttribute(bCol, 3));
+  const bPts = new THREE.Points(bG, new THREE.PointsMaterial({ size: 0.22, vertexColors: true })); bPts.frustumCulled = false; root.add(bPts);
+  let bN = 0;
+  const puffTex = api.glowTex('rgba(255,255,255,0.9)', 'rgba(255,255,255,0)'), puffs = [];
+  for (let i = 0; i < 8; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, transparent: true, depthWrite: false })); sp.visible = false; root.add(sp); puffs.push({ sp, life: 0, max: 1, s0: 1, s1: 1 }); }
+  let pN = 0;
+  const chunk = (it, colr, sx, sy, sz, spd, up, dy) => {
+    const c = ch[chN], i = chN; chN = (chN + 1) % CH; const a = rnd() * 6.283, v = spd * (0.35 + rnd() * 0.8);
+    Object.assign(c, { life: 2 + rnd() * 1.5, x: it.x, y: it.y + (dy || 1), z: it.z, gy: it.y, vx: Math.cos(a) * v + it.px, vz: Math.sin(a) * v + it.pz, vy: up * (0.4 + rnd()), rx: rnd() * 6, ry: rnd() * 6, wx: (rnd() - 0.5) * 12, wz: (rnd() - 0.5) * 12, sx, sy, sz });
+    chIM.setColorAt(i, col3.set(colr)); chIM.instanceColor.needsUpdate = true;
+  };
+  const bitsOut = (it, n, cols, spd, up, dy, crawl) => {
+    for (let k = 0; k < n; k++) {
+      const b = bits[bN], i = bN; bN = (bN + 1) % BN; const a = rnd() * 6.283, v = spd * rnd();
+      Object.assign(b, { life: 1 + rnd() * (crawl ? 3 : 1.2), vx: Math.cos(a) * v + it.px * 0.5, vz: Math.sin(a) * v + it.pz * 0.5, vy: up * (0.2 + rnd()), gy: it.y, crawl: crawl || 0, drift: cols === 'straw' ? 1 : 0 });
+      bPos[i * 3] = it.x + (rnd() - 0.5); bPos[i * 3 + 1] = it.y + (dy || 1) * rnd(); bPos[i * 3 + 2] = it.z + (rnd() - 0.5);
+      col3.set(Array.isArray(cols) ? cols[k % cols.length] : 0xe8c870); bCol[i * 3] = col3.r; bCol[i * 3 + 1] = col3.g; bCol[i * 3 + 2] = col3.b;
+    }
+    bG.attributes.color.needsUpdate = true;
+  };
+  const puff = (it, colr, s0, s1, life, dy) => { const p = puffs[pN]; pN = (pN + 1) % puffs.length; p.sp.material.color.set(colr); p.sp.position.set(it.x, it.y + (dy || 1.2), it.z); Object.assign(p, { life, max: life, s0, s1 }); p.sp.visible = true; };
+  const burst = (it, car, nitro) => {
+    const sp = Math.hypot(car.vx, car.vz) || 1; it.px = car.vx / sp * Math.min(12, sp * 0.3); it.pz = car.vz / sp * Math.min(12, sp * 0.3); // debris thrown forward
+    const k = nitro ? 1 : 0.7;
+    if (it.kind === 0) { // termite mound: red dust, clods, the spire top, a scatter of termites
+      for (let j = 0; j < 14 * k; j++) chunk(it, j % 3 ? 0xb5653a : 0x8a4424, 0.8 + rnd() * 0.8, 0.6 + rnd() * 0.6, 0.8 + rnd() * 0.8, 7, 6, 1.4);
+      chunk(it, 0xc0703c, 0.9, 2.6, 0.9, 5, 8, 3);
+      bitsOut(it, 110, [0x1a0c06, 0x2a160a, 0x3a2010], 5, 1.5, 1.2, 1); puff(it, 0xc8784a, 3, 11, 1.8, 1.5); puff(it, 0xa8603a, 2, 8, 1.4, 2.5);
+    } else if (it.kind === 1) { // hay: flying straw, bale chunks, gourd shards
+      for (let j = 0; j < 10 * k; j++) chunk(it, 0xdcb462, 1.2, 0.45, 1.0, 8, 7, 1.3);
+      for (let j = 0; j < 8; j++) chunk(it, j % 2 ? 0xc07a30 : 0xe8c890, 0.45, 0.15, 0.4, 7, 6, 0.6);
+      bitsOut(it, 170, 'straw', 9, 6, 2); puff(it, 0xf0dca0, 2.5, 9, 1.6, 1.6);
+    } else if (it.kind === 2) { // crates: planks, splinters, tins, the jerrycan
+      for (let j = 0; j < 12 * k; j++) chunk(it, j % 3 ? 0x9a6a34 : 0x5a3a1a, 0.25, 0.18, 1.8, 9, 7, 1.3);
+      for (let j = 0; j < 6; j++) chunk(it, 0xc8ccd0, 0.3, 0.45, 0.3, 8, 6, 1);
+      chunk(it, 0xc0302a, 0.6, 0.9, 0.35, 6, 8, 0.8); chunk(it, 0x5e6a3a, 2.0, 0.08, 1.2, 5, 9, 2.2);
+      bitsOut(it, 90, [0x9a6a34, 0x5a3a1a, 0xe8d8a8], 7, 4, 1.4); puff(it, 0xd8c098, 2, 7, 1.2, 1.2);
+    } else { // water jars: terracotta shards and a burst of water
+      for (let j = 0; j < 18 * k; j++) chunk(it, j % 4 ? 0xb8643a : 0xf0e6d0, 0.55, 0.12, 0.45, 8, 6, 1.4);
+      bitsOut(it, 160, [0xbfe6ff, 0x7ab8e8, 0xffffff], 7, 7, 1.5); puff(it, 0xd8f0ff, 2, 9, 1.0, 1.4);
+    }
+  };
+  let toastT = 0, stepAge = 9;
+  const drain = (fx) => {
+    while (pending.length) {
+      const e = pending.shift(), K = SCSAV_CR[e.it.kind];
+      burst(e.it, e.car, e.nitro);
+      if (!fx) continue;
+      const P = fx.player, near = e.car.isPlayer || (P && Math.hypot(P.x - e.it.x, P.z - e.it.z) < 60);
+      if (near) fx.cue('savSmash' + e.it.kind);
+      if (e.car.isPlayer) {
+        if (e.nitro) fx.score(e.car, 50, K.label, K.color);
+        else if (toastT <= 0) { toastT = 4; fx.toast(e.car, 'CRASHED THROUGH THE ' + K.name + ' - hit it on nitro for +50', '#ffd27a'); }
+      }
+    }
+  };
+  const update = (dt, time, f) => {
+    if (f) focus = f;
+    stepAge += dt; if (stepAge > 0.5 && pending.length) drain(null); // (no race step running: show the debris only)
+    for (const it of items) {
+      const im = ims[it.kind];
+      if (!it.active) { it.timer -= dt; if (it.timer <= 0) place(it, false); if (!it.active) { im.setMatrixAt(it.idx, Z4); continue; } }
+      it.pop = Math.min(1, it.pop + dt * 1.5);
+      const s = it.pop * SCSAV_CR[it.kind].sc * (1 + (it.kind === 3 ? 0 : 0.015 * Math.sin(time * 2 + it.ph)));
+      scSav_E.set(0, it.yaw, 0, 'YXZ'); scSav_Q.setFromEuler(scSav_E);
+      im.setMatrixAt(it.idx, M4.compose(scSav_V.set(it.x, it.y, it.z), scSav_Q, scSav_S.set(s, s, s)));
+    }
+    for (const im of ims) im.instanceMatrix.needsUpdate = true;
+    let any = false;
+    for (let i = 0; i < CH; i++) {
+      const c = ch[i]; if (c.life <= 0) continue; any = true; c.life -= dt;
+      if (c.y > c.gy + 0.1 || c.vy > 0) { c.vy -= 22 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; c.rx += c.wx * dt; c.ry += c.wz * dt; }
+      else { c.y = c.gy + 0.08; if (c.vy < -3) { c.vy = -c.vy * 0.3; c.vx *= 0.6; c.vz *= 0.6; } else { c.vy = 0; c.vx *= 0.88; c.vz *= 0.88; c.x += c.vx * dt; c.z += c.vz * dt; c.wx *= 0.8; c.wz *= 0.8; } }
+      const k = Math.min(1, c.life / 0.5); scSav_E.set(c.rx, c.ry, 0, 'YXZ'); scSav_Q.setFromEuler(scSav_E);
+      chIM.setMatrixAt(i, c.life > 0 ? M4.compose(scSav_V.set(c.x, c.y, c.z), scSav_Q, scSav_S.set(c.sx * k, c.sy * k, c.sz * k)) : Z4);
+    }
+    if (any) chIM.instanceMatrix.needsUpdate = true;
+    let anyB = false;
+    for (let i = 0; i < BN; i++) {
+      const b = bits[i]; if (b.life <= 0) continue; anyB = true; b.life -= dt;
+      if (b.drift) { b.vy -= 4 * dt; b.vx *= 0.98; b.vz *= 0.98; bPos[i * 3] += Math.sin(time * 3 + i) * dt * 0.8; } else b.vy -= 20 * dt;
+      bPos[i * 3] += b.vx * dt; bPos[i * 3 + 1] += b.vy * dt; bPos[i * 3 + 2] += b.vz * dt;
+      if (bPos[i * 3 + 1] < b.gy + 0.06) { bPos[i * 3 + 1] = b.gy + 0.06; b.vy = 0; if (b.crawl) { const a = time * 2 + i; b.vx = Math.cos(a) * 1.2; b.vz = Math.sin(a * 1.3) * 1.2; } else { b.vx *= 0.5; b.vz *= 0.5; } }
+      if (b.life <= 0) bPos[i * 3 + 1] = -9999;
+    }
+    if (anyB) bG.attributes.position.needsUpdate = true;
+    for (const p of puffs) { if (p.life <= 0) continue; p.life -= dt; const u = 1 - p.life / p.max, s = p.s0 + (p.s1 - p.s0) * Math.sqrt(u); p.sp.scale.set(s, s, 1); p.sp.position.y += dt * 0.8; p.sp.material.opacity = 0.75 * (1 - u); if (p.life <= 0) p.sp.visible = false; }
+  };
+  const step = (dt, cars, fx) => { stepAge = 0; toastT -= dt; drain(fx); };
+  const reset = () => {
+    pending.length = 0; toastT = 0;
+    for (const it of items) { it.active = false; it.col.x = 1e7; it.col.top = -999; }
+    for (const it of items) place(it, true);
+    for (let i = 0; i < CH; i++) { ch[i].life = 0; chIM.setMatrixAt(i, Z4); } chIM.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < BN; i++) { bits[i].life = 0; bPos[i * 3 + 1] = -9999; } bG.attributes.position.needsUpdate = true;
+    for (const p of puffs) { p.life = 0; p.sp.visible = false; }
+  };
+  reset();
+  return { colliders, update, step, reset, items, valid };
+}

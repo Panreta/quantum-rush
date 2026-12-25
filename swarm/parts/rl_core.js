@@ -118,6 +118,7 @@ function rl_styleInput(car, obs, info, arm) {
     let best = 20 + sp * 0.9;
     for (let i = 0; i < obsts.length; i++) {
       const o = obsts[i];
+      if (o.off) continue; // v6.7: smashed
       const ox = o.x - car.x, oz = o.z - car.z;
       const ahead = ox * fx + oz * fz;
       if (ahead < 0 || ahead >= best) continue;
@@ -638,6 +639,16 @@ function rlSetWorld(lab, world) {
   for (const id in RL_ALGOS) rl_agent(lab, id);
 }
 
+// [orchestrator v6.8] forget everything the rivals learned on one map (its track was reshaped): brains, stats, lap records
+function rlForgetTheme(lab, th) {
+  const pre = RL_KEY_BRAIN + th + ':', ks = [];
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf(pre) === 0) ks.push(k); } } catch (e) { /* storage unavailable */ }
+  for (const k of ks) rl_lsDel(k);
+  if (lab.stats) delete lab.stats[th];
+  if (lab.theme === th) { lab.agents = {}; lab.envs = {}; lab.dirty = {}; lab.bench = null; for (const id in RL_ALGOS) rl_agent(lab, id); }
+  rl_saveStats(lab);
+}
+
 function rlGetSlots(lab) { return lab.slots.map((id) => (RL_ALGOS[id] ? id : 'classic')); }
 function rlSetSlots(lab, ids) {
   lab.slots = ids.slice(0, 5);
@@ -764,6 +775,7 @@ function rl_reflex(car, info, input) {
   let best = reach, side = 0, hit = false;
   for (let i = 0; i < obsts.length; i++) {
     const o = obsts[i];
+    if (o.off) continue; // v6.7: smashed
     const ox = o.x - car.x, oz = o.z - car.z;
     const ahead = ox * fx + oz * fz;
     if (ahead < 0 || ahead >= best) continue;

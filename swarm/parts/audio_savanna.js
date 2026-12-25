@@ -269,8 +269,31 @@ function aud_savFinish(m, t, s, bus, send) {
   return S;
 }
 
+// ---------- crashable smash sounds (scene_savanna.js sends 'savSmash0'..'savSmash3') ----------
+function aud_savCrack(m, bus, t, v, n, f0, f1) { for (let k = 0; k < n; k++) aud_noise(m, bus, { t: t + k * 0.014 + Math.random() * 0.01, dur: 0.012 + Math.random() * 0.015, f: f0 + Math.random() * (f1 - f0), q: 3 + Math.random() * 4, vol: v * (1 - k / n * 0.6) }); }
+function aud_savSmash(m, k, t, bus) {
+  aud_tone(m, bus, { type: 'sine', f: 110, f2: 40, fd: 0.16, t, dur: 0.05, vol: 0.55, a: 0.002, r: 0.18 }); // body thump
+  if (k === 0) { // termite mound: dry earth bursting, crumbling clods
+    aud_noise(m, bus, { t, dur: 0.35, type: 'lowpass', f: 1400, f2: 300, q: 0.8, vol: 0.5 });
+    aud_savCrack(m, bus, t + 0.02, 0.32, 10, 500, 1800);
+    for (let j = 0; j < 6; j++) aud_noise(m, bus, { t: t + 0.12 + j * 0.06 + Math.random() * 0.04, dur: 0.03, type: 'lowpass', f: 700, q: 1, vol: 0.16 });
+  } else if (k === 1) { // hay: a soft whump and rustle, hollow gourd knocks
+    aud_noise(m, bus, { t, dur: 0.45, type: 'highpass', f: 2500, f2: 5500, q: 0.6, vol: 0.28, a: 0.02 });
+    aud_noise(m, bus, { t, dur: 0.2, type: 'lowpass', f: 600, q: 0.8, vol: 0.35 });
+    [330, 260, 410].forEach((f, j) => aud_tone(m, bus, { type: 'sine', f, f2: f * 0.8, fd: 0.06, t: t + 0.05 + j * 0.07, dur: 0.02, vol: 0.22, a: 0.001, r: 0.09 }));
+  } else if (k === 2) { // crates: splintering wood, tins clattering
+    aud_savCrack(m, bus, t, 0.45, 9, 900, 3200);
+    aud_noise(m, bus, { t, dur: 0.12, f: 380, q: 1.5, vol: 0.4 });
+    for (let j = 0; j < 5; j++) { const tt = t + 0.12 + j * 0.07 + Math.random() * 0.03, f = 1800 + Math.random() * 1500; aud_tone(m, bus, { type: 'sine', f, t: tt, dur: 0.01, vol: 0.09, a: 0.001, r: 0.12 }); aud_tone(m, bus, { type: 'sine', f: f * 2.76, t: tt, dur: 0.005, vol: 0.04, a: 0.001, r: 0.06 }); }
+  } else { // water jars: pottery shattering and a splash
+    aud_savCrack(m, bus, t, 0.4, 12, 2200, 6000);
+    for (let j = 0; j < 6; j++) aud_tone(m, bus, { type: 'sine', f: 2600 + Math.random() * 2400, t: t + 0.02 + j * 0.035, dur: 0.008, vol: 0.07, a: 0.001, r: 0.1 });
+    aud_noise(m, bus, { t: t + 0.02, dur: 0.5, f: 1800, f2: 500, q: 1.2, vol: 0.35, a: 0.02 });
+  }
+}
 // ---------- cues ----------
 function aud_savCue(m, name, t, bus) {
+  if (typeof name === 'string' && name.indexOf('savSmash') === 0) { aud_savSmash(m, +name.slice(-1) || 0, t, bus); return true; }
   if (name === 'count') { aud_savTalk(m, bus, t, 190, 150, 0.14, 0.5); aud_savBell(m, bus, t, 0.12, false); return true; }
   if (name === 'go') {
     aud_savDjB(m, bus, t, 0.9); aud_savDun(m, bus, t, 0.8, 58, false);

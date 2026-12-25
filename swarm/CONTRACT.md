@@ -646,3 +646,36 @@ New `fx` helpers for a scene's `step(dt, cars, fx)` (main.js; `window.__game._te
   music. The alien map's music theme is 'default'.
 - Files: `scene_alien.js` (prefix `scAln_`) and `audio_alien.js` (prefix `aud_aln`). assemble.sh includes them, and
   `ONLY=alien` builds just them.
+
+## v6.7 (2026-12-25): breakable obstacles and colliders
+- World obstacles (`api.obstacles`, each `{ mesh, x, y, z, radius }`) may be given two fields by a scene:
+  - `o.off = true`: the obstacle has no collision, and the classic AI and every RL rival ignore it. Set `o.off = false` to
+    restore it.
+  - `o.smash(car, impact)`: called by the car physics when a car touches the obstacle (`impact` = approach speed in m/s,
+    ≥ 0). Return true → it broke: no bounce this step. The scene then sets `o.off`, hides or swaps the mesh and spawns
+    debris. Return false → the normal bounce.
+- Scene colliders (`colliders` from `build`) may carry the same `smash(car, impact)`. Return true → no push-out this step.
+  Disable the collider afterwards the usual way for moving colliders (move it away, `top: -999`).
+- The hook runs inside `updateCar`. Only record the event there and, if you want an instant slowdown, scale
+  `car.vx`/`car.vz` (and `car.speed`) by the same factor. Score, toasts, cues and stuns go in the scene's `step()`.
+- A scene that hides or replaces `o.mesh` must keep the obstacle readable at speed (glow), and restore every obstacle in
+  `reset()`.
+
+## v6.8 (2026-12-25): reshaping a track; runtime sky and lights; crashables on every map
+- Track version: a scene that reshapes its track (new `pts` or a different length) adds `ver: N` to its
+  `worldRegisterScene` def (no `ver` = 0).
+  - On the first load of a new version, main.js forgets everything earned on the old track, once: rival brains, their
+    stats and lap records (`rlForgetTheme`) and the player's best scores for that map.
+  - Stored in localStorage `quantumRushTrackVer`.
+- Runtime sky and lights: a scene may change `api.scene.fog`, `api.scene.background` and the world's lights while racing
+  (e.g. a day-to-night district). createWorld rebuilds them on every map load, so no restore is needed. Keep cars and
+  hazards readable.
+- Built-in maps now extended by scenes (v6.6): alien, moscow_winter, desert and greatwall
+  (`scene_<id>.js` / `audio_<id>.js`, all in the assemble.sh SCENES list).
+- Crashables, a shared rule for every map:
+  - With nitro: smash through at full speed, +50 and a type-specific burst and sound.
+  - Without nitro: the object still breaks (never blocks the road), but the car keeps about 60% of its speed and gets
+    no points.
+  - Rivals follow the same rules.
+  - Broken objects re-form out of the player's sight; `reset()` restores them all.
+  - Exception: the alien creatures (v6.6) still block without nitro.

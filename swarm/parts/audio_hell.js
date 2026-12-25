@@ -326,6 +326,31 @@ function aud_helCue(m, name, t, bus) {
     aud_tone(m, bus, { type: 'sawtooth', f: f0 * 1.01, t: t + 0.4, dur: 0.7, vol: 0.02, a: 0.1, r: 0.5, vib: 60, vf: 7, ft: 'bandpass', cut: 1800, q: 5 });
     return true;
   }
+  if (name === 'hel_smash_bone') { // skulls and bones crunching under the wheels
+    aud_noise(m, bus, { t, dur: 0.18, f: 1800, f2: 700, q: 1.2, vol: 0.4, a: 0.002 });
+    for (let k = 0; k < 9; k++) aud_tone(m, bus, { type: 'triangle', f: 900 + Math.random() * 1800, t: t + k * 0.018 + Math.random() * 0.01, dur: 0.008, vol: 0.09, a: 0.001, r: 0.05 });
+    aud_tone(m, bus, { type: 'sine', f: 240, f2: 110, t, dur: 0.08, vol: 0.3, a: 0.002, r: 0.1 });
+    return true;
+  }
+  if (name === 'hel_splat') { // a wet, squelching splat
+    aud_noise(m, bus, { t, dur: 0.22, type: 'lowpass', f: 1400, f2: 300, q: 2.5, vol: 0.55, a: 0.003 });
+    aud_tone(m, bus, { type: 'sine', f: 320, f2: 120, t, dur: 0.12, vol: 0.35, a: 0.002, r: 0.12 });
+    aud_noise(m, bus, { t: t + 0.06, dur: 0.25, f: 700, f2: 1600, q: 3, vol: 0.18, a: 0.01 });
+    aud_tone(m, bus, { type: 'sawtooth', f: 900, f2: 1500, t: t + 0.02, dur: 0.18, vol: 0.03, a: 0.01, r: 0.1, ft: 'bandpass', cut: 1200, q: 4 }); // a tiny shriek
+    return true;
+  }
+  if (name === 'hel_smash_fire') { // a burning barrel bursts: whoomp + crackle
+    aud_noise(m, bus, { t, dur: 0.5, f: 300, f2: 1800, q: 0.8, vol: 0.45, a: 0.01 });
+    aud_tone(m, bus, { type: 'sine', f: 200, f2: 70, t, dur: 0.2, vol: 0.35, a: 0.003, r: 0.2 });
+    for (let k = 0; k < 8; k++) aud_noise(m, bus, { t: t + 0.1 + k * 0.06 + Math.random() * 0.03, dur: 0.015, type: 'highpass', f: 3500, q: 0.8, vol: 0.12 });
+    return true;
+  }
+  if (name === 'hel_smash_wood') { // a stake snaps
+    aud_noise(m, bus, { t, dur: 0.12, f: 1200, q: 1.5, vol: 0.45, a: 0.001 });
+    aud_tone(m, bus, { type: 'square', f: 420, f2: 260, t, dur: 0.05, vol: 0.08, a: 0.001, r: 0.08, cut: 2400 });
+    aud_noise(m, bus, { t: t + 0.04, dur: 0.3, type: 'lowpass', f: 900, f2: 300, q: 2, vol: 0.3, a: 0.004 }); // the wet thud of the body
+    return true;
+  }
   if (name === 'hel_sizzle') { // falling into the lava: hiss, bubbling pops
     aud_noise(m, bus, { t, dur: 1.1, type: 'highpass', f: 2600, f2: 5200, q: 0.6, vol: 0.22, a: 0.02 });
     aud_noise(m, bus, { t, dur: 0.6, f: 700, f2: 250, q: 0.9, vol: 0.25, a: 0.01 });

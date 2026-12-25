@@ -18,11 +18,16 @@ No install. Runs in any modern desktop browser.
 
 ## Features
 - **11 scenes, each with its own track and its own music:** Alien Pass (morbid alien creatures to crush with nitro), Moscow (snow and ice), Arabian Desert, Great Wall,
-  Sakura Japan (torii tunnel, pagoda, Mt Fuji), Seashore (island coast road, crashing waves), African Savanna (elephants,
+  Sakura Japan (torii tunnel, pagoda, an erupting Mt Fuji, giant samurai sweeping katana across the road, then a night-time
+  Tokyo district with neon, LED screens and wet-road reflections), Seashore (island coast road, crashing waves), African Savanna (elephants,
   giraffes, lions, stampede crossings), Mars (colony, canyon run, dust devils), Deep Sea (a temple escape with a stolen relic through R'lyeh's leaning
-  spires and a living monster's lair: Dagon, the Deep Ones, a shoggoth on your tail, and Cthulhu's body blocking the road until you
-  burst through it with nitro), Heaven (marble road above the
-  clouds) and Hell (torture devices, lava bridges, and winged demons that carry slow cars off: three crushes and you fail the race)
+  spires and a living monster's lair: Dagon, the Deep Ones, a shoggoth on your tail, breakable Cthulhu-weird ruins, and a giant
+  crouching Cthulhu blocking the road until you burst through its gut with nitro), Heaven (marble road above the
+  clouds, fountains, and a narrow holy bridge over a sea of holy water) and Hell (torture devices, a narrow bridge over a lava sea, and winged demons that carry slow cars off: three crushes and you fail the race)
+- **Something to crash on every map:** theme props and creatures by the road. Hit them on nitro for +50 at full speed; without
+  nitro they still break, but you lose speed (Alien Pass's creatures are tougher: without nitro they block you)
+- **Nitro:** blue canisters for everyone, gold catch-up canisters that only appear for you when you're behind, and nitro pads
+  on the road for an instant boost
 - Hills, jumps and hidden sections. Ice, snow, water, fire and nitro pads change how the car drives
 - **Nitro takedowns:** ram a rival while your nitro burns and it spins out (+150). Rivals on nitro can crash you too (50% chance)
 - Difficulty: Easy (your car 1.3× faster, nitro bursts 1.6×) / Standard / Hard (your car 0.8× speed)

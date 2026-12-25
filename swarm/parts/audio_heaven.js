@@ -284,6 +284,34 @@ function aud_hvnCue(m, name, t, bus) {
     aud_hvnTimp(m, bus, t, 38, 0.5); aud_hvnCym(m, bus, t, 0.1, 1.6);
     return true;
   }
+  if (name.startsWith('hvn_smash')) { // round 3 crashables: a soft thump + a type-specific heavenly shatter / chime
+    const k = +name.slice(9) || 0;
+    aud_noise(m, bus, { t, dur: 0.12, type: 'lowpass', f: 600, q: 0.7, vol: 0.32 });
+    aud_tone(m, bus, { type: 'sine', f: 120, f2: 55, fd: 0.12, t, dur: 0.04, vol: 0.3, a: 0.002, r: 0.2 });
+    if (k === 0 || k === 4) { // crystal urns / stained glass: shatter + tinkling shards
+      aud_noise(m, bus, { t, dur: k === 4 ? 0.5 : 0.3, type: 'highpass', f: 4500, q: 0.6, vol: 0.2 });
+      for (let j = 0; j < 7; j++) aud_tone(m, bus, { type: 'sine', f: aud_mtof(88 + ((j * 5) % 12) + (k === 4 ? -5 : 0)), t: t + 0.03 + j * 0.035 + Math.random() * 0.02, dur: 0.01, vol: 0.07, a: 0.001, r: 0.35 });
+      aud_hvnBell(m, bus, t + 0.02, k === 4 ? 81 : 86, 0.1);
+    } else if (k === 1) { // golden harp: a falling glissando and a low string twang
+      aud_hvnGliss(m, bus, t, 16, 12, -1, 0.025, 0.14, 62);
+      aud_tone(m, bus, { type: 'triangle', f: 98, f2: 92, fd: 0.4, t, dur: 0.02, vol: 0.2, a: 0.002, r: 0.8 });
+    } else if (k === 2) { // holy cloud: a soft whoosh, a celesta sparkle and a breath of choir
+      aud_noise(m, bus, { t, dur: 0.5, f: 800, f2: 5000, q: 1.2, vol: 0.14, a: 0.05 });
+      [86, 90, 93, 98].forEach((n, j) => aud_hvnCeleste(m, bus, t + 0.05 + j * 0.05, n, 0.12));
+      aud_hvnVoice(m, bus, t, 81, 0.35, 0.09, 0, 0.04, 0, 0, true);
+    } else { // offering chest: a jingle of gold coins
+      for (let j = 0; j < 10; j++) aud_tone(m, bus, { type: 'triangle', f: 2600 + Math.random() * 2400, t: t + 0.02 + j * 0.03 + Math.random() * 0.02, dur: 0.01, vol: 0.06, a: 0.001, r: 0.12 });
+      aud_hvnBell(m, bus, t + 0.04, 79, 0.08);
+    }
+    return true;
+  }
+  if (name === 'hvn_splash') { // a car slips into the holy water: soft splash, a falling harp glissando, a bright bell
+    aud_noise(m, bus, { t, dur: 0.35, type: 'lowpass', f: 1800, f2: 400, q: 0.7, vol: 0.32 });
+    aud_noise(m, bus, { t: t + 0.03, dur: 0.6, f: 3500, f2: 1200, q: 1.4, vol: 0.12 });
+    aud_hvnGliss(m, bus, t + 0.05, 14, 10, -1, 0.04, 0.13, 62);
+    aud_hvnBell(m, bus, t + 0.02, 86, 0.12); aud_hvnBell(m, bus, t + 0.45, 74, 0.08);
+    return true;
+  }
   if (name === 'nitro') {
     aud_noise(m, bus, { t, dur: 0.5, type: 'highpass', f: 2500, f2: 9000, q: 0.8, vol: 0.16, a: 0.08, rise: true });
     aud_hvnGliss(m, bus, t, 0, 10, 1, 0.035, 0.14, 74);

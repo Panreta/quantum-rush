@@ -676,6 +676,278 @@ function scMars_safety(root, api, col) {
   m.receiveShadow = true; root.add(m);
 }
 
+// ---------- crashables (v6.7): things to smash with nitro ----------
+// Generic engine: opts = { seed, gravity, cue, color, types: [{ name, R, H, n, body, glow, burst(fxs, x, y, z, gy) }], avoid(t) }
+// body / glow = merged vertex-coloured geometries (base at y = 0). Each crashable sits on ONE side of the road, alone (>= 55 m
+// apart), never near a crest landing, a zone or an obstacle. A car that touches it always breaks it (never blocked): with
+// nitro +50 for the player, otherwise the car keeps ~60% of its speed. Broken ones re-form >= 12 s later, > 120 m from the player.
+function scMars_crashEngine(root, api, opts) {
+  const { trackSample, trackQuery, TRACK } = api, HW = TRACK.halfWidth, LEN = TRACK.length, rnd = scMars_rng(opts.seed || 7);
+  const G = opts.gravity || 9.8, types = opts.types, col = [];
+  for (const ty of types) if (ty.S && ty.S !== 1) { ty.body.scale(ty.S, ty.S, ty.S); ty.glow.scale(ty.S, ty.S, ty.S); ty.R *= ty.S; ty.H *= ty.S; ty.S = 1; }
+  // ---- where they may stand ----
+  const crests = ((api.layout && api.layout.crests) || []).map((c) => ({ t: c[0], hl: c[1], land: ((opts.land || [50, 12])[0] + (opts.land || [50, 12])[1] * c[2]) / LEN })); // landing zone after a crest (m)
+  const why = { crest: 0, zone: 0, obst: 0, blind: 0, avoid: 0, ends: 0 };
+  const obstQ = api.obstacles.map((o) => { const q = trackQuery(o.x, o.z); return { t: q.t, lat: q.lateral }; });
+  const dT = (a, b) => Math.abs(((a - b + 1.5) % 1) - 0.5) * LEN; // metres between two t
+  const blindAt = (t) => { // is the spot hidden behind a crest from 35 / 55 / 80 m back?
+    const ty = trackSample(t).y + 1.6;
+    for (const d of [35, 55, 80]) {
+      const t0 = t - d / LEN, ey = trackSample(t0).y + 2.4;
+      for (let k = 1; k < d / 3; k++) { const u = k * 3 / d, ry = trackSample(t0 + u * d / LEN).y; if (ry > ey + (ty - ey) * u) return true; }
+    }
+    return false;
+  };
+  const NS = Math.round(LEN / 2), valid = [];
+  for (let i = 0; i < NS; i++) {
+    const t = i / NS;
+    let ok = t > 0.07 && t < 0.955; if (!ok) why.ends++;
+    if (ok) { // not in or right after a tight bend (R < 60 m)
+      const a = trackSample(t - 15 / LEN), b = trackSample(t + 15 / LEN), d = Math.acos(Math.max(-1, Math.min(1, a.dx * b.dx + a.dz * b.dz)));
+      if (30 / Math.max(d, 1e-6) < 60) { ok = false; why.bend = (why.bend || 0) + 1; }
+    }
+    for (const c of crests) if (t > c.t - c.hl - 0.006 && t < c.t + c.land) { ok = false; why.crest++; } // take-off, flight, landing
+    for (const z of api.zones) {
+      if (z.type === 'nitro' ? (t > z.t0 - 12 / LEN && t < z.t1 + 8 / LEN) : (t > z.t0 - 14 / LEN && t < z.t1 + 8 / LEN)) { ok = false; why.zone++; }
+    }
+    for (const o of obstQ) if (dT(o.t, t) < (opts.obstGap || 14)) { ok = false; why.obst++; } // (near an obstacle: same side only, see below)
+    if (ok && opts.avoid && opts.avoid(t)) { ok = false; why.avoid++; }
+    if (ok && blindAt(t)) { ok = false; why.blind++; }
+    if (ok) valid.push(t);
+  }
+  // ---- choose the spots: spread round the lap, >= 55 m apart, sides alternate ----
+  const kinds = []; types.forEach((ty, k) => { for (let i = 0; i < ty.n; i++) kinds.push(k); });
+  for (let i = kinds.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
+  const items = [], perType = types.map(() => 0);
+  let side = 1;
+  kinds.forEach((k, n) => {
+    const want = 0.06 + 0.9 * (n + 0.5) / kinds.length;
+    let best = null, bd = 1e9;
+    for (const t of valid) { const d = dT(t, want); if (d < bd && items.every((o) => dT(o.t, t) >= (opts.spacing || 50))) { bd = d; best = t; } }
+    if (best == null) { // fallback: the free spot farthest from all the others
+      let far = 0;
+      for (const t of valid) { let m = 1e9; for (const o of items) m = Math.min(m, dT(o.t, t)); if (m >= (opts.spacing || 50) && m > far) { far = m; best = t; } }
+    }
+    if (best == null) return;
+    const ty = types[k], s = trackSample(best);
+    const ob = obstQ.find((o) => dT(o.t, best) < 45); // an obstacle nearby: stand on ITS side, so the other side stays free
+    const sd = ob ? (ob.lat < 0 ? -1 : 1) : side; side = -side;
+    const lat = sd * (2.6 + ty.R + rnd() * Math.max(0.2, HW - 7 - ty.R));
+    const x = s.x - s.dz * lat, z = s.z + s.dx * lat, y = s.y;
+    const it = { k, idx: perType[k]++, t: best, lat, x, y, z, yaw: Math.atan2(s.dx, s.dz) + (rnd() - 0.5) * 1.2, alive: true, grow: 1, respawn: 0, dirty: true };
+    it.col = { kind: 'circle', x, z, r: ty.R * 0.8, top: y + ty.H, smash: (car, impact) => smash(it, car, impact) };
+    col.push(it.col); items.push(it);
+  });
+  // ---- meshes: one lit + one glowing InstancedMesh per type ----
+  const litMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.15, flatShading: true });
+  const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const ims = types.map((ty, k) => {
+    const n = Math.max(1, perType[k]);
+    const a = new THREE.InstancedMesh(ty.body, litMat, n), b = new THREE.InstancedMesh(ty.glow, glowMat, n);
+    a.castShadow = true; a.receiveShadow = true; a.frustumCulled = false; b.frustumCulled = false;
+    for (let i = 0; i < n; i++) { a.setMatrixAt(i, scMars_M(0, -999, 0, 0, 0, 0, 0, 0, 0)); b.setMatrixAt(i, scMars_M(0, -999, 0, 0, 0, 0, 0, 0, 0)); }
+    root.add(a, b); return [a, b];
+  });
+  const place = (it) => {
+    const g = it.alive ? it.grow : 0, e = g < 1 ? g * g * (3 - 2 * g) : 1;
+    const m = scMars_M(it.x, it.y, it.z, 0, it.yaw, 0, e, e, e);
+    ims[it.k][0].setMatrixAt(it.idx, m); ims[it.k][1].setMatrixAt(it.idx, m);
+    ims[it.k][0].instanceMatrix.needsUpdate = true; ims[it.k][1].instanceMatrix.needsUpdate = true;
+    it.dirty = false;
+  };
+  // ---- debris pools ----
+  const M4 = new THREE.Matrix4(), cc = new THREE.Color();
+  const pool = (geo, mat, n) => {
+    const im = new THREE.InstancedMesh(geo, mat, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false;
+    for (let i = 0; i < n; i++) { im.setMatrixAt(i, M4.makeScale(0, 0, 0)); im.setColorAt(i, cc.set(0xffffff)); }
+    root.add(im); const P = []; for (let i = 0; i < n; i++) P.push({ life: 0 }); return { im, P, next: 0, n };
+  };
+  const chunkG = (() => { const g = new THREE.IcosahedronGeometry(0.4, 0), p = g.attributes.position, r = scMars_rng(11); for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * (0.6 + r() * 0.8), p.getY(i) * (0.6 + r() * 0.8), p.getZ(i) * (0.6 + r() * 0.8)); g.computeVertexNormals(); return g; })();
+  const shardG = new THREE.OctahedronGeometry(0.3, 0); shardG.scale(0.5, 1.6, 0.5);
+  const puffG = new THREE.IcosahedronGeometry(1, 1);
+  const CH = pool(chunkG, new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0.1, flatShading: true }), 150);
+  const SH = pool(shardG, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95 }), 120);
+  const PF = pool(puffG, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.32, depthWrite: false }), 40);
+  const SPN = 360, spPos = new Float32Array(SPN * 3), spCol = new Float32Array(SPN * 3), spBase = new Float32Array(SPN * 3), sparks = [];
+  for (let i = 0; i < SPN; i++) { sparks.push({ life: 0, max: 1, vx: 0, vy: 0, vz: 0, gy: 0 }); spPos[i * 3 + 1] = -9999; }
+  const spG = new THREE.BufferGeometry(); spG.setAttribute('position', new THREE.BufferAttribute(spPos, 3)); spG.setAttribute('color', new THREE.BufferAttribute(spCol, 3));
+  const spPts = new THREE.Points(spG, new THREE.PointsMaterial({ map: api.glowTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), size: 0.7, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  spPts.frustumCulled = false; root.add(spPts);
+  let spNext = 0;
+  const throwP = (q, x, y, z, gy, spd, up) => { const a = rnd() * 6.283, v = spd * (0.35 + rnd() * 0.8); q.x = x; q.y = y; q.z = z; q.gy = gy; q.vx = Math.cos(a) * v; q.vz = Math.sin(a) * v; q.vy = up * (0.4 + rnd()); };
+  const fxs = { // spawn helpers handed to each type's burst()
+    chunk(x, y, z, gy, color, sx, sy, sz, spd, up) {
+      const i = CH.next, q = CH.P[i]; CH.next = (i + 1) % CH.n; throwP(q, x, y, z, gy, spd, up);
+      q.life = q.max = 2.4 + rnd() * 1.4; q.sx = sx; q.sy = sy; q.sz = sz; q.rx = rnd() * 6; q.ry = rnd() * 6; q.wx = (rnd() - 0.5) * 12; q.wz = (rnd() - 0.5) * 12;
+      CH.im.setColorAt(i, cc.set(color)); CH.im.instanceColor.needsUpdate = true;
+    },
+    shard(x, y, z, gy, color, s, spd, up) {
+      const i = SH.next, q = SH.P[i]; SH.next = (i + 1) % SH.n; throwP(q, x, y, z, gy, spd, up);
+      q.life = q.max = 1.6 + rnd() * 1.2; q.sx = q.sy = q.sz = s; q.rx = rnd() * 6; q.ry = rnd() * 6; q.wx = (rnd() - 0.5) * 18; q.wz = (rnd() - 0.5) * 18;
+      SH.im.setColorAt(i, cc.set(color)); SH.im.instanceColor.needsUpdate = true;
+    },
+    puff(x, y, z, n, color, size) {
+      for (let k = 0; k < n; k++) {
+        const i = PF.next, q = PF.P[i]; PF.next = (i + 1) % PF.n;
+        q.x = x + (rnd() - 0.5) * 3; q.y = y + rnd() * 1.5; q.z = z + (rnd() - 0.5) * 3; q.vx = (rnd() - 0.5) * 3; q.vz = (rnd() - 0.5) * 3; q.vy = 0.6 + rnd() * 1.4;
+        q.life = q.max = 1.4 + rnd() * 0.9; q.s = (size || 1.6) * (0.7 + rnd() * 0.6); q.puff = true;
+        PF.im.setColorAt(i, cc.set(color)); PF.im.instanceColor.needsUpdate = true;
+      }
+    },
+    sparks(x, y, z, gy, n, colors, spd, up) {
+      for (let k = 0; k < n; k++) {
+        const i = spNext, q = sparks[i]; spNext = (i + 1) % SPN;
+        const a = rnd() * 6.283, v = spd * rnd(); q.life = q.max = 0.7 + rnd() * 0.9; q.vx = Math.cos(a) * v; q.vz = Math.sin(a) * v; q.vy = up * (0.3 + rnd()); q.gy = gy;
+        spPos[i * 3] = x; spPos[i * 3 + 1] = y; spPos[i * 3 + 2] = z; cc.set(colors[k % colors.length]);
+        spBase[i * 3] = cc.r; spBase[i * 3 + 1] = cc.g; spBase[i * 3 + 2] = cc.b;
+      }
+    },
+    rnd
+  };
+  // ---- smash hook (inside updateCar): record only; slow a car without nitro to ~60% ----
+  let raceCars = null; const queue = [];
+  function smash(it, car, impact) {
+    if (!it.alive) return true;
+    if (!raceCars || raceCars.indexOf(car) < 0 || car.ghostT > 0 || car.penaltyT > 0) return true; // training / ghost cars pass through
+    it.alive = false; it.col.top = -999; it.respawn = 12 + rnd() * 6; it.dirty = true;
+    const nitro = car.nitroT > 0;
+    if (!nitro) { car.vx *= 0.6; car.vz *= 0.6; car.speed *= 0.6; }
+    queue.push({ it, car, nitro, impact });
+    return true;
+  }
+  let toastT = 0;
+  const stats = { smashed: 0, bumped: 0, items, valid: valid.length, of: NS, why };
+  return {
+    colliders: col, stats, items,
+    step(dt, cars, fx) {
+      raceCars = cars; toastT -= dt;
+      const P = fx.player;
+      while (queue.length) {
+        const e = queue.shift(), it = e.it, ty = types[it.k];
+        ty.burst(fxs, it.x, it.y, it.z, it.y, e.nitro ? 1 : 0.6);
+        const near = e.car.isPlayer || (P && Math.hypot(P.x - it.x, P.z - it.z) < 60);
+        if (e.nitro) { stats.smashed++; if (near) fx.cue(opts.cue + 'Smash' + it.k); if (e.car.isPlayer) fx.score(e.car, 50, 'SMASHED ' + ty.name, opts.color); }
+        else {
+          stats.bumped++; if (near) fx.cue(opts.cue + 'Bump' + it.k);
+          if (e.car.isPlayer && toastT <= 0) { toastT = 3; fx.toast(e.car, 'HIT ' + ty.name + ': use nitro to smash it for +50', opts.color); }
+        }
+      }
+    },
+    update(dt, time, focus) {
+      dt = Math.min(dt, 0.05);
+      for (const it of items) {
+        if (!it.alive) {
+          it.respawn -= dt;
+          if (it.respawn <= 0) {
+            const far = !focus || Math.hypot(focus.x - it.x, focus.z - it.z) > 120;
+            const clear = !raceCars || raceCars.every((c) => Math.hypot(c.x - it.x, c.z - it.z) > 30);
+            if (far && clear) { it.alive = true; it.grow = 0; it.col.top = it.y + types[it.k].H; it.dirty = true; }
+          }
+        } else if (it.grow < 1) { it.grow = Math.min(1, it.grow + dt * 1.5); it.dirty = true; }
+        if (it.dirty) place(it);
+      }
+      // debris physics (low gravity on Mars)
+      for (const D of [CH, SH, PF]) {
+        let any = false;
+        for (let i = 0; i < D.n; i++) {
+          const q = D.P[i]; if (q.life <= 0) continue; any = true;
+          q.life -= dt;
+          if (q.life <= 0) { D.im.setMatrixAt(i, M4.makeScale(0, 0, 0)); continue; }
+          if (q.puff) {
+            q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; q.vy *= 0.97;
+            const u = 1 - q.life / q.max, s = q.s * (0.5 + 1.6 * u) * Math.min(1, q.life * 2);
+            D.im.setMatrixAt(i, scMars_M(q.x, q.y, q.z, 0, 0, 0, s, s * 0.8, s));
+            continue;
+          }
+          q.vy -= G * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
+          if (q.y < q.gy + 0.15) { q.y = q.gy + 0.15; q.vy = Math.abs(q.vy) * 0.3; q.vx *= 0.6; q.vz *= 0.6; q.wx *= 0.6; q.wz *= 0.6; }
+          q.rx += q.wx * dt; q.ry += q.wz * dt;
+          const k = Math.min(1, q.life * 2);
+          D.im.setMatrixAt(i, scMars_M(q.x, q.y, q.z, q.rx, q.ry, 0, q.sx * k, q.sy * k, q.sz * k));
+        }
+        if (any) D.im.instanceMatrix.needsUpdate = true;
+      }
+      let anyS = false;
+      for (let i = 0; i < SPN; i++) {
+        const q = sparks[i]; if (q.life <= 0) continue; anyS = true;
+        q.life -= dt; const o = i * 3;
+        if (q.life <= 0) { spPos[o + 1] = -9999; continue; }
+        q.vy -= G * 0.6 * dt; spPos[o] += q.vx * dt; spPos[o + 1] += q.vy * dt; spPos[o + 2] += q.vz * dt;
+        if (spPos[o + 1] < q.gy + 0.05) { spPos[o + 1] = q.gy + 0.05; q.vy *= -0.25; q.vx *= 0.5; q.vz *= 0.5; }
+        const k = q.life / q.max; spCol[o] = spBase[o] * k; spCol[o + 1] = spBase[o + 1] * k; spCol[o + 2] = spBase[o + 2] * k;
+      }
+      if (anyS) { spG.attributes.position.needsUpdate = true; spG.attributes.color.needsUpdate = true; }
+    },
+    reset() {
+      queue.length = 0; raceCars = null;
+      for (const it of items) { it.alive = true; it.grow = 1; it.respawn = 0; it.col.top = it.y + types[it.k].H; place(it); }
+      for (const D of [CH, SH, PF]) { for (let i = 0; i < D.n; i++) { D.P[i].life = 0; D.im.setMatrixAt(i, M4.makeScale(0, 0, 0)); } D.im.instanceMatrix.needsUpdate = true; }
+      for (let i = 0; i < SPN; i++) { sparks[i].life = 0; spPos[i * 3 + 1] = -9999; } spG.attributes.position.needsUpdate = true;
+    },
+    // test hook: break item i as if a car hit it (burst only)
+    _burst(i, nitro) { const it = items[i]; if (!it) return; types[it.k].burst(fxs, it.x, it.y, it.z, it.y, nitro ? 1 : 0.6); }
+  };
+}
+
+// Mars crashable types: body (lit) + glow (unlit) geometries, base at y = 0, and a burst per type
+function scMars_crashTypes() {
+  const M = scMars_M, B = [], L = [];
+  const jit = (g, a, seed) => { const p = g.attributes.position, r = scMars_rng(seed); const key = {}; for (let i = 0; i < p.count; i++) { const kk = p.getX(i).toFixed(3) + p.getY(i).toFixed(3) + p.getZ(i).toFixed(3); const f = key[kk] || (key[kk] = 1 - a + 2 * a * r()); p.setXYZ(i, p.getX(i) * f, p.getY(i) * f, p.getZ(i) * f); } g.computeVertexNormals(); return g; };
+  // 0: crystal cluster (gypsum / ice-blue crystals on a basalt base)
+  const c0b = [{ g: new THREE.DodecahedronGeometry(1.3, 0), m: M(0, 0.25, 0, 0, 0.3, 0, 1.2, 0.45, 1.1), c: 0x4e2618 },
+    { g: new THREE.DodecahedronGeometry(0.6, 0), m: M(1.0, 0.2, 0.6, 0, 1, 0), c: 0x6a3420 }];
+  const c0g = [], CC = [0xa8eeff, 0xe6f8ff, 0xffd49a, 0x9fd8ff, 0xd8c8ff, 0xa8eeff, 0xffe2b0];
+  for (let k = 0; k < 7; k++) {
+    const a = k * 0.9 + 0.3, r = k ? 0.55 : 0, h = k ? 2.2 + 0.5 * Math.sin(k * 2.1) : 3.1;
+    c0g.push({ g: new THREE.OctahedronGeometry(0.32, 0), m: M(Math.cos(a) * r, 0.4 + h * 0.42, Math.sin(a) * r, Math.sin(a) * 0.45 * (k ? 1 : 0.1), 0, -Math.cos(a) * 0.45 * (k ? 1 : 0.1), 1, h * 1.45, 1), c: CC[k] });
+  }
+  // 1: abandoned supply pod (capsule + heat shield + orange band, parachute lying behind)
+  const Mc = M(0, 1.05, 0, 0.35, 0, 0), T = (m) => Mc.clone().multiply(m);
+  const c1b = [{ g: new THREE.CylinderGeometry(0.72, 1.3, 1.9, 14), m: T(M(0, 0, 0)), c: 0xe6e2d8 },
+    { g: new THREE.CylinderGeometry(1.36, 1.36, 0.22, 14), m: T(M(0, -1.02, 0)), c: 0x3a3230 },
+    { g: new THREE.CylinderGeometry(1.06, 1.12, 0.32, 14), m: T(M(0, 0.1, 0)), c: 0xe0701c },
+    { g: new THREE.CylinderGeometry(0.5, 0.72, 0.3, 12), m: T(M(0, 1.1, 0)), c: 0xb8b2a6 },
+    { g: new THREE.SphereGeometry(1.4, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), m: M(0, 0.02, -2.4, 0, 0, 0, 1.1, 0.22, 0.9), c: 0xe8803a }];
+  const c1g = [{ g: new THREE.BoxGeometry(0.55, 0.42, 0.08), m: T(M(0, 0.3, 1.02, -0.27, 0, 0)), c: 0x8fd8ff },
+    { g: new THREE.SphereGeometry(0.17, 8, 6), m: T(M(0, 1.32, 0)), c: 0xff3a20 },
+    { g: new THREE.BoxGeometry(0.08, 0.3, 0.3), m: T(M(1.1, -0.2, 0, 0, 0, 0.25)), c: 0xffd060 }];
+  // 2: solar-panel rack (two tilted panels on a frame)
+  const c2b = [{ g: new THREE.BoxGeometry(0.15, 1.5, 0.15), m: M(-1.35, 0.75, 0), c: 0x8d8a86 }, { g: new THREE.BoxGeometry(0.15, 1.5, 0.15), m: M(1.35, 0.75, 0), c: 0x8d8a86 },
+    { g: new THREE.BoxGeometry(3.0, 0.12, 0.12), m: M(0, 1.45, 0), c: 0x9a968f }, { g: new THREE.BoxGeometry(2.4, 0.08, 0.5), m: M(0, 0.04, 0), c: 0x5a5654 }];
+  const c2g = [];
+  for (const sx of [-0.74, 0.74]) {
+    c2b.push({ g: new THREE.BoxGeometry(1.4, 0.06, 1.7), m: M(sx, 1.58, 0, -0.5, 0, 0), c: 0x16244e });
+    for (const dz of [-0.55, 0, 0.55]) c2g.push({ g: new THREE.BoxGeometry(1.38, 0.08, 0.035), m: M(sx, 1.58, 0, -0.5, 0, 0).multiply(M(0, 0.01, dz)), c: 0x5fa8ff });
+    c2g.push({ g: new THREE.BoxGeometry(0.035, 0.08, 1.68), m: M(sx, 1.58, 0, -0.5, 0, 0).multiply(M(0, 0.01, 0)), c: 0x5fa8ff });
+  }
+  c2g.push({ g: new THREE.SphereGeometry(0.1, 6, 5), m: M(1.35, 1.55, 0.1), c: 0x40ff70 });
+  // 3: frost boulder (rock with a cap of CO2 frost and ice crystals)
+  const c3b = [{ g: jit(new THREE.IcosahedronGeometry(1.25, 1), 0.18, 3), m: M(0, 0.85, 0, 0, 0, 0, 1.2, 0.85, 1.1), c: 0x5c2c1c },
+    { g: jit(new THREE.IcosahedronGeometry(1.2, 1), 0.12, 4), m: M(0, 1.4, 0, 0, 0.6, 0, 1.12, 0.42, 1.02), c: 0xf2f5fa }];
+  const c3g = [];
+  for (let k = 0; k < 6; k++) { const a = k * 1.1; c3g.push({ g: new THREE.OctahedronGeometry(0.18, 0), m: M(Math.cos(a) * 0.6, 1.85 + 0.1 * Math.sin(k), Math.sin(a) * 0.5, 0.3, a, 0.2, 1, 2.2, 1), c: 0xdff4ff }); }
+  return [
+    { name: 'A CRYSTAL CLUSTER', R: 1.5, H: 3.4, n: 4, S: 1.35, body: scMars_merge(c0b), glow: scMars_merge(c0g), burst(F, x, y, z, gy, f) {
+      for (let k = 0; k < 24 * f; k++) F.shard(x, y + 1.5, z, gy, CC[k % 7], 1 + F.rnd(), 9 * f, 8);
+      for (let k = 0; k < 5; k++) F.chunk(x, y + 0.5, z, gy, 0x4e2618, 1, 0.7, 1, 5, 4);
+      F.sparks(x, y + 1.5, z, gy, 100 * f, [0xa8eeff, 0xffffff, 0xffd49a], 10, 8); F.puff(x, y + 0.5, z, 2, 0xc89070, 1.4); } },
+    { name: 'A SUPPLY POD', R: 1.6, H: 2.7, n: 4, S: 1.15, body: scMars_merge(c1b), glow: scMars_merge(c1g), burst(F, x, y, z, gy, f) {
+      for (let k = 0; k < 10 * f; k++) F.chunk(x, y + 1.2, z, gy, 0xe6e2d8, 1.3, 0.2, 1, 9 * f, 7);
+      for (let k = 0; k < 4; k++) F.chunk(x, y + 1.2, z, gy, k % 2 ? 0xe0701c : 0x3a3230, 1.1, 0.25, 0.9, 8, 6);
+      for (let k = 0; k < 8; k++) F.shard(x, y + 1.3, z, gy, 0x8fd8ff, 0.7, 7, 6);
+      F.sparks(x, y + 1, z, gy, 60 * f, [0xffb040, 0xffe080, 0xff6020], 9, 6); F.puff(x, y + 0.6, z, 4, 0xc08058, 1.8); } },
+    { name: 'A SOLAR RACK', R: 1.7, H: 2.4, n: 3, S: 1.2, body: scMars_merge(c2b), glow: scMars_merge(c2g), burst(F, x, y, z, gy, f) {
+      for (let k = 0; k < 26 * f; k++) F.shard(x, y + 1.6, z, gy, k % 3 ? 0x3f7fff : 0xa8d8ff, 0.9, 9 * f, 7);
+      for (let k = 0; k < 6; k++) F.chunk(x, y + 1.2, z, gy, 0x9a968f, 0.25, 0.25, 2.2, 7, 6);
+      F.sparks(x, y + 1.5, z, gy, 120 * f, [0xa0e0ff, 0xffffff, 0xffe080], 11, 7); F.puff(x, y + 0.5, z, 2, 0xc08058, 1.3); } },
+    { name: 'A FROST BOULDER', R: 1.6, H: 2.4, n: 3, S: 1.2, body: scMars_merge(c3b), glow: scMars_merge(c3g), burst(F, x, y, z, gy, f) {
+      for (let k = 0; k < 8 * f; k++) F.chunk(x, y + 1, z, gy, 0x5c2c1c, 1.4, 1.1, 1.3, 8 * f, 6);
+      for (let k = 0; k < 8 * f; k++) F.chunk(x, y + 1.5, z, gy, 0xf2f5fa, 1.1, 0.6, 1, 9 * f, 7);
+      for (let k = 0; k < 8; k++) F.shard(x, y + 1.8, z, gy, 0xdff4ff, 0.8, 8, 7);
+      F.puff(x, y + 0.8, z, 8, 0xeef4ff, 2.3); F.sparks(x, y + 1.5, z, gy, 90 * f, [0xffffff, 0xcfe8ff], 9, 7); } }
+  ];
+}
+
 // ---------- registration ----------
 worldRegisterScene({
   id: 'mars', name: 'Mars', desc: 'Rust canyons, craters and a domed colony at dusk', sw: ['#b5603a', '#e3b27e', '#6f9cff', '#ece6da', '#5a2a1a'],
@@ -725,6 +997,10 @@ worldRegisterScene({
     scMars_safety(root, api, col);
     const dust = scMars_dust(root, api, rnd);
     const skyStep = scMars_sky(root, api, rnd);
+    const crash = scMars_crashEngine(root, api, { seed: 1225, gravity: 5, cue: 'mars', color: '#ffb070', types: scMars_crashTypes(),
+      avoid: (t) => t > scMars_DEVIL_T - 0.03 && t < scMars_DEVIL_T + 0.03 });
+    for (const c of crash.colliders) col.push(c);
+    crash.update(0, 0, null);
     let clock = 0;
     const hz = dust.devils[0];
     return {
@@ -735,9 +1011,11 @@ worldRegisterScene({
         if (flareStep) flareStep(time);
         dust.update(dt, clock, time, f);
         skyStep(time, f);
+        crash.update(dt, time, f);
         beaconMat.opacity = 0.65 + 0.35 * (Math.sin(time * 3.2) > 0 ? 1 : 0.3);
       },
       step(dt, cars, fx) {
+        crash.step(dt, cars, fx);
         for (const c of cars) {
           const dx = c.x - hz.x, dz = c.z - hz.z, d = Math.hypot(dx, dz);
           if (d > 5.5 || c.y > hz.y + 12) continue;
@@ -746,7 +1024,8 @@ worldRegisterScene({
           fx.hit(c, { stun: 0.45, push: 9, nx: nx * 0.5 - nz * 0.85, nz: nz * 0.5 + nx * 0.85, keep: 0.6, vy: 3, label: 'DUST DEVIL!', color: '#ffb070', cooldown: 2.5 });
         }
       },
-      reset() { clock = 0; }
+      reset() { clock = 0; crash.reset(); },
+      crash
     };
   }
 });

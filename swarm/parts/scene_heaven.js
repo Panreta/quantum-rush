@@ -16,7 +16,7 @@ const SCHVN_LAYOUT = {
     { type: 'nitro', t0: 0.245, t1: 0.260, l0: -6, l1: 6 },
     { type: 'nitro', t0: 0.445, t1: 0.460, l0: -6, l1: 6 },
     { type: 'nitro', t0: 0.565, t1: 0.580, l0: -6, l1: 6 },
-    { type: 'nitro', t0: 0.840, t1: 0.855, l0: -6, l1: 6 },
+    { type: 'nitro', t0: 0.765, t1: 0.780, l0: -6, l1: 6 },
     { type: 'nitro', t0: 0.955, t1: 0.968, l0: -6, l1: 6 },
     { type: 'ice',   t0: 0.300, t1: 0.330, l0: -12.5, l1: 4 },
     { type: 'ice',   t0: 0.655, t1: 0.685, l0: -4, l1: 12.5 },
@@ -26,11 +26,32 @@ const SCHVN_LAYOUT = {
     { type: 'water', t0: 0.795, t1: 0.820, l0: -3, l1: 12.5 }
   ],
   obst: [[0.075, 7, 0], [0.110, -8, 1], [0.155, 6, 2], [0.225, -7, 0], [0.275, 8, 1], [0.345, -6, 2], [0.395, 8, 0],
-    [0.425, -8, 1], [0.475, 6, 2], [0.545, -7, 0], [0.625, 8, 1], [0.700, -6, 2], [0.765, 7, 0], [0.870, -8, 1], [0.920, 8, 2]],
-  cans: [[0.600, 0], [0.740, 0], [0.090, 0], [0.210, -3], [0.210, 3], [0.320, 5], [0.410, 0], [0.490, -3],
-    [0.660, -5], [0.830, 3], [0.900, 0], [0.985, -3]],
+    [0.425, -8, 1], [0.475, 6, 2], [0.545, -7, 0], [0.625, 8, 1], [0.700, -6, 2], [0.787, 8.5, 0], [0.815, -8, 1], [0.920, 8, 2]],
+  cans: [[0.600, 0], [0.740, 0], [0.090, 0], [0.210, -3], [0.320, 5], [0.410, 0], [0.490, -3],
+    [0.660, -5], [0.790, -6], [0.900, 0], [0.985, -3]],
   peaks: null, hs: 0.14, baseK: 0.4
 };
+
+// round 3: one holy-water sea on the straightest stretch (the low southern straight), crossed by a single narrow holy bridge.
+// The whole road width becomes luminous water; only the 6 m marble deck crosses it. Off the deck = fall in = respawn.
+const SCHVN_BRIDGE = [0.840, 0.890];
+const SCHVN_FUN_IN = 12, SCHVN_FUN_OUT = 7; // metres over which the water closes in from the road edges to the deck (fair entry)
+const SCHVN_BR_HW = 3.0;                   // deck half-width; a car whose centre passes |lat| > solid half-width + 0.45 falls in
+// half-width of solid ground at track position t (funnels at both ends, the deck in between; the full road outside)
+function scHvn_brW(t, L, hw) {
+  const b = SCHVN_BRIDGE, a = (t - b[0]) * L / SCHVN_FUN_IN, e = (b[1] - t) * L / SCHVN_FUN_OUT, k = Math.max(0, 1 - Math.min(a, e));
+  return SCHVN_BR_HW + (hw - SCHVN_BR_HW) * Math.min(1, k);
+}
+function scHvn_inBridge(t, pad) { const u = t - Math.floor(t); return u >= SCHVN_BRIDGE[0] - (pad || 0) && u <= SCHVN_BRIDGE[1]; }
+// outer lateral extent of the holy-water sea at track position t (rounded ends)
+function scHvn_seaFar(t, hw) { const u = Math.max(0, Math.min(1, (t - SCHVN_BRIDGE[0]) / (SCHVN_BRIDGE[1] - SCHVN_BRIDGE[0]))); return hw + 3 + 27 * Math.pow(Math.sin(Math.PI * u), 0.6); }
+
+// round 3: heavenly crashables [t, lateral, type]: 0 crystal urns, 1 golden harp, 2 holy cloud, 3 offering chest, 4 stained glass.
+// Clear of crests (take-off/landing), nitro pads, the holy bridge and its run-up, canisters and the grid; one side at a time.
+const SCHVN_CRASH = [[0.066, -7.5, 0], [0.130, -8, 2], [0.205, 7.5, 1], [0.237, 7.5, 3], [0.290, -7.5, 4], [0.335, 7.5, 0], [0.362, -8, 2],
+  [0.385, -7.5, 1], [0.500, 7.5, 4], [0.522, 7.5, 3], [0.640, -8, 2], [0.680, -8, 0], [0.940, -7.5, 4]]; // a clear ±4.5 m centre lane
+const SCHVN_CR_NAME = ['THE CRYSTAL URNS', 'A GOLDEN HARP', 'A HOLY CLOUD', 'AN OFFERING CHEST', 'THE STAINED GLASS'];
+const SCHVN_CR_R = [1.3, 1.4, 1.7, 1.5, 1.6];
 
 // ---------- helpers ----------
 function scHvn_rng(seed) {
@@ -61,6 +82,7 @@ function scHvn_merge(parts, withUV) {
   if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return out;
 }
+const SCHVN_UP = new THREE.Vector3(0, 1, 0);
 const SCHVN_Q = new THREE.Quaternion(), SCHVN_E = new THREE.Euler(), SCHVN_V = new THREE.Vector3(), SCHVN_S = new THREE.Vector3();
 function scHvn_m4(x, y, z, rx, ry, rz, sx, sy, sz) {
   SCHVN_E.set(rx || 0, ry || 0, rz || 0, 'YXZ'); SCHVN_Q.setFromEuler(SCHVN_E);
@@ -163,6 +185,96 @@ function scHvn_chevTex() { // golden chevrons for the holy-light pads (replaces 
   return world_tex(c);
 }
 
+function scHvn_holyTex() { // luminous azure water with bright white caustic ripples
+  const c = world_canvas(256, 256), g = c.getContext('2d'), R = scHvn_rng(41);
+  const gr = g.createLinearGradient(0, 0, 256, 256); gr.addColorStop(0, '#58b4f6'); gr.addColorStop(0.5, '#7cc8fb'); gr.addColorStop(1, '#5ab0f2');
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  g.lineCap = 'round';
+  for (let i = 0; i < 70; i++) {
+    let x = R() * 256, y = R() * 256, a = R() * 6.28; g.strokeStyle = 'rgba(235,250,255,' + (0.25 + R() * 0.45) + ')'; g.lineWidth = 1 + R() * 2.5;
+    g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 4; k++) { a += (R() - 0.5) * 2; x += Math.cos(a) * 12; y += Math.sin(a) * 12; g.lineTo(x, y); } g.stroke();
+  }
+  return world_tex(c);
+}
+function scHvn_causticTex() { // golden light network on black (for an additive layer)
+  const c = world_canvas(256, 256), g = c.getContext('2d'), R = scHvn_rng(43);
+  g.fillStyle = '#000'; g.fillRect(0, 0, 256, 256); g.lineCap = 'round';
+  for (let i = 0; i < 55; i++) {
+    let x = R() * 256, y = R() * 256, a = R() * 6.28; g.strokeStyle = i % 3 ? 'rgba(255,214,110,0.9)' : 'rgba(255,255,230,0.9)'; g.lineWidth = 1 + R() * 2;
+    g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 5; k++) { a += (R() - 0.5) * 2.2; x += Math.cos(a) * 10; y += Math.sin(a) * 10; g.lineTo(x, y); } g.stroke();
+  }
+  return world_tex(c);
+}
+function scHvn_deckTex() { // white marble deck with a gold border; runes in a separate glow mask
+  const c = world_canvas(128, 512), g = c.getContext('2d'), e = world_canvas(128, 512), h = e.getContext('2d'), R = scHvn_rng(47);
+  g.fillStyle = '#f4f0e8'; g.fillRect(0, 0, 128, 512);
+  for (let i = 0; i < 900; i++) { const v = 220 + R() * 30 | 0; g.fillStyle = 'rgba(' + v + ',' + (v - 2) + ',' + (v + 3) + ',0.4)'; g.fillRect(R() * 128, R() * 512, 2, 2); }
+  g.strokeStyle = 'rgba(190,175,200,0.18)'; for (let i = 0; i < 8; i++) { g.beginPath(); g.moveTo(R() * 128, R() * 512); g.lineTo(R() * 128, R() * 512); g.stroke(); }
+  g.fillStyle = 'rgba(170,160,150,0.4)'; for (let k = 0; k < 4; k++) g.fillRect(0, k * 128, 128, 2);
+  h.fillStyle = '#000'; h.fillRect(0, 0, 128, 512);
+  for (const ctx of [g, h]) { ctx.strokeStyle = ctx === g ? '#d7a93c' : '#fff'; ctx.lineWidth = 3; ctx.lineCap = 'round'; }
+  for (let k = 0; k < 8; k++) { // an original rune per slab half: circle + rays + a small star
+    const cy = 32 + k * 64, n = 3 + (k % 4);
+    for (const ctx of [g, h]) {
+      ctx.beginPath(); ctx.arc(64, cy, 14, 0, 6.283); ctx.stroke();
+      for (let j = 0; j < n; j++) { const a = j / n * 6.283 + k; ctx.beginPath(); ctx.moveTo(64 + Math.cos(a) * 18, cy + Math.sin(a) * 18); ctx.lineTo(64 + Math.cos(a) * 26, cy + Math.sin(a) * 26); ctx.stroke(); }
+      ctx.beginPath(); for (let j = 0; j < 5; j++) { const a = j * 2.513 - 1.571; ctx.lineTo(64 + Math.cos(a) * 6, cy + Math.sin(a) * 6); } ctx.closePath(); ctx.stroke();
+    }
+  }
+  g.fillStyle = '#e2b13e'; g.fillRect(0, 0, 10, 512); g.fillRect(118, 0, 10, 512);
+  return { map: world_tex(c), emi: world_tex(e) };
+}
+// tiered marble-and-gold fountain at (x, y, z), scale s (s = 1: 3.2 m basin). Pushes into F = { P: stone parts,
+// J: jet parts (uv), W: water discs (uv), D: droplets [ox, oy, oz, vx, vy, vz, flightTime, size] }
+function scHvn_fountain(F, x, y, z, s, R) {
+  const M = SCHVN_MARBLE, G = SCHVN_GOLD, P = F.P;
+  P.push({ g: new THREE.CylinderGeometry(3.2 * s, 3.45 * s, 0.9 * s, 24), m: scHvn_m4(x, y + 0.45 * s, z), c: M });
+  P.push({ g: new THREE.TorusGeometry(3.2 * s, 0.17 * s, 6, 32), m: scHvn_m4(x, y + 0.9 * s, z, Math.PI / 2, 0, 0), c: G });
+  P.push({ g: new THREE.CylinderGeometry(0.45 * s, 0.62 * s, 2.0 * s, 12), m: scHvn_m4(x, y + 1.9 * s, z), c: M });
+  P.push({ g: new THREE.CylinderGeometry(1.8 * s, 0.85 * s, 0.5 * s, 20), m: scHvn_m4(x, y + 2.9 * s, z), c: M });
+  P.push({ g: new THREE.TorusGeometry(1.8 * s, 0.11 * s, 6, 28), m: scHvn_m4(x, y + 3.15 * s, z, Math.PI / 2, 0, 0), c: G });
+  P.push({ g: new THREE.CylinderGeometry(0.25 * s, 0.36 * s, 1.2 * s, 10), m: scHvn_m4(x, y + 3.75 * s, z), c: M });
+  P.push({ g: new THREE.CylinderGeometry(0.95 * s, 0.5 * s, 0.36 * s, 16), m: scHvn_m4(x, y + 4.45 * s, z), c: M });
+  P.push({ g: new THREE.TorusGeometry(0.95 * s, 0.08 * s, 6, 20), m: scHvn_m4(x, y + 4.63 * s, z, Math.PI / 2, 0, 0), c: G });
+  P.push({ g: new THREE.SphereGeometry(0.28 * s, 10, 8), m: scHvn_m4(x, y + 4.88 * s, z), c: G });
+  const g = 9.8, fl = (oy, vy, ly) => (vy + Math.sqrt(Math.max(0, vy * vy + 2 * g * (oy - ly)))) / g;
+  const wB = y + 0.8 * s, wM = y + 3.1 * s, wU = y + 4.58 * s;
+  for (const [r, wy] of [[3.0, wB], [1.7, wM], [0.88, wU]]) F.W.push({ g: new THREE.CircleGeometry(r * s, 24), m: scHvn_m4(x, wy, z, -Math.PI / 2, 0, 0), c: 0xffffff });
+  F.J.push({ g: new THREE.CylinderGeometry(0.06 * s, 0.16 * s, 2.2 * s, 8, 1, true), m: scHvn_m4(x, y + 4.9 * s + 1.1 * s, z), c: 0x9ab8d4 });
+  // water veils spilling over the upper and middle rims (open cylinders with falling streaks)
+  F.J.push({ g: new THREE.CylinderGeometry(0.97 * s, 1.12 * s, wU - wM, 20, 1, true), m: scHvn_m4(x, (wU + wM) / 2, z), c: 0x4a6a88 });
+  F.J.push({ g: new THREE.CylinderGeometry(1.83 * s, 2.15 * s, wM - wB, 24, 1, true), m: scHvn_m4(x, (wM + wB) / 2, z), c: 0x4a6a88 });
+  const ss = Math.sqrt(s), D = F.D;
+  for (let i = 0; i < 60; i++) { // the crown jet
+    const a = R() * 6.283, vh = (0.15 + R() * 0.35) * ss, vy = (5.2 + R() * 1.2) * ss, oy = y + 5.0 * s;
+    D.push([x, oy, z, Math.cos(a) * vh, vy, Math.sin(a) * vh, fl(oy, vy, wU), 0.3 * ss]);
+  }
+  for (const [r, n, oy, ly, vo] of [[0.95, 34, wU + 0.03 * s, wM, 0.35], [1.8, 60, wM + 0.06 * s, wB, 0.55]]) for (let i = 0; i < n; i++) { // rim curtains
+    const a = R() * 6.283, vh = vo * ss * (0.7 + R() * 0.6), vy = 0.15 * ss;
+    D.push([x + Math.cos(a) * r * s, oy, z + Math.sin(a) * r * s, Math.cos(a) * vh, vy, Math.sin(a) * vh, fl(oy, vy, ly), 0.24 * ss]);
+  }
+  for (let k = 0; k < 4; k++) { // four golden spouts on the base rim arcing toward the stem
+    const a = k * 1.571 + 0.785, sx = x + Math.cos(a) * 3.0 * s, sz = z + Math.sin(a) * 3.0 * s, oy = y + 1.15 * s;
+    P.push({ g: new THREE.ConeGeometry(0.16 * s, 0.55 * s, 8), m: scHvn_m4(sx, oy, sz, Math.PI / 2 - 0.5, -a - Math.PI / 2, 0), c: G });
+    for (let i = 0; i < 16; i++) {
+      const vy = (3.0 + R() * 0.5) * ss, T = fl(oy, vy, wB), dist = (1.7 + R() * 0.4) * s, vh = dist / T, j = (R() - 0.5) * 0.12;
+      D.push([sx, oy, sz, -Math.cos(a + j) * vh, vy, -Math.sin(a + j) * vh, T, 0.28 * ss]);
+    }
+  }
+}
+function scHvn_dropMat() { // fountain droplets: parabolic arcs computed in the vertex shader (no textures, nothing to leak)
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: 'attribute vec3 vel; attribute vec3 tp; uniform float uTime; varying float vA;' +
+      'void main(){ float tau = mod(uTime + tp.x, tp.y); vec3 p = position + vel * tau + vec3(0.0, -4.9 * tau * tau, 0.0);' +
+      ' vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = clamp(tp.z * 420.0 / -mv.z, 1.0, 28.0);' +
+      ' vA = 0.6 + 0.4 * sin(uTime * 11.0 + tp.x * 37.0); }',
+    fragmentShader: 'varying float vA; void main(){ vec2 c = gl_PointCoord - 0.5; float d = dot(c, c); if (d > 0.25) discard;' +
+      ' float a = smoothstep(0.25, 0.0, d); gl_FragColor = vec4(vec3(0.85, 0.95, 1.0) * a * vA * 1.3, 1.0); }',
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+}
+
 // ---------- geometry builders (parts for scHvn_merge) ----------
 const SCHVN_MARBLE = 0xf6f2ea, SCHVN_GOLD = 0xe6b94a, SCHVN_PEARL = 0xfbf6f2;
 function scHvn_island(P, x, y, z, r, R) { // y = top surface
@@ -224,6 +336,44 @@ function scHvn_angelBody() { // standing frame: spine +y, faces +z
   P.push({ g: new THREE.CylinderGeometry(0.1, 0.12, 1.0, 6), m: scHvn_m4(0.28, 1.95, 0.32, 1.2, 0, -0.3), c: 0xfdfbf6 }); // arms reaching forward
   P.push({ g: new THREE.CylinderGeometry(0.1, 0.12, 1.0, 6), m: scHvn_m4(-0.28, 1.95, 0.32, 1.2, 0, 0.3), c: 0xfdfbf6 });
   P.push({ g: new THREE.ConeGeometry(0.16, 0.9, 8, 1, true), m: scHvn_m4(0, 2.2, 0.95, Math.PI / 2 + 0.3, 0, 0), c: SCHVN_GOLD }); // trumpet
+  return scHvn_merge(P);
+}
+function scHvn_crashGeo(type) { // local frame: faces +z, base at y = 0
+  const P = [], G = SCHVN_GOLD;
+  if (type === 0) { // crystal urn stack on a gold plinth
+    const prof = [[0, 0], [0.22, 0], [0.26, 0.08], [0.42, 0.35], [0.48, 0.6], [0.36, 0.9], [0.17, 1.05], [0.2, 1.18], [0, 1.18]].map(v => new THREE.Vector2(v[0], v[1]));
+    const urn = new THREE.LatheGeometry(prof, 10);
+    P.push({ g: new THREE.CylinderGeometry(1.15, 1.25, 0.3, 14), m: scHvn_m4(0, 0.15, 0), c: G });
+    for (const [x, y, z, c] of [[-0.55, 0.3, 0.1, 0x9fdcff], [0.55, 0.3, -0.1, 0xc4ecff], [0, 1.45, 0, 0xb2e4ff]]) {
+      P.push({ g: urn, m: scHvn_m4(x, y, z, 0, 0, 0, 1.15), c });
+      P.push({ g: new THREE.TorusGeometry(0.24, 0.05, 5, 12), m: scHvn_m4(x, y + 1.33, z, Math.PI / 2, 0, 0), c: G });
+    }
+  } else if (type === 1) { // golden harp on a marble foot
+    P.push({ g: new THREE.BoxGeometry(1.9, 0.35, 1.0), m: scHvn_m4(0, 0.17, 0), c: SCHVN_MARBLE });
+    P.push({ g: new THREE.CylinderGeometry(0.11, 0.14, 2.9, 8), m: scHvn_m4(-0.75, 1.8, 0), c: G });
+    P.push({ g: new THREE.BoxGeometry(0.32, 2.9, 0.3), m: scHvn_m4(0.15, 1.75, 0, 0, 0, -0.33), c: 0xd9a33a });
+    P.push({ g: new THREE.TorusGeometry(0.62, 0.11, 6, 16, Math.PI), m: scHvn_m4(-0.13, 3.15, 0, 0, 0, 0.1), c: G });
+    for (let k = 0; k < 7; k++) { const x = -0.6 + k * 0.17, h = 2.55 - k * 0.24; P.push({ g: new THREE.BoxGeometry(0.03, h, 0.03), m: scHvn_m4(x, 0.4 + h / 2 + k * 0.05, 0), c: 0xfff4c8 }); }
+    P.push({ g: new THREE.SphereGeometry(0.2, 8, 6), m: scHvn_m4(-0.75, 3.35, 0), c: 0xffe38a });
+  } else if (type === 2) { // holy cloud with a golden halo
+    for (const [x, y, z, r] of [[0, 1.2, 0, 1.25], [0.95, 0.85, 0.15, 0.85], [-0.95, 0.85, -0.1, 0.9], [0.15, 1.75, -0.3, 0.8], [0.1, 0.7, 0.7, 0.7]])
+      P.push({ g: new THREE.IcosahedronGeometry(r, 1), m: scHvn_m4(x, y, z), c: 0xfffaff });
+    P.push({ g: new THREE.TorusGeometry(0.75, 0.1, 6, 20), m: scHvn_m4(0, 3.0, 0, Math.PI / 2 - 0.25, 0, 0), c: 0xffd24a });
+  } else if (type === 3) { // gold offering chest with jewels and coins
+    P.push({ g: new THREE.BoxGeometry(1.8, 1.0, 1.15), m: scHvn_m4(0, 0.5, 0), c: 0xb9822a });
+    P.push({ g: new THREE.CylinderGeometry(0.58, 0.58, 1.8, 12, 1, false, 0, Math.PI), m: scHvn_m4(0, 1.0, 0, 0, 0, Math.PI / 2), c: 0xc89332 });
+    for (const x of [-0.6, 0.6]) P.push({ g: new THREE.BoxGeometry(0.16, 1.62, 1.2), m: scHvn_m4(x, 0.8, 0), c: 0xf4cc54 });
+    P.push({ g: new THREE.BoxGeometry(0.36, 0.42, 0.08), m: scHvn_m4(0, 0.95, 0.6), c: 0xffe070 });
+    for (const [x, c] of [[-0.3, 0xe0304a], [0.3, 0x3a6aff]]) P.push({ g: new THREE.OctahedronGeometry(0.13), m: scHvn_m4(x, 0.62, 0.6), c });
+    for (let k = 0; k < 9; k++) P.push({ g: new THREE.CylinderGeometry(0.13, 0.13, 0.04, 8), m: scHvn_m4(-0.55 + (k % 5) * 0.27, 1.62 + Math.floor(k / 5) * 0.05, -0.15 + (k % 3) * 0.12, 0.3 * (k % 2), 0, 0.2), c: 0xffd85a });
+  } else { // stained-glass panel in a golden frame
+    for (const x of [-1.25, 1.25]) P.push({ g: new THREE.BoxGeometry(0.18, 3.0, 0.22), m: scHvn_m4(x, 1.5, 0), c: G });
+    P.push({ g: new THREE.TorusGeometry(1.25, 0.1, 6, 20, Math.PI), m: scHvn_m4(0, 3.0, 0), c: G });
+    P.push({ g: new THREE.BoxGeometry(2.7, 0.22, 0.4), m: scHvn_m4(0, 0.11, 0), c: G });
+    const cols = [0xe0304a, 0x3a6aff, 0x30c060, 0xffb020, 0x9a40e0, 0x40d0ff];
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) P.push({ g: new THREE.BoxGeometry(0.72, 0.62, 0.05), m: scHvn_m4(-0.78 + i * 0.78, 0.6 + j * 0.66, 0), c: cols[(i * 4 + j * 3) % cols.length] });
+    for (let k = 0; k < 5; k++) { const a = Math.PI * (k + 0.5) / 5; P.push({ g: new THREE.BoxGeometry(0.4, 0.4, 0.05), m: scHvn_m4(Math.cos(a) * 0.72, 3.0 + Math.sin(a) * 0.72, 0, 0, 0, a), c: cols[k] }); }
+  }
   return scHvn_merge(P);
 }
 function scHvn_wingGeo() { // in the XY plane, root at x=0, spread +x, trailing edge toward -y
@@ -290,12 +440,18 @@ function scHvn_build(root, api) {
     const step = 4.6, nS = Math.floor(L / step);
     for (let i = 0; i < nS; i++) for (const sd of [-1, 1]) {
       const t = (i + R() * 0.5) / nS, sx = 2.2 + R() * 1.6, s = ts(t);
+      if (scHvn_inBridge(t, 0.002)) continue; // the holy-water sea replaces the shoulders here
       const lat = sd * (hw + 1.9 + sx * 0.9);
       near.push([s.x - s.dz * lat, s.y - 0.95 + R() * 0.3, s.z + s.dx * lat, Math.atan2(s.dx, s.dz), sx, 1.0 + R() * 0.9, 2.8 + R() * 2]);
       if (i % 2 === 0) {
         const sx2 = 4 + R() * 3, lat2 = sd * (hw + 6 + sx2 * 0.6 + R() * 3);
         near.push([s.x - s.dz * lat2, s.y - 2.6 - R() * 1.5, s.z + s.dx * lat2, R() * 6.28, sx2, 2 + R() * 1.5, sx2 * 0.9]);
       }
+    }
+    // a cloud rim around the holy-water sea
+    for (let t = SCHVN_BRIDGE[0]; t <= SCHVN_BRIDGE[1]; t += 4.5 / L) for (const sd of [-1, 1]) {
+      const s = ts(t), f = scHvn_seaFar(t, hw), sx = 4 + R() * 3, lat = sd * (f + sx * 0.55);
+      near.push([s.x - s.dz * lat, s.y - 1.6 - R() * 0.6, s.z + s.dx * lat, R() * 6.28, sx, 2.2 + R(), sx * 0.9]);
     }
     // summit cloud island: big masses piled around and under the road
     for (let i = 0; i < 90; i++) {
@@ -346,6 +502,7 @@ function scHvn_build(root, api) {
     for (const sd of [-1, 1]) for (let i = 0; i < nSeg; i++) {
       const t0 = i / nSeg, t1 = (i + 1) / nSeg;
       if (t0 < gap || t1 > 1 - gap) continue;
+      if (scHvn_inBridge(t1, 0.003) || scHvn_inBridge(t0 - 0.002)) continue; // no balustrade on the holy bridge (like Hell)
       const a = ts(t0), b = ts(t1);
       const P = (s0, lat, y) => [s0.x - s0.dz * lat, s0.y + y, s0.z + s0.dx * lat];
       const li = sd * (RL - 0.18), lo = sd * (RL + 0.18);
@@ -434,7 +591,7 @@ function scHvn_build(root, api) {
 
   // ---- golden pillars along some sections, with glowing orbs ----
   {
-    const secs = [[0.010, 0.062], [0.388, 0.468], [0.862, 0.938]], list = [];
+    const secs = [[0.050, 0.095], [0.388, 0.468], [0.898, 0.945]], list = []; // (start section begins after the grand fountain)
     for (const [a, b] of secs) {
       const n = Math.max(2, Math.round((b - a) * L / 16));
       for (let i = 0; i <= n; i++) for (const sd of [-1, 1]) list.push(scHvn_at(ts, a + (b - a) * i / n, sd * (hw + 5.5), 0));
@@ -461,25 +618,26 @@ function scHvn_build(root, api) {
   }
 
   // ---- floating islands with temples ----
-  const islands = [];
+  const islands = [], fountainSites = [];
   {
-    const defs = [ // x, z, top y, radius, kind (0 greek, 1 tholos, 2 colonnade, 3 grove)
-      [12, -152, 84, 26, 1], [0, 128, 42, 24, 0], [-8, -36, 52, 12, 2], [178, -178, 60, 15, 2], [-232, 10, 36, 17, 0],
-      [-215, -205, 72, 15, 1], [255, 75, 30, 16, 3], [-95, 300, 24, 18, 2], [150, -330, 88, 20, 0], [-35, 70, 26, 10, 3],
+    const defs = [ // x, z, top y, radius, kind (0 greek, 1 tholos, 2 colonnade, 3 grove), fountain (1 = in the centre, 2 = beside the temple)
+      [12, -152, 84, 26, 1, 2], [0, 128, 42, 24, 0], [-8, -36, 52, 12, 2], [178, -178, 60, 15, 2], [-232, 10, 36, 17, 0],
+      [-215, -205, 72, 15, 1], [255, 75, 30, 16, 3, 1], [-95, 300, 24, 18, 2], [150, -330, 88, 20, 0], [-35, 70, 26, 10, 3, 1],
       // far silhouettes
       [-520, -380, 120, 50, 1], [480, -460, 140, 55, 0], [620, 150, 95, 45, 2], [-640, 160, 105, 48, 0], [120, 640, 80, 50, 1], [-300, 620, 110, 40, 3]
     ];
     const mat = lambertVC({ emissive: 0x2a2420 });
     for (const d of defs) {
-      const [x, z, y, r, kind] = d, P = [];
+      const [x, z, y, r, kind, fo] = d, P = [];
       if (api.trackQuery(x, z).dist < r + 25) continue;
       scHvn_island(P, 0, 0, 0, r, R);
       if (kind === 0) scHvn_greek(P, 0, 0, 0, R() * 3, r * 0.62, r * 0.95, Math.max(5, r * 0.32));
       else if (kind === 1) scHvn_tholos(P, 0, 0, 0, r * 0.4, Math.max(5, r * 0.3));
       else if (kind === 2) { scHvn_colonnade(P, 0, 0, -r * 0.2, R() * 3, r * 1.3, Math.max(5, r * 0.4)); scHvn_tree(P, r * 0.5, 0, r * 0.4, 1.2); }
-      for (let k = 0; k < (kind === 3 ? 9 : 3); k++) { const a = R() * 6.28, rr = r * (kind === 3 ? 0.2 + R() * 0.65 : 0.78 + R() * 0.12); scHvn_tree(P, Math.cos(a) * rr, 0, Math.sin(a) * rr, 0.8 + R() * 0.6); }
+      for (let k = 0; k < (kind === 3 ? 9 : 3); k++) { const a = R() * 6.28, rr = r * (kind === 3 ? (fo ? 0.5 + R() * 0.35 : 0.2 + R() * 0.65) : 0.78 + R() * 0.12); scHvn_tree(P, Math.cos(a) * rr, 0, Math.sin(a) * rr, 0.8 + R() * 0.6); }
+      if (fo) fountainSites.push(fo === 1 ? [x, y, z, Math.min(1.1, r / 9)] : [x + 13, y, z + 12, 0.9]);
       const m = new THREE.Mesh(scHvn_merge(P), mat); m.position.set(x, y, z);
-      add(m, r < 40); islands.push({ m, y, ph: R() * 6.28, amp: 0.8 + R() * 1.2 });
+      add(m, r < 40); islands.push({ m, y, ph: R() * 6.28, amp: fo ? 0 : 0.8 + R() * 1.2 }); // islands with fountains hold still
       if (y - r * 1.4 - 6 < natural(x, z) + 8) colliders.push({ kind: 'circle', x, z, r: r * 0.9, top: y + 2 });
     }
     // a waterfall of light spilling off the main island
@@ -600,6 +758,310 @@ function scHvn_build(root, api) {
     upd.push((dt, time) => ang.step(time));
   }
 
+  // ===== round 3: the holy-water sea and its single narrow holy bridge =====
+  const B0 = SCHVN_BRIDGE[0], B1 = SCHVN_BRIDGE[1], BMID = (B0 + B1) / 2;
+  const glowP = []; // [x, y, z] soft glow points (braziers, arch crowns)
+  {
+    // the sea: the whole road width plus a rounded pool around it, two layers (luminous water + additive golden caustics)
+    const pos = [], uv = [], col = [], n = Math.ceil((B1 - B0) * L / 2.5), K = 10;
+    const sm = (a, b, v) => { const k = Math.max(0, Math.min(1, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
+    const rows = [];
+    for (let i = 0; i <= n; i++) {
+      const t = B0 + (B1 - B0) * i / n, s0 = ts(t), w = scHvn_brW(t, L, hw), far = Math.max(w + 1, scHvn_seaFar(t, hw)), endD = Math.min(t - B0, B1 - t) * L;
+      const row = [];
+      for (const sd of [-1, 1]) {
+        const side = [];
+        for (let k = 0; k <= K; k++) {
+          const lat = w + (far - w) * Math.pow(k / K, 1.5), x = s0.x - s0.dz * sd * lat, z = s0.z + s0.dx * sd * lat;
+          const c = sm(w, w + 2.2, lat) * (1 - 0.8 * sm(far - 9, far, lat)) * (0.4 + 0.6 * Math.min(1, endD / 6));
+          side.push([x, s0.y + 0.14, z, x / 22, z / 22, c]);
+        }
+        row.push(side);
+      }
+      rows.push(row);
+    }
+    const V = (v) => { pos.push(v[0], v[1], v[2]); uv.push(v[3], v[4]); col.push(v[5], v[5], v[5]); };
+    for (let i = 0; i < n; i++) for (let h = 0; h < 2; h++) for (let k = 0; k < K; k++) {
+      const a = rows[i][h][k], b = rows[i][h][k + 1], c = rows[i + 1][h][k], d = rows[i + 1][h][k + 1];
+      V(a); V(c); V(b); V(b); V(c); V(d);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const wTex = scHvn_holyTex(), cTex = scHvn_causticTex(); cTex.repeat.set(1.6, 1.6);
+    const wMat = api.polyOff(new THREE.MeshBasicMaterial({ map: wTex, color: 0xdff4ff, side: THREE.DoubleSide }), 5);
+    const cMat = api.polyOff(new THREE.MeshBasicMaterial({ map: cTex, vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), 6);
+    add(new THREE.Mesh(g, wMat)); add(new THREE.Mesh(g, cMat));
+    upd.push((dt, time) => {
+      wTex.offset.set(time * 0.012, time * 0.02); cTex.offset.set(-time * 0.025, time * 0.017);
+      const k = 0.93 + 0.07 * Math.sin(time * 1.3); wMat.color.setRGB(0.87 * k, 0.95 * k, 1.0);
+      cMat.opacity = 0.45 + 0.15 * Math.sin(time * 2.1) * Math.sin(time * 0.7 + 1);
+    });
+    // waterfalls of light spilling over the pool's outer rim, down into the clouds
+    const wfP = [];
+    for (const sd of [-1, 1]) {
+      const p = scHvn_at(ts, BMID, sd * (scHvn_seaFar(BMID, hw) + 1.5), 0), yaw = Math.atan2(p.s.dx, p.s.dz);
+      wfP.push({ g: new THREE.PlaneGeometry(22, 34), m: scHvn_m4(p.x, p.y - 17.5, p.z, 0, yaw + Math.PI / 2, 0), c: 0xd8f0ff });
+    }
+    const wfm = new THREE.Mesh(scHvn_merge(wfP, true), new THREE.MeshBasicMaterial({ map: scHvn_rayTex(true), vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    add(wfm); upd.push((dt, time) => { wfm.material.map.offset.x = time * 0.06; });
+
+    // the holy bridge: rune-marble deck, gold edges, glowing halo lines, gold slab sides
+    const segs = Math.ceil((B1 - B0) * L / 2), t0 = B0 - 0.0015, t1 = B1 + 0.0015, dt2 = scHvn_deckTex();
+    const deck = new THREE.Mesh(api.strip(t0, t1, -SCHVN_BR_HW, SCHVN_BR_HW, 0.2, segs, 4 * SCHVN_BR_HW * 2),
+      api.polyOff(new THREE.MeshLambertMaterial({ map: dt2.map, emissive: 0xffc850, emissiveMap: dt2.emi, emissiveIntensity: 0.9 }), 7));
+    deck.receiveShadow = true; add(deck);
+    const goldP = [], haloP = [], sideP = [];
+    for (const sd of [-1, 1]) {
+      const a = sd * SCHVN_BR_HW, b = sd * (SCHVN_BR_HW - 0.35);
+      goldP.push({ g: api.strip(t0, t1, Math.min(a, b), Math.max(a, b), 0.23, segs, 10), m: new THREE.Matrix4(), c: 0xffd257 });
+      haloP.push({ g: api.strip(t0, t1, Math.min(a, a + sd * 1.2), Math.max(a, a + sd * 1.2), 0.19, segs, 10), m: new THREE.Matrix4(), c: 0xffe9a0 });
+      const cg = scHvn_curtain(ts, t0, t1, a, 1.15, segs); cg.translate(0, -0.92, 0);
+      sideP.push({ g: cg, m: new THREE.Matrix4(), c: 0xe8c25a });
+    }
+    // halo arches over the deck (rings rising out of the water)
+    const archT = [B0 + (B1 - B0) * 0.22, BMID, B0 + (B1 - B0) * 0.8];
+    for (const t of archT) {
+      const p = scHvn_at(ts, t, 0, 0), yaw = Math.atan2(p.s.dx, p.s.dz);
+      goldP.push({ g: new THREE.TorusGeometry(7, 0.32, 8, 48), m: scHvn_m4(p.x, p.y + 4, p.z, 0, yaw, 0), c: 0xffd860 });
+      haloP.push({ g: new THREE.TorusGeometry(7, 0.9, 8, 48), m: scHvn_m4(p.x, p.y + 4, p.z, 0, yaw, 0), c: 0xffe9a0 });
+      glowP.push([p.x, p.y + 11.2, p.z]);
+    }
+    const goldM = new THREE.Mesh(scHvn_merge(goldP), api.polyOff(new THREE.MeshBasicMaterial({ vertexColors: true }), 8));
+    const haloM = new THREE.Mesh(scHvn_merge(haloP), api.polyOff(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), 6));
+    add(goldM); add(haloM);
+    // braziers of light at both ends and two marble angel statues welcoming the cars at the entry
+    const decP = sideP, flameP = [], body = scHvn_angelBody(), wing = scHvn_wingGeo();
+    for (const [t, sd] of [[B0 - 0.005, -1], [B0 - 0.005, 1], [B1 + 0.005, -1], [B1 + 0.005, 1]]) {
+      const p = scHvn_at(ts, t, sd * (hw + 2.6), 0);
+      decP.push({ g: new THREE.CylinderGeometry(0.7, 0.95, 2.2, 10), m: scHvn_m4(p.x, p.y + 1.1, p.z), c: SCHVN_MARBLE });
+      decP.push({ g: new THREE.CylinderGeometry(1.25, 0.55, 0.8, 14, 1, true), m: scHvn_m4(p.x, p.y + 2.6, p.z), c: SCHVN_GOLD });
+      decP.push({ g: new THREE.TorusGeometry(1.25, 0.1, 6, 18), m: scHvn_m4(p.x, p.y + 3.0, p.z, Math.PI / 2, 0, 0), c: 0xffe08a });
+      flameP.push({ g: new THREE.ConeGeometry(0.95, 3.4, 12, 1, true), m: scHvn_m4(p.x, p.y + 4.6, p.z), c: 0xfff0c0 });
+      glowP.push([p.x, p.y + 4.2, p.z]);
+      colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 1.1, top: p.y + 3.2 });
+    }
+    for (const sd of [-1, 1]) {
+      const p = scHvn_at(ts, B0 - 0.011, sd * (hw + 5.5), 0), yaw = Math.atan2(p.s.dx, p.s.dz) + Math.PI, S = 2.3;
+      const base = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y + 3, p.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)), new THREE.Vector3(S, S, S));
+      decP.push({ g: new THREE.BoxGeometry(2.8, 3, 2.8), m: scHvn_m4(p.x, p.y + 1.5, p.z, 0, yaw, 0), c: SCHVN_MARBLE });
+      decP.push({ g: new THREE.BoxGeometry(3.1, 0.3, 3.1), m: scHvn_m4(p.x, p.y + 3.05, p.z, 0, yaw, 0), c: SCHVN_GOLD });
+      decP.push({ g: body, m: base.clone(), c: 0xf8f5ef });
+      for (const w of [1, -1]) decP.push({ g: wing, m: base.clone().multiply(scHvn_m4(w * 0.18, 2.15, -0.25, 0, w * 0.5, w * 0.55, w, 1, 1)), c: 0xfbf8f2 });
+      colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 2.0, top: p.y + 9 });
+    }
+    add(new THREE.Mesh(scHvn_merge(decP), lambertVC({ side: THREE.DoubleSide, emissive: 0x40382c })), true);
+    const flTex = scHvn_columnTex();
+    const flM = new THREE.Mesh(scHvn_merge(flameP, true), new THREE.MeshBasicMaterial({ map: flTex, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    add(flM);
+    upd.push((dt, time) => {
+      flTex.offset.x = time * 0.3; flM.material.opacity = 0.65 + 0.2 * Math.sin(time * 7) * Math.sin(time * 4.3);
+      haloM.material.opacity = 0.32 + 0.12 * Math.sin(time * 2.6); deck.material.emissiveIntensity = 0.7 + 0.35 * Math.sin(time * 2.2);
+    });
+  }
+  // light motes rising from the sea + splash droplets for falls (one Points each)
+  const splash = { N: 220, i: 0 };
+  {
+    const N = 170, pos = new Float32Array(N * 3), seed = [];
+    for (let i = 0; i < N; i++) seed.push([B0 + R() * (B1 - B0), (R() < 0.5 ? -1 : 1) * R(), R() * 9, 0.6 + R() * 1.2]);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const motes = new THREE.Points(g, new THREE.PointsMaterial({ map: api.glowTex('rgba(255,255,235,1)', 'rgba(255,220,140,0)'), color: 0xfff0c0, size: 1.1, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    motes.frustumCulled = false; add(motes);
+    const base = seed.map(([t, f]) => { const w = scHvn_brW(t, L, hw), far = scHvn_seaFar(t, hw), lat = Math.sign(f) * (w + 0.8 + (far - w - 2) * Math.abs(f)); return scHvn_at(ts, t, lat, 0); });
+    upd.push((dt, time) => {
+      for (let i = 0; i < N; i++) { const b = base[i], sd = seed[i], h = (sd[2] + time * sd[3]) % 9; pos[i * 3] = b.x + Math.sin(time * 0.7 + i) * 0.6; pos[i * 3 + 1] = b.y + 0.2 + h; pos[i * 3 + 2] = b.z + Math.cos(time * 0.6 + i) * 0.6; }
+      g.attributes.position.needsUpdate = true;
+    });
+    const sp = new Float32Array(splash.N * 3).fill(-9999), sv = new Float32Array(splash.N * 3), sl = new Float32Array(splash.N);
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+    const spts = new THREE.Points(sg, new THREE.PointsMaterial({ map: api.glowTex('rgba(255,255,255,1)', 'rgba(170,220,255,0)'), color: 0xe8f6ff, size: 1.3, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    spts.frustumCulled = false; add(spts);
+    splash.emit = (x, y, z, n) => { for (let k = 0; k < n; k++) { const i = splash.i = (splash.i + 1) % splash.N, a = R() * 6.283, v = 2 + R() * 4; sp[i * 3] = x + Math.cos(a) * 0.8; sp[i * 3 + 1] = y + 0.3; sp[i * 3 + 2] = z + Math.sin(a) * 0.8; sv[i * 3] = Math.cos(a) * v; sv[i * 3 + 1] = 5 + R() * 7; sv[i * 3 + 2] = Math.sin(a) * v; sl[i] = 1.1 + R() * 0.5; } };
+    upd.push((dt) => {
+      const d = Math.min(dt, 0.05);
+      for (let i = 0; i < splash.N; i++) { if (sl[i] <= 0) continue; sl[i] -= d; if (sl[i] <= 0) { sp[i * 3 + 1] = -9999; continue; } sv[i * 3 + 1] -= 14 * d; sp[i * 3] += sv[i * 3] * d; sp[i * 3 + 1] += sv[i * 3 + 1] * d; sp[i * 3 + 2] += sv[i * 3 + 2] * d; }
+      sg.attributes.position.needsUpdate = true;
+    });
+  }
+
+  // ===== round 3: fountains (grand one beside the pearly gates, roadside plazas, floating islands) =====
+  {
+    const F = { P: [], J: [], W: [], D: [] };
+    const plaza = (t, lat, r, s) => {
+      const p = scHvn_at(ts, t, lat, 0), y = p.y - 0.25;
+      F.P.push({ g: new THREE.CylinderGeometry(r, r * 0.9, 1.4, 32), m: scHvn_m4(p.x, y - 0.7, p.z), c: 0xf1ece3 });
+      F.P.push({ g: new THREE.TorusGeometry(r, 0.18, 6, 40), m: scHvn_m4(p.x, y, p.z, Math.PI / 2, 0, 0), c: SCHVN_GOLD });
+      F.P.push({ g: new THREE.ConeGeometry(r * 0.88, r * 0.9, 16), m: scHvn_m4(p.x, y - 1.4 - r * 0.45, p.z, Math.PI, 0, 0), c: 0xe8e0d6 });
+      for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283 + 0.4; scHvn_tree(F.P, p.x + Math.cos(a) * (r - 1.6), y, p.z + Math.sin(a) * (r - 1.6), 0.7 + 0.25 * (k % 2)); }
+      scHvn_fountain(F, p.x, y, p.z, s, R);
+      colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 3.5 * s, top: y + 5 * s });
+      return p;
+    };
+    plaza(40 / L, -(hw + 23), 17, 3.0);             // the grand fountain, just past the pearly gates on the left
+    plaza(0.125, hw + 11, 7.5, 1.0);                // roadside plazas
+    plaza(0.715, -(hw + 11), 7.5, 1.0);
+    plaza(0.968, hw + 11, 7.5, 1.0);
+    for (const f of fountainSites) scHvn_fountain(F, f[0], f[1], f[2], f[3], R);
+    add(new THREE.Mesh(scHvn_merge(F.P), lambertVC({ emissive: 0x40382c })), true);
+    const wt = scHvn_holyTex(), wm = new THREE.Mesh(scHvn_merge(F.W, true), new THREE.MeshBasicMaterial({ map: wt, color: 0xe6f6ff, side: THREE.DoubleSide }));
+    add(wm);
+    const jt = scHvn_rayTex(true), jm = new THREE.Mesh(scHvn_merge(F.J, true), new THREE.MeshBasicMaterial({ map: jt, vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    add(jm);
+    const nD = F.D.length, dp = new Float32Array(nD * 3), dv = new Float32Array(nD * 3), dtp = new Float32Array(nD * 3);
+    F.D.forEach((d, i) => { dp.set([d[0], d[1], d[2]], i * 3); dv.set([d[3], d[4], d[5]], i * 3); dtp.set([R() * d[6], d[6], d[7]], i * 3); });
+    const dg = new THREE.BufferGeometry();
+    dg.setAttribute('position', new THREE.BufferAttribute(dp, 3)); dg.setAttribute('vel', new THREE.BufferAttribute(dv, 3)); dg.setAttribute('tp', new THREE.BufferAttribute(dtp, 3));
+    const dm = scHvn_dropMat(), drops = new THREE.Points(dg, dm); drops.frustumCulled = false; add(drops);
+    upd.push((dt, time) => { dm.uniforms.uTime.value = time % 1000; wt.offset.set(time * 0.05, time * 0.08); jt.offset.x = time * 0.8; });
+  }
+  // soft glow points (braziers, arch crowns)
+  {
+    const gp = new Float32Array(glowP.length * 3); glowP.forEach((p, i) => gp.set(p, i * 3));
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(gp, 3));
+    const pm = new THREE.Points(g, new THREE.PointsMaterial({ map: api.glowTex('rgba(255,250,225,1)', 'rgba(255,215,120,0)'), color: 0xfff0c8, size: 7, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    add(pm); upd.push((dt, time) => { pm.material.size = 6.5 + 1.2 * Math.sin(time * 3.1); });
+  }
+
+  // ===== round 3: falls into the holy water (every car) + gentle centring help for the rivals near the bridge =====
+  const stats = { waterFalls: 0, playerFalls: 0 };
+  const sink = new Map();
+  const nudge = (car, q, dt) => {
+    if (car._ai) { car.aiLane = 0; car._ai.laneT = Math.max(car._ai.laneT || 0, 1.5); }
+    const s = ts(q.t), rx = -s.dz, rz = s.dx, vl = car.vx * rx + car.vz * rz;
+    const dv = (Math.max(-5, Math.min(5, -q.lateral * 1.8)) - vl) * Math.min(1, 4 * dt);
+    car.vx += rx * dv; car.vz += rz * dv;
+    const k = Math.max(-0.5, Math.min(0.5, q.lateral * 0.12)), dx = s.dx - rx * k, dz = s.dz - rz * k;
+    let da = Math.atan2(dx, dz) - car.angle; da = Math.atan2(Math.sin(da), Math.cos(da));
+    if (Math.abs(da) < 1.2) car.angle += da * Math.min(1, 3 * dt);
+  };
+  const step = (dt, cars, fx) => {
+    for (const car of cars) {
+      const S = sink.get(car);
+      if (S) { // sinking: hold the car and let it slip under the glowing water
+        S.k += dt; const k = Math.min(1, S.k / 0.6);
+        fx.hold(car, { x: S.x, y: S.y - 2.2 * k, z: S.z, angle: S.a + 0.4 * k });
+        if (R() < 0.5) splash.emit(S.x, S.y, S.z, 2);
+        if (S.k >= 0.6) { sink.delete(car); stats.waterFalls++; if (car.isPlayer) stats.playerFalls++; if (!fx.respawn(car, 'FELL INTO THE HOLY WATER')) fx.release(car, 0); }
+        continue;
+      }
+      if (car.held || car.airborne || car.finished || car.penaltyT > 0) continue;
+      const q = api.trackQuery(car.x, car.z);
+      if (!car.isPlayer && scHvn_inBridge(q.t, 70 / L)) nudge(car, q, dt);
+      if (!scHvn_inBridge(q.t) || Math.abs(q.lateral) <= scHvn_brW(q.t, L, hw) + 0.45) continue;
+      sink.set(car, { k: 0, x: car.x, y: car.y, z: car.z, a: car.angle });
+      splash.emit(car.x, car.y, car.z, 36);
+      if (car.isPlayer) { fx.cue('hvn_splash'); fx.toast(car, 'INTO THE HOLY WATER!', '#7fd4ff'); }
+    }
+  };
+
+  // ===== round 3: heavenly crashables (v6.7 smash hooks). With nitro: smash through at full speed, +50. Without: it still
+  //       breaks, but the car keeps only 60 % of its speed. They re-form >= 12 s later, > 120 m from the player. =====
+  const crash = [], smashQ = [];
+  stats.smashes = 0; stats.nitroSmashes = 0;
+  // debris: shards / coins (instanced, coloured), feathers (instanced), golden sparkles (points)
+  const DN = 150, FN = 48, SN = 240;
+  const shardIM = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.22), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x403830 }), DN);
+  const featherG = new THREE.PlaneGeometry(0.16, 0.55); featherG.translate(0, 0.27, 0);
+  const featherIM = new THREE.InstancedMesh(featherG, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x6a6670, side: THREE.DoubleSide }), FN);
+  shardIM.frustumCulled = featherIM.frustumCulled = false; add(shardIM); add(featherIM);
+  const sh = [], fe = []; for (let i = 0; i < DN; i++) sh.push({ life: 0 }); for (let i = 0; i < FN; i++) fe.push({ life: 0 });
+  const Z0 = new THREE.Matrix4().makeScale(0, 0, 0), cTmp = new THREE.Color();
+  for (let i = 0; i < DN; i++) { shardIM.setMatrixAt(i, Z0); shardIM.setColorAt(i, cTmp.set(0xffffff)); } for (let i = 0; i < FN; i++) featherIM.setMatrixAt(i, Z0);
+  let shI = 0, feI = 0;
+  const spP = new Float32Array(SN * 3).fill(-9999), spV = new Float32Array(SN * 3), spL = new Float32Array(SN);
+  const spG = new THREE.BufferGeometry(); spG.setAttribute('position', new THREE.BufferAttribute(spP, 3));
+  const spPts = new THREE.Points(spG, new THREE.PointsMaterial({ map: api.glowTex('rgba(255,255,230,1)', 'rgba(255,200,90,0)'), color: 0xffe9a0, size: 1.5, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  spPts.frustumCulled = false; add(spPts);
+  let spI = 0;
+  const DEB = [[0x9fdcff, 0xd8f4ff, 0xffffff], [0xf2c24a, 0xffe38a, 0xd9a33a], [0xffffff, 0xf4f0ff, 0xfff0f6], [0xffd85a, 0xf2c24a, 0xe0304a, 0x3a6aff], [0xe0304a, 0x3a6aff, 0x30c060, 0xffb020, 0x9a40e0]];
+  const burst = (type, x, y, z, dx, dz, fast) => {
+    const n = type === 2 ? 14 : 26, cols = DEB[type], k = fast ? 1 : 0.6;
+    for (let j = 0; j < n; j++) {
+      const d = sh[shI]; shI = (shI + 1) % DN;
+      Object.assign(d, { life: 1.4 + R() * 0.8, x: x + (R() - 0.5), y: y + 0.6 + R() * 1.6, z: z + (R() - 0.5), vx: dx * (6 + R() * 10) * k + (R() - 0.5) * 7, vy: 3 + R() * 7, vz: dz * (6 + R() * 10) * k + (R() - 0.5) * 7,
+        rx: R() * 6, ry: R() * 6, sp: (R() - 0.5) * 18, s: type === 2 ? 2.6 + R() * 1.8 : (type === 3 ? 0.9 + R() * 0.5 : 0.9 + R() * 1.1), g: type === 2 ? 2 : 14, flat: type === 3 });
+      shardIM.setColorAt(shI === 0 ? DN - 1 : shI - 1, cTmp.set(cols[j % cols.length]));
+    }
+    if (type === 2 || type === 1) for (let j = 0; j < (type === 2 ? 18 : 6); j++) {
+      const f = fe[feI]; feI = (feI + 1) % FN;
+      Object.assign(f, { life: 3 + R() * 1.5, x: x + (R() - 0.5) * 2, y: y + 1 + R() * 2.5, z: z + (R() - 0.5) * 2, vx: dx * 4 * k + (R() - 0.5) * 3, vy: 1.5 + R() * 2.5, vz: dz * 4 * k + (R() - 0.5) * 3, ph: R() * 6 });
+    }
+    for (let j = 0; j < 40; j++) {
+      const i = spI; spI = (spI + 1) % SN; const a = R() * 6.283, v = 2 + R() * 5;
+      spP[i * 3] = x; spP[i * 3 + 1] = y + 1 + R() * 1.5; spP[i * 3 + 2] = z; spV[i * 3] = Math.cos(a) * v + dx * 4; spV[i * 3 + 1] = 2 + R() * 6; spV[i * 3 + 2] = Math.sin(a) * v + dz * 4; spL[i] = 0.8 + R() * 0.7;
+    }
+    shardIM.instanceColor.needsUpdate = true;
+  };
+  const dM = new THREE.Matrix4(), dQ = new THREE.Quaternion(), dE = new THREE.Euler(), dP = new THREE.Vector3(), dS = new THREE.Vector3();
+  upd.push((dt, time) => {
+    const d = Math.min(dt, 0.05);
+    for (let i = 0; i < DN; i++) {
+      const q = sh[i]; if (q.life <= 0) continue;
+      q.life -= d; if (q.life <= 0) { shardIM.setMatrixAt(i, Z0); continue; }
+      q.vy -= q.g * d; q.x += q.vx * d; q.y += q.vy * d; q.z += q.vz * d; q.rx += q.sp * d; q.ry += q.sp * 0.7 * d;
+      if (q.g < 5) { q.vx *= 0.97; q.vz *= 0.97; q.vy *= 0.95; } // cloud wisps drift and fade
+      const sc = q.s * Math.min(1, q.life * 2.5) * (q.g < 5 ? 1 + (1.6 - q.life) * 0.6 : 1);
+      dE.set(q.rx, q.ry, 0); dQ.setFromEuler(dE); dS.set(sc, q.flat ? sc * 0.2 : sc, sc); dM.compose(dP.set(q.x, q.y, q.z), dQ, dS); shardIM.setMatrixAt(i, dM);
+    }
+    shardIM.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < FN; i++) {
+      const f = fe[i]; if (f.life <= 0) continue;
+      f.life -= d; if (f.life <= 0) { featherIM.setMatrixAt(i, Z0); continue; }
+      f.vy = Math.max(-1.3, f.vy - 3 * d); f.vx *= 0.98; f.vz *= 0.98;
+      f.x += (f.vx + Math.sin(time * 3 + f.ph) * 1.2) * d; f.y += f.vy * d; f.z += (f.vz + Math.cos(time * 2.6 + f.ph) * 1.2) * d;
+      dE.set(Math.sin(time * 4 + f.ph) * 0.9, time * 2 + f.ph, Math.cos(time * 3.3 + f.ph) * 0.7); dQ.setFromEuler(dE); const sc = Math.min(1, f.life);
+      dM.compose(dP.set(f.x, f.y, f.z), dQ, dS.set(sc * 1.4, sc * 1.4, sc * 1.4)); featherIM.setMatrixAt(i, dM);
+    }
+    featherIM.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < SN; i++) { if (spL[i] <= 0) continue; spL[i] -= d; if (spL[i] <= 0) { spP[i * 3 + 1] = -9999; continue; } spV[i * 3 + 1] -= 6 * d; spP[i * 3] += spV[i * 3] * d; spP[i * 3 + 1] += spV[i * 3 + 1] * d; spP[i * 3 + 2] += spV[i * 3 + 2] * d; }
+    spG.attributes.position.needsUpdate = true;
+  });
+  // the crashables themselves: one InstancedMesh per type, a glow point above each, a breakable collider
+  const crMat = lambertVC({ emissive: 0x4a4030 });
+  const crIM = [0, 1, 2, 3, 4].map(k => { const n = Math.max(1, SCHVN_CRASH.filter(c => c[2] === k).length), im = new THREE.InstancedMesh(scHvn_crashGeo(k), crMat, n); im.castShadow = true; add(im); im.count = 0; return im; });
+  const cgP = new Float32Array(SCHVN_CRASH.length * 3);
+  const cgG = new THREE.BufferGeometry(); cgG.setAttribute('position', new THREE.BufferAttribute(cgP, 3));
+  const cgPts = new THREE.Points(cgG, new THREE.PointsMaterial({ map: api.glowTex('rgba(255,250,225,1)', 'rgba(255,215,120,0)'), color: 0xfff0c0, size: 3.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  add(cgPts);
+  const crShow = (c, on) => {
+    if (on) { dQ.setFromAxisAngle(SCHVN_UP, c.yaw); dM.compose(dP.set(c.x, c.y, c.z), dQ, dS.set(1.15, 1.15, 1.15)); } else dM.copy(Z0);
+    crIM[c.type].setMatrixAt(c.slot, dM); crIM[c.type].instanceMatrix.needsUpdate = true;
+    cgP[c.i * 3] = c.x; cgP[c.i * 3 + 1] = on ? c.y + 4.2 : -9999; cgP[c.i * 3 + 2] = c.z; cgG.attributes.position.needsUpdate = true;
+    c.col.top = on ? c.y + 3.5 : -999; c.broken = !on;
+  };
+  SCHVN_CRASH.forEach(([t, lat, type], i) => {
+    const p = scHvn_at(ts, t, lat, 0), c = { i, t, type, x: p.x, y: p.y, z: p.z, yaw: Math.atan2(p.s.dx, p.s.dz) + Math.PI, slot: crIM[type].count++, broken: false, rt: 0 };
+    c.col = { kind: 'circle', x: p.x, z: p.z, r: SCHVN_CR_R[type], top: p.y + 3.5,
+      smash(car) {
+        if (c.broken) return true;
+        const nitro = car.nitroT > 0;
+        if (!nitro) { car.vx *= 0.6; car.vz *= 0.6; car.speed *= 0.6; }
+        c.broken = true; c.col.top = -999; smashQ.push({ c, car, nitro });
+        return true;
+      } };
+    colliders.push(c.col); crash.push(c); crShow(c, true);
+  });
+  const smashStep = (dt, fx) => {
+    const P = fx.player;
+    while (smashQ.length) {
+      const { c, car, nitro } = smashQ.shift(), sp = Math.hypot(car.vx || 0, car.vz || 0) || 1;
+      crShow(c, false); c.rt = 12; stats.smashes++; if (nitro) stats.nitroSmashes++;
+      burst(c.type, c.x, c.y, c.z, (car.vx || 0) / sp, (car.vz || 0) / sp, nitro);
+      if (car.isPlayer || (P && Math.hypot(P.x - c.x, P.z - c.z) < 60)) fx.cue('hvn_smash' + c.type);
+      if (nitro) fx.score(car, 50, 'SMASHED ' + SCHVN_CR_NAME[c.type], '#ffe27a');
+      else fx.toast(car, 'CRASH! (NITRO SMASHES THROUGH AT FULL SPEED)', '#ffe9b0');
+    }
+    for (const c of crash) if (c.broken) { c.rt -= dt; if (c.rt <= 0 && (!P || Math.hypot(P.x - c.x, P.z - c.z) > 120)) crShow(c, true); }
+  };
+  const stepBridge = step;
+  const stepAll = (dt, cars, fx) => { stepBridge(dt, cars, fx); smashStep(dt, fx); };
+  const reset = () => {
+    sink.clear(); stats.waterFalls = 0; stats.playerFalls = 0; stats.smashes = 0; stats.nitroSmashes = 0; smashQ.length = 0;
+    for (const c of crash) { c.rt = 0; crShow(c, true); }
+    for (let i = 0; i < DN; i++) { sh[i].life = 0; shardIM.setMatrixAt(i, Z0); } for (let i = 0; i < FN; i++) { fe[i].life = 0; featherIM.setMatrixAt(i, Z0); }
+    shardIM.instanceMatrix.needsUpdate = featherIM.instanceMatrix.needsUpdate = true; spL.fill(0); spP.fill(-9999);
+  };
+
   // ---- drifting golden motes around the viewer ----
   {
     const N = 360, B = 160, base = new Float32Array(N * 3), pos = new Float32Array(N * 3);
@@ -622,7 +1084,7 @@ function scHvn_build(root, api) {
   }
 
   return {
-    colliders,
+    colliders, step: stepAll, reset, stats, crash, // stats/crash exposed for tests
     update(dt, time, focus) { for (const u of upd) u(dt, time, focus); }
   };
 }

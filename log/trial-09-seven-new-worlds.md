@@ -534,3 +534,117 @@ scripts now carry a hard timeout, and the orchestrator reads the written results
   maps" into "any map can get a builder".
 - **Review against the user's exact words.** "No 长方体" also covers the small pieces: the edge walls were still boxes after
   the towers were fixed.
+
+## Follow-up 7 (2026-12-25): breakable Deep Sea, humanoid Cthulhu, one lava bridge, a holy bridge, night Tokyo, and something to crash on every map
+
+### 1. What the user asked, in four messages
+1. **Deep Sea:** a toppled pillar next to a road obstacle could block the whole road. Make every obstacle ("fence") and
+   pillar crashable, as weird as possible in a Cthulhu way. The flesh wall had a "pancake face": make it a human-shaped
+   animal, but bigger. Plus a question: what is the difference between the orange and the blue nitro? (Answered in chat:
+   blue = normal canisters for everyone; orange/gold = catch-up canisters for the player only, when behind; plus the road
+   pads.)
+2. **Hell:** keep only one lava sea with a narrow bridge (独木桥). **Heaven:** build one too, with holy water instead of
+   lava and a holy bridge, plus fountains.
+3. **Japan:** a much longer track with a Tokyo part; an erupting Mt Fuji; samurai swinging swords to block you, like the
+   Deep Sea tentacles. The voice transcript said "sunrise … waving the swatch"; the orchestrator read it as samurai with
+   swords and said so to the user. The city goes to night, with clear reflections of the city lights on the road, as
+   modern as possible.
+4. **Every map:** something to crash, if it doesn't have it yet.
+
+### 2. Orchestrator plumbing, done before the briefs (rule 22)
+- **CONTRACT v6.7, breakables:**
+  - World obstacles may carry `o.off` (no collision; the classic AI and RL rivals ignore it) and `o.smash(car, impact)`.
+  - Scene colliders may carry the same `smash`. Returning true means it broke: no bounce or push-out that step.
+  - Five lines in vehicles.js (veh_walls and the obstacle loop) and two in rl_core.js.
+- **CONTRACT v6.8, track version:**
+  - A scene that reshapes its track sets `ver` in its def.
+  - On the first load of a new version, main.js forgets the rival brains, stats and lap records (`rlForgetTheme`) and the
+    player's best scores for that map, once.
+  - Tested in headless Chrome:
+    - ver 0: nothing wiped
+    - ver 2: only Japan wiped, Hell untouched
+    - a reload after that: nothing wiped again
+- **v6.8 also wrote down:**
+  - scenes may change the fog, the sky and the lights at runtime (for a day-to-night district)
+  - the shared crashables rule
+- **Build list:** assemble.sh now builds `moscow_winter`, `desert` and `greatwall` as scene extensions (v6.6), like `alien`.
+
+### 3. Seven builders in parallel, all re-cast (rule 23)
+
+| Builder | Maps | Work |
+|---|---|---|
+| Deep Sea | Deep Sea | breakables + humanoid Cthulhu (and one polish pass) |
+| Hell | Hell | one lava bridge + 13 crashables |
+| Heaven | Heaven | holy-water bridge + fountains + 13 crashables |
+| Japan | Japan | longer track, night Tokyo, Fuji, samurai, 16 crashables |
+| Seashore | Seashore, Moscow Winter (new files) | 14 + 13 crashables |
+| Mars | Mars, Desert (new files) | 14 + 13 crashables |
+| Savanna | Savanna, Great Wall (new files) | 14 + 14 crashables |
+
+The Hell and Heaven briefs grew mid-flight. Their crashables add-on was queued to the running builders instead of
+starting new ones.
+
+### 4. What was built
+- **Deep Sea:**
+  - The three stock obstacles became the Watcher (a leaning obelisk with one slit eye, strangled by a tentacle), the
+    Reliquary (barnacled, pulsing cyst, blinking eyes) and the Bone Fence (bone posts tied with sinew, a glowing glyph
+    membrane between them).
+  - The pillars are now tentacle-strangled and break standing, falling or lying.
+  - With nitro: full speed, +40, shards, ichor and crawling things. Without nitro: 60% speed and a short jolt; never
+    blocked.
+  - The flesh wall became a crouching Cthulhu about 42 m tall: knees beyond the road edges, its gut filling the road,
+    clawed hands, folded wings, and a real head.
+- **Hell:** kept the longer, straighter lava sea (t 0.632–0.680). All the round-3 falls happened on the other one, which
+  began right after a hairpin. The removed stretch got its walls, nitro pad, canister and obstacle back.
+- **Heaven:**
+  - One holy-water sea on the straightest stretch (t 0.840–0.890), crossed by a 6 m marble deck with gold runes, three halo
+    arches, light braziers and angel statues. Falling in triggers 'FELL INTO THE HOLY WATER' and a respawn.
+  - A grand fountain past the gates, plus six more on plazas and islands, cost 4 draw calls in total.
+- **Japan:**
+  - The lap went from 1,580 m to 2,809 m (1.78×), with a flat Tokyo district covering 37% of it and `ver: 2` set.
+  - Day turns to dusk and night over about 150 m.
+  - The district has about 110 lit skyscrapers, LED screens, neon with made-up glyphs, an elevated expressway and train,
+    a lattice tower, a scramble crossing and vending machines.
+  - The wet-road reflections are a half-resolution mirror of the lit objects only, running only near the city.
+  - Fuji erupts every 40–60 s.
+  - Four pairs of samurai give a 1.45 s wind-up, then a glowing decal marks the half of the road the katana will sweep.
+- **Crashables on nine maps, all on the v6.8 rule:**
+  - Seashore: sandcastles, flamingos, beach balls, buoys, crates, surfboards
+  - Moscow: snowmen, matryoshkas, ice sculptures, samovars, firewood, crates
+  - Mars: crystals, supply pods, solar racks, frost boulders
+  - Desert: cacti, amphoras, spice stalls, cat statues
+  - Savanna: termite mounds, hay and gourds, safari crates, water jars
+  - Great Wall: terracotta warriors, lantern racks, porcelain, firework crates
+  - Hell: skull piles, corpse cages, imps, tar barrels, impaled bodies
+  - Heaven: crystal urns, harps, holy clouds, offering chests, stained glass
+  - Japan: sake barrels, lantern racks, straw bales, taiko drums, vending machines, barriers, ramen carts, signboards
+  - Alien Pass keeps its v6.6 creatures, which still block without nitro.
+
+### 5. Review catches
+- **Cthulhu's head:** the first humanoid version passed every test, but from the player's approach the head read as a
+  hooded man with sleepy, half-lidded eyes, and the face-tentacles vanished against the body. One polish pass gave it a
+  domed mantle, a scowling brow, burning slit eyes plus four small ones, and 11 long tentacles hanging over the gut, with
+  light undersides so they read.
+- **Nothing else was sent back.** Each sheet was checked for the effect being readable at speed and for the rule being
+  the same everywhere.
+
+### 6. Integration tests (full build, Standard)
+
+| Test | Result |
+|---|---|
+| All 11 maps, menu cycle and two load passes | 0 errors; memory falls (232 → 81 geometries, 32 → 13 textures) |
+| 40 s race on every map, autopilot with nitro | 0 errors, 0 resets on all 11 |
+
+- **Builders' own off-road tests:** 0 off-road and 0 resets everywhere except one off-road event on Great Wall at
+  t ≈ 0.526 (305 km/h on nitro). The plain built-in track does the same, so it isn't new.
+- **CEM and PPO rivals barely moved** in the race test (fresh browser, untrained brains, no warmup). The live version does
+  exactly the same, so nothing regressed.
+- **Japan frame cost:** about 40–50% slower than Great Wall or Alien Pass, in line with the other new maps. The night city
+  is cheaper than the countryside: trees are the cost, not the reflections.
+
+### 7. Lessons
+- **Plumbing first paid off again.** Every builder used the same `smash`/`off` hooks and `ver`, and none asked for shared
+  code.
+- **One rule, repeated word for word, beats seven designs** (SWARM rule 24).
+- **Shared tools in /tmp rot.** macOS cleaned the shared headless-browser install mid-round, and every builder installed
+  its own (rule 25).

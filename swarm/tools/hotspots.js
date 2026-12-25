@@ -8,7 +8,8 @@
 //     off-road moment is logged by track position t, and each off-road moment is tagged "after a jump" if the car was airborne
 //     in the 1.5 s before it.
 // Output: a ranked list of track positions (t, metres from the start) with the evidence from both views.
-const pp = require(process.env.PUPPETEER || '/tmp/qa/node_modules/puppeteer-core');
+// puppeteer-core: $PUPPETEER, else the first install that works (macOS empties /tmp files after ~3 days, so keep fallbacks)
+const pp = (() => { for (const m of [process.env.PUPPETEER, '/tmp/orch/pp/node_modules/puppeteer-core', '/tmp/qa/node_modules/puppeteer-core', 'puppeteer-core']) { if (!m) continue; try { return require(m); } catch (e) { /* try the next */ } } throw new Error('puppeteer-core not found: set PUPPETEER=/path/to/node_modules/puppeteer-core'); })();
 const [html, id, secs, diffArg] = process.argv.slice(2); const diff = diffArg || 'standard';
 (async () => {
   const b = await pp.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, timeout: 180000, protocolTimeout: 900000, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });

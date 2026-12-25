@@ -18,7 +18,7 @@ cat <<'HTML'
 <script type="module">
 import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
 HTML
-SCENES="japan seashore savanna mars undersea heaven hell alien" # alien = v6.6 extension of the built-in map
+SCENES="japan seashore savanna mars undersea heaven hell alien moscow_winter desert greatwall" # alien, moscow_winter, desert, greatwall = v6.6 extensions of the built-in maps
 # ONLY=<id> sh swarm/assemble.sh /tmp/x.html  -> include just that scene (+ its music): builders test without the others' unfinished files
 [ -n "$ONLY" ] && SCENES="$ONLY"
 SC=""; AU=""; for s in $SCENES; do SC="$SC scene_$s"; AU="$AU audio_$s"; done

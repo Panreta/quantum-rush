@@ -93,6 +93,13 @@
     what they actually did (log their speed) before trusting a negative result.
 23. **Re-cast experienced builders, and give old maps the same hooks as new ones.** The Savanna builder (animals, instancing)
     took on the Alien Pass monsters; `worldExtendScene` (contract v6.6) lets any built-in map get a scene builder.
+24. **One shared rule for a game-wide feature, written once in the contract.** "Something to crash on every map" went to
+    six builders at the same time. The rule (nitro = full speed and +50, no nitro = it still breaks but costs 40% speed,
+    rivals alike, re-form out of sight) was fixed in CONTRACT v6.8 and repeated word for word in every brief, so the nine
+    maps behave the same although six builders made them (Trial 09, follow-up 7).
+25. **Shared tools need a fallback.** macOS empties /tmp files after a few days. The shared headless-browser install was
+    half-deleted mid-round; every builder noticed and installed its own copy, which cost time seven times over. Repo tools
+    now try several install paths and say how to fix it.
 
 ## Files
 ```
@@ -103,7 +110,8 @@ swarm/CONTRACT.md     interface contract v3 → v6 (each round appends a section
 swarm/assemble.sh     merge step (ONLY=<id> builds one scene)
 swarm/tools/          hotspots.js (where do cars leave the road?)
 swarm/parts/          world.js · landmarks.js · vehicles.js · hud_camera.js · audio.js · audio_arabic.js · audio_russian.js ·
-                      scene_<id>.js + audio_<id>.js for japan, seashore, savanna, mars, undersea, heaven, hell ·
+                      scene_<id>.js + audio_<id>.js for japan, seashore, savanna, mars, undersea, heaven, hell, and the built-in
+                      maps alien, moscow_winter, desert, greatwall (worldExtendScene) ·
                       rl_core.js · rl_nets.js · menu.js · lab_ui.js · main.js
 swarm/v1/             the original Trial 01 contract and parts, kept for reference
 ```

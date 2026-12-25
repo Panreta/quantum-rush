@@ -48,6 +48,7 @@ function main_setTheme(theme) {
   if (!MAIN_THEMES.includes(theme) || theme === world.theme) return;
   world.dispose();
   world = createWorld(scene, theme);   // also switches the track (each scene has its own)
+  main_checkTrackVer(theme);           // v6.8: forget records from an older version of this track
   rlSetWorld(rl, world);               // v5: brains + stats are per scene
   musicSetTheme(music, theme);         // music style follows the scene (Chinese-style score on the Great Wall)
   hudSetWorld(hud, world);             // redraw the minimap for the new track
@@ -60,6 +61,20 @@ function main_loadBest() { try { return JSON.parse(localStorage.getItem(MAIN_BES
 function main_saveBest(map) { try { localStorage.setItem(MAIN_BEST_KEY, JSON.stringify(map)); } catch (e) { /* storage unavailable */ } }
 let main_best = main_loadBest();
 menuSetHighScores(menu, main_best);
+// [orchestrator v6.8] a scene that reshapes its track bumps `ver` in its worldRegisterScene def. Everything earned on the
+// old track (rival brains, their stats and lap records, the player's best scores for that map) is then forgotten ONCE.
+// Maps without `ver` count as version 0, so nothing changes for them.
+const MAIN_TRKVER_KEY = 'quantumRushTrackVer';
+function main_checkTrackVer(theme) {
+  const def = WORLD_SCENES[theme], ver = (def && def.ver) | 0;
+  let m = {}; try { m = JSON.parse(localStorage.getItem(MAIN_TRKVER_KEY)) || {}; } catch (e) { m = {}; }
+  if ((m[theme] | 0) === ver) return false;
+  rlForgetTheme(rl, theme);
+  let n = 0; for (const k of Object.keys(main_best)) if (k.indexOf(theme + '-') === 0) { delete main_best[k]; n++; }
+  if (n) { main_saveBest(main_best); menuSetHighScores(menu, main_best); }
+  m[theme] = ver; try { localStorage.setItem(MAIN_TRKVER_KEY, JSON.stringify(m)); } catch (e) { /* storage unavailable */ }
+  return true;
+}
 
 const RACERS = [
   { name: 'VORTEX',  color: 0x38e8ff },
@@ -76,6 +91,7 @@ const player = cars.find((c) => c.isPlayer);
 const MAIN_HEX = (n) => '#' + n.toString(16).padStart(6, '0');
 const rivals = cars.filter((c) => !c.isPlayer);
 const rl = createRL();
+main_checkTrackVer(world.theme);
 rlSetWorld(rl, world);
 const lab = createLab(rl, rivals.map((c, i) => ({ name: c.name, color: MAIN_HEX(RACERS.filter((r) => !r.isPlayer)[i].color) })));
 function main_algoDef(id) { return (RL_ALGOS && RL_ALGOS[id]) || { id, name: id, short: id }; }

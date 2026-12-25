@@ -216,6 +216,8 @@ function veh_walls(car) {
       if (d > 1e-5) { nx = dx / d; nz = dz / d; }
       else if (c.kind === 'seg') { const el = Math.hypot(c.bx - c.ax, c.bz - c.az) || 1; nx = -(c.bz - c.az) / el; nz = (c.bx - c.ax) / el; }
       else { nx = 1; nz = 0; }
+      // [orchestrator v6.7] breakable collider: smash(car, impactSpeed) returns true -> it broke, the car drives through
+      if (c.smash && c.smash(car, Math.max(0, -(car.vx * nx + car.vz * nz)))) continue;
       car.x = px + nx * R; car.z = pz + nz * R;
       const vn = car.vx * nx + car.vz * nz;
       if (vn < 0) {
@@ -360,6 +362,7 @@ function updateCar(car, input, dt, obstacles) {
   if (obstacles) {
     for (let i = 0; i < obstacles.length; i++) {
       const o = obstacles[i];
+      if (o.off) continue; // [orchestrator v6.7] a smashed obstacle (scene sets o.off) has no collision until restored
       if (o.y !== undefined && Math.abs(car.y - o.y) > 3) continue;
       const dx = car.x - o.x, dz = car.z - o.z;
       const minD = VEH_CAR_R + o.radius;
@@ -367,6 +370,7 @@ function updateCar(car, input, dt, obstacles) {
       if (d2 < minD * minD) {
         const d = Math.sqrt(d2);
         const nx = d > 1e-6 ? dx / d : 1, nz = d > 1e-6 ? dz / d : 0;
+        if (o.smash && o.smash(car, Math.max(0, -(car.vx * nx + car.vz * nz)))) continue; // v6.7: breakable obstacle
         car.x = o.x + nx * minD;
         car.z = o.z + nz * minD;
         const vn = car.vx * nx + car.vz * nz;
@@ -534,6 +538,7 @@ function updateAIInput(car, cars, obstacles, player) {
   if (obstacles) {
     for (let i = 0; i < obstacles.length; i++) {
       const o = obstacles[i];
+      if (o.off) continue; // v6.7: smashed
       const ox = o.x - car.x, oz = o.z - car.z;
       const ahead = ox * fx + oz * fz;
       if (ahead < 0 || ahead >= bestAhead) continue;

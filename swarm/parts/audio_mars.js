@@ -218,8 +218,34 @@ function aud_marsFinish(m, t, s, bus, send) {
   return S;
 }
 
+// ---------- crashable smash sounds (v6.7): 'marsSmash0..3' with nitro, 'marsBump0..3' without ----------
+function aud_marsShatter(m, bus, t, v, f0, n) { // glassy/crystal shatter: a shower of high inharmonic pings over a hiss
+  aud_noise(m, bus, { t, dur: 0.35, type: 'highpass', f: 3500, f2: 7000, q: 0.7, vol: v * 0.5 });
+  for (let k = 0; k < n; k++) {
+    const tt = t + k * 0.022 + Math.random() * 0.03, f = f0 * (1 + Math.random() * 2.2);
+    aud_tone(m, bus, { type: 'sine', f, t: tt, dur: 0.01, vol: v * (0.32 - k * 0.012), a: 0.001, r: 0.12 + Math.random() * 0.2 });
+  }
+}
+function aud_marsCrunch(m, bus, t, v, low) { // impact thud + gritty crunch
+  aud_tone(m, bus, { type: 'sine', f: low * 2.6, f2: low, fd: 0.12, t, dur: 0.05, vol: v, a: 0.002, r: 0.22 });
+  aud_noise(m, bus, { t, dur: 0.16, type: 'lowpass', f: 1400, f2: 300, q: 0.8, vol: v * 0.7 });
+  for (let k = 0; k < 6; k++) aud_noise(m, bus, { t: t + k * 0.02 + Math.random() * 0.01, dur: 0.015, f: 900 + Math.random() * 2500, q: 3, vol: v * 0.35 });
+}
+function aud_marsSmashCue(m, name, t, bus) {
+  const sm = name.indexOf('marsSmash') === 0, bp = name.indexOf('marsBump') === 0;
+  if (!sm && !bp) return false;
+  const k = +name.slice(sm ? 9 : 8) || 0, v = sm ? 1 : 0.55;
+  if (k === 0) { aud_marsCrunch(m, bus, t, 0.35 * v, 70); aud_marsShatter(m, bus, t + 0.01, 0.6 * v, 2200, sm ? 16 : 8); aud_tone(m, bus, { type: 'sine', f: 1318, t: t + 0.05, dur: 0.02, vol: 0.12 * v, a: 0.002, r: 0.9 }); }
+  else if (k === 1) { aud_marsCrunch(m, bus, t, 0.6 * v, 55); aud_marsMetal(m, bus, t + 0.01, 0.22 * v, 330); aud_marsMetal(m, bus, t + 0.09, 0.12 * v, 520); }
+  else if (k === 2) { aud_marsCrunch(m, bus, t, 0.35 * v, 80); aud_marsShatter(m, bus, t, 0.5 * v, 1700, sm ? 14 : 7); aud_noise(m, bus, { t: t + 0.03, dur: 0.25, f: 4000, f2: 900, q: 9, vol: 0.2 * v }); } // + electric zap
+  else { aud_marsCrunch(m, bus, t, 0.6 * v, 48); aud_noise(m, bus, { t: t + 0.02, dur: 0.7, type: 'highpass', f: 2500, f2: 5000, q: 0.6, vol: 0.22 * v, a: 0.05 }); } // rock + frost hiss
+  if (sm) aud_noise(m, bus, { t, dur: 0.5, type: 'lowpass', f: 600, f2: 2400, q: 1, vol: 0.18, a: 0.02 }); // nitro whoosh through it
+  return true;
+}
+
 // ---------- cues ----------
 function aud_marsCue(m, name, t, bus) {
+  if (aud_marsSmashCue(m, name, t, bus)) return true;
   if (name === 'count') { aud_marsQuindar(m, bus, t, 0.12); aud_tone(m, bus, { type: 'sine', f: 440, t, dur: 0.12, vol: 0.18, a: 0.004, r: 0.08 }); return true; }
   if (name === 'go') {
     aud_marsKick(m, bus, t, 0.9); aud_marsMetal(m, bus, t, 0.12, 360);

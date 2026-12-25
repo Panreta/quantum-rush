@@ -374,6 +374,16 @@ function aud_deepCue(m, name, t, bus) {
     for (let k = 0; k < 7; k++) aud_deepBubble(m, bus, t + 0.5 + k * 0.12 + Math.random() * 0.05, 66 - k * 2, 0.07); // dripping
     return true;
   }
+  if (name === 'smash') { // r7: smashing a Cthulhu-weird obstacle: stone cracking + a wet ichor squelch + a short gory sting
+    aud_noise(m, bus, { t, dur: 0.02, type: 'highpass', f: 3600, q: 0.7, vol: 0.45, a: 0.001 });
+    aud_noise(m, bus, { t: t + 0.008, dur: 0.16, f: 1500, f2: 420, q: 1.4, vol: 0.34, a: 0.002 });
+    for (let k = 0; k < 3; k++) aud_noise(m, bus, { t: t + 0.05 + k * 0.045, dur: 0.04, f: 2400 - k * 500, q: 2, vol: 0.14, a: 0.001 });
+    aud_tone(m, bus, { type: 'sine', f: 110, f2: 40, fd: 0.25, t, dur: 0.1, vol: 0.5, a: 0.002, r: 0.25 });
+    aud_deepSquish(m, bus, t + 0.03, 0.3); aud_deepSquish(m, bus, t + 0.09, 0.2);
+    aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(62), t: t + 0.05, dur: 0.3, vol: 0.05, a: 0.005, r: 0.25, ft: 'bandpass', cut: 900, q: 2 });
+    aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(63), t: t + 0.05, dur: 0.3, vol: 0.04, a: 0.005, r: 0.25, ft: 'bandpass', cut: 1200, q: 2 });
+    return true;
+  }
   if (name === 'squelch') { // slammed into rubbery flesh
     aud_tone(m, bus, { type: 'sine', f: 120, f2: 55, fd: 0.3, t, dur: 0.12, vol: 0.6, a: 0.002, r: 0.3 });
     aud_tone(m, bus, { type: 'triangle', f: 190, t, dur: 0.25, vol: 0.18, a: 0.005, r: 0.15, vib: 70, vf: 11 });

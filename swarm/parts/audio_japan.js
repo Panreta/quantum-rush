@@ -4,6 +4,9 @@
 // opening, shamisen drive, an odaiko + shakuhachi break, then the full festival; m.intensity adds taiko layers,
 // shamisen drive and kakegoe calls. Menu = calm koto + shakuhachi + furin chimes. Finish = taiko flourish, then a
 // bright yo-scale koto coda.
+// Round 3: in the night Tokyo district (scene cue 'jpCity' / 'jpCountry') the race adds a neon layer (four-on-the-floor
+// kick, hats, claps, synth bass, square arp). Scene cues: 'erupt' (volcano rumble), 'samurai' (whoosh + kiai + steel),
+// 'smashWood' / 'smashSoft' / 'smashDrum' / 'smashCans' / 'smashMetal' (crashables).
 const AUD_JP_STEP = 60 / 138 / 4;
 const AUD_JP_MSTEP = 60 / 66 / 4;
 const AUD_JP_IN = [0, 1, 5, 7, 8];   // miyako-bushi: D Eb G A Bb
@@ -104,9 +107,9 @@ function aud_jpDrone(m, dest, t, dur, vol, root) {
 
 // ---------- RACE (matsuri) ----------
 function aud_jpRace(m, t, s, bus0, send0) {
-  const bus = aud_jpTrim(m, bus0, 0.74), send = aud_jpTrim(m, send0, 0.78);
+  const bus = aud_jpTrim(m, bus0, 0.86), send = aud_jpTrim(m, send0, 0.88);
   const S = AUD_JP_STEP, bar = Math.floor(s / 16), p = s % 16;
-  const sec = Math.floor(bar / 8) % 4, bi = bar % 8, I = m.intensity, busy = m.voices > 300;
+  const sec = Math.floor(bar / 8) % 4, bi = bar % 8, I = m.intensity, busy = m.voices > 230;
   const root = AUD_JP_ROOT[bi], fill = bi === 7 && p >= 12;
 
   // --- taiko ensemble ---
@@ -134,6 +137,14 @@ function aud_jpRace(m, t, s, bus0, send0) {
   if ((sec === 3 || I > 0.55) && bi % 4 === 3 && p === 14) aud_jpCall(m, bus, t, 0.09, bi === 7);
   if (sec === 3 && bi === 0 && p === 0) aud_jpCall(m, bus, t + S, 0.1, true);
 
+  // --- round 3: neon Tokyo layer while the player is in the night city (four-on-the-floor, synth bass, square arp) ---
+  if (aud_jpSt(m).city) {
+    if (p % 4 === 0) aud_kick(m, bus, t, 0.28);
+    if (p % 4 === 2) aud_jpHat(m, bus, t, 0.05, p % 8 === 6); else if (p % 2 === 1 && !busy) aud_jpHat(m, bus, t, 0.022, false);
+    if (p === 4 || p === 12) aud_jpClap(m, bus, t, 0.07);
+    if (p % 2 === 0 || p === 3 || p === 11) aud_jpSynthBass(m, bus, t, 38 + root + (p === 6 || p === 14 ? 12 : 0), 0.075);
+    if (p % 2 === 0 && !busy) aud_jpArp(m, send, t, aud_jpN([0, 2, 3, 5, 7, 5, 3, 2][(p >> 1) % 8] + (bar % 2) * 2, 62), 0.026 + 0.016 * I);
+  }
   // --- low drone (D + A), every 4 bars ---
   if (p === 0 && bi % 4 === 0) aud_jpDrone(m, bus, t, 64 * S - 0.3, sec === 2 ? 0.16 : 0.1, 38);
 
@@ -245,6 +256,23 @@ function aud_jpFinish(m, t, s, bus, send) {
   return S;
 }
 
+// ---------- round 3 instruments (neon city layer, crash and scene sounds) ----------
+function aud_jpSynthBass(m, dest, t, midi, vol) { aud_tone(m, dest, { type: 'sawtooth', f: aud_mtof(midi), t, dur: 0.08, vol, a: 0.004, r: 0.08, cut: 1100, cut2: 240, q: 5 }); }
+function aud_jpArp(m, dest, t, midi, vol) { aud_tone(m, dest, { type: 'square', f: aud_mtof(midi), t, dur: 0.05, vol, a: 0.002, r: 0.14, cut: 3400, cut2: 1100, q: 2 }); }
+function aud_jpHat(m, dest, t, vol, open) { aud_noise(m, dest, { t, dur: open ? 0.09 : 0.025, type: 'highpass', f: 8000, q: 0.7, vol }); }
+function aud_jpClap(m, dest, t, vol) { for (let k = 0; k < 3; k++) aud_noise(m, dest, { t: t + k * 0.011, dur: k === 2 ? 0.08 : 0.012, f: 1400, q: 1, vol: vol * (k === 2 ? 1 : 0.6) }); }
+function aud_jpThump(m, dest, t, vol) { aud_tone(m, dest, { type: 'sine', f: 150, f2: 55, t, dur: 0.05, vol, a: 0.002, r: 0.2, fd: 0.15 }); }
+function aud_jpClack(m, dest, t, f, vol) { aud_tone(m, dest, { type: 'triangle', f, f2: f * 0.7, t, dur: 0.01, vol, a: 0.001, r: 0.06, fd: 0.05 }); }
+function aud_jpPing(m, dest, t, f, vol) { aud_tone(m, dest, { type: 'sine', f, t, dur: 0.005, vol, a: 0.001, r: 0.16 }); aud_tone(m, dest, { type: 'sine', f: f * 2.7, t, dur: 0.005, vol: vol * 0.4, a: 0.001, r: 0.07 }); }
+function aud_jpRumble(m, dest, t, vol) { // volcano: low roar with mid-band body (audible on laptop speakers) + crackle
+  aud_noise(m, dest, { t, dur: 3.4, type: 'lowpass', f: 320, f2: 140, q: 0.9, vol: vol * 0.9, a: 0.35 });
+  aud_noise(m, dest, { t: t + 0.1, dur: 2.6, f: 210, q: 2.5, vol: vol * 0.6, a: 0.5 });
+  aud_tone(m, dest, { type: 'sine', f: 52, f2: 36, t, dur: 2.6, vol: vol * 0.7, a: 0.3, r: 1.0, fd: 2.6 });
+  aud_tone(m, dest, { type: 'triangle', f: 104, f2: 72, t, dur: 2.2, vol: vol * 0.25, a: 0.4, r: 0.8, fd: 2.2 });
+  for (let k = 0; k < 3; k++) aud_jpOdaiko(m, dest, t + [0, 0.42, 1.05][k], vol * [1, 0.7, 0.85][k]);
+  for (let k = 0; k < 12; k++) aud_noise(m, dest, { t: t + 0.4 + Math.random() * 2.4, dur: 0.03 + Math.random() * 0.05, f: 500 + Math.random() * 1500, q: 3, vol: vol * 0.25 });
+}
+
 // ---------- cues ----------
 function aud_jpCue(m, name, t, bus) {
   if (name === 'count') { aud_jpShime(m, bus, t, 0.5); aud_jpKane(m, bus, t, 0.14, false); return true; }
@@ -262,6 +290,41 @@ function aud_jpCue(m, name, t, bus) {
   if (name === 'finish') {
     aud_jpOdaiko(m, bus, t, 1); aud_jpOdaiko(m, bus, t + 0.16, 0.8); aud_jpChappa(m, bus, t, 0.14); aud_jpKane(m, bus, t, 0.16, true);
     aud_jpKotoGliss(m, bus, t + 0.05, 0, 10, 1, 0.035, 0.16, 62, AUD_JP_YO);
+    return true;
+  }
+  if (name === 'jpCity') { // entering the night city: neon swell
+    aud_jpSt(m).city = true;
+    aud_tone(m, bus, { type: 'sawtooth', f: aud_mtof(50), f2: aud_mtof(62), t, dur: 0.9, vol: 0.06, a: 0.4, r: 0.4, cut: 400, cut2: 4000, q: 4 });
+    for (let k = 0; k < 5; k++) aud_jpArp(m, bus, t + 0.5 + k * 0.07, aud_jpN(5 + k, 62), 0.06);
+    return true;
+  }
+  if (name === 'jpCountry') { // back out at dawn: koto rises, a wind chime
+    aud_jpSt(m).city = false;
+    aud_jpKotoGliss(m, bus, t, 0, 7, 1, 0.06, 0.12, 62); aud_jpChime(m, bus, t + 0.5, 0.06);
+    return true;
+  }
+  if (name === 'erupt') { aud_jpRumble(m, bus, t, 0.5); return true; }
+  if (name === 'samurai') { // whoosh + kiai + steel ring
+    aud_noise(m, bus, { t, dur: 0.3, f: 500, f2: 3800, q: 2.2, vol: 0.26, a: 0.12 });
+    aud_jpCall(m, bus, t, 0.15, true);
+    aud_jpPing(m, bus, t + 0.2, 2350, 0.07); aud_jpPing(m, bus, t + 0.21, 3720, 0.04);
+    return true;
+  }
+  if (name === 'smashWood' || name === 'smash') {
+    aud_noise(m, bus, { t, dur: 0.14, f: 900, q: 0.9, vol: 0.32 }); aud_jpThump(m, bus, t, 0.45);
+    for (let k = 0; k < 6; k++) aud_jpClack(m, bus, t + 0.02 + k * 0.035 + Math.random() * 0.03, 600 + Math.random() * 900, 0.1);
+    return true;
+  }
+  if (name === 'smashSoft') { aud_noise(m, bus, { t, dur: 0.32, type: 'lowpass', f: 1800, f2: 600, q: 0.7, vol: 0.34 }); aud_jpThump(m, bus, t, 0.4); return true; }
+  if (name === 'smashDrum') { aud_jpOdaiko(m, bus, t, 1); aud_jpOdaiko(m, bus, t + 0.09, 0.7); aud_noise(m, bus, { t: t + 0.02, dur: 0.18, f: 700, q: 1.2, vol: 0.25 }); return true; }
+  if (name === 'smashCans') {
+    aud_noise(m, bus, { t, dur: 0.16, f: 1600, q: 0.8, vol: 0.28 }); aud_jpThump(m, bus, t, 0.35);
+    for (let k = 0; k < 14; k++) aud_jpPing(m, bus, t + 0.03 + Math.random() * 0.7, 1800 + Math.random() * 2600, 0.05 + Math.random() * 0.04);
+    return true;
+  }
+  if (name === 'smashMetal') {
+    aud_noise(m, bus, { t, dur: 0.3, type: 'highpass', f: 2000, q: 0.8, vol: 0.3 }); aud_jpThump(m, bus, t, 0.35);
+    for (const f of [430, 690, 1130]) aud_tone(m, bus, { type: 'square', f, t, dur: 0.01, vol: 0.05, a: 0.001, r: 0.28, cut: 3000 });
     return true;
   }
   if (name === 'nitro') {

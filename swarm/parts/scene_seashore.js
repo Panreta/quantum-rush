@@ -888,6 +888,346 @@ function scSea_arch(S) {
   for (const sx of [-14.8, 14.8]) S.col.push({ kind: 'circle', x: p.x - p.s.dz * sx, z: p.z + p.s.dx * sx, r: 1.4, top: p.y + 13 });
 }
 
+// ---------- crashables (v6.7 follow-up): roadside props every car can crash through ----------
+// With nitro: smashed at full speed, +50 for the player, a type-specific burst and a smash cue. Without nitro: it still
+// breaks (never blocks the road) but the car keeps only 60% of its speed and scores nothing. Rivals follow the same rules.
+// A broken prop re-forms at its spot >= 12 s later, once the player is > 120 m away and not about to see it (next 260 m).
+// kinds: [{ name, n, R, geo, col (label colour), burst(D, c, vx, vz) }]; D = debris API (chunk/ball/ring/board/puff)
+function scSea_crashEngine(S, kinds, opt) {
+  const api = S.api, L = TRACK.length, R = scSea_rng(opt.seed || 7);
+  // --- where a crashable may stand ---
+  const crestsT = ((api.layout && api.layout.crests) || []).map((c) => c[0]);
+  const obstQ = api.obstacles.map((o) => trackQuery(o.x, o.z));
+  // standard obstacles: never within 15 m; within 30 m only on the obstacle's own side (the other half stays clear)
+  const sideAt = (t) => {
+    let sd = 2;
+    for (const o of obstQ) {
+      const d = scSea_dt(o.t, t) * L; if (d < 15) return 0;
+      if (d < 30) { const os = o.lateral < 0 ? -1 : 1; if (sd === 2) sd = os; else if (sd !== os) return 0; }
+    }
+    return sd;
+  };
+  const blind = (t) => { // can a driver (eye ~2.6 m up) see the top of a 2 m prop at t from 35, 55 and 80 m back?
+    const ty = trackSample(t).y + 2.0;
+    for (const d of [35, 55, 80]) {
+      const t0 = t - d / L, ey = trackSample(t0).y + 2.6;
+      for (let k = 1; k < d / 3; k++) { const u = k * 3 / d, ry = trackSample(t0 + u * d / L).y; if (ry > ey + (ty - ey) * u) return true; }
+    }
+    return false;
+  };
+  const valid = (t) => {
+    t -= Math.floor(t);
+    if (t < 0.06 || t > 0.955) return false;                                            // start grid / finish
+    for (const c of crestsT) if (t > c - 0.02 && t < c + 0.045) return false;           // take-off, crest, landing
+    for (const z of api.zones) if ((!opt.zoneTypes || opt.zoneTypes.includes(z.type)) && t > z.t0 - 0.012 && t < z.t1 + 0.006) return false; // pads, hazards
+    if (opt.avoid) for (const a of opt.avoid) if (scSea_dt(a[0], t) * L < a[1]) return false;
+    return !blind(t);
+  };
+  const total = kinds.reduce((a, k) => a + k.n, 0), order = [];
+  kinds.forEach((k, ki) => { for (let i = 0; i < k.n; i++) order.push(ki); });
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); const tmp = order[i]; order[i] = order[j]; order[j] = tmp; }
+  // spread over the lap; >= 45 m apart, so there is only ever one crashable (on one side) in a stretch of road
+  const NS = Math.round(L / 2), vt = [];
+  for (let i = 0; i < NS; i++) if (sideAt(i / NS) && valid(i / NS)) vt.push(i / NS);
+  const spots = [];
+  for (let i = 0; i < total; i++) {
+    const base = 0.065 + (i + 0.5) * (0.885 / total);
+    let best = -1, bd = 1e9;
+    for (const t of vt) {
+      const d = scSea_dt(t, base); if (d >= bd) continue;
+      if (spots.some((s) => scSea_dt(s, t) * L < 45)) continue;
+      best = t; bd = d;
+    }
+    if (best >= 0) spots.push(best);
+  }
+  spots.sort((a, b) => a - b);
+  const ims = kinds.map((k) => {
+    const im = new THREE.InstancedMesh(k.geo, k.mat || new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.05, emissive: 0xffffff, emissiveIntensity: opt.glow || 0.06 }), k.n);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; im.count = k.n;
+    S.root.add(im); return im;
+  });
+  const crs = [], used = kinds.map(() => 0), HW = TRACK.halfWidth;
+  const snowAt = (t) => api.zones.some((z) => z.type === 'snow' && t > z.t0 - 0.006 && t < z.t1 + 0.006);
+  const pool = order.slice();
+  spots.forEach((t) => {
+    let j = pool.findIndex((ki) => !(kinds[ki].avoidSnow && snowAt(t))); if (j < 0) j = 0;   // e.g. no white snowman on white snow
+    const ki = pool.splice(j, 1)[0]; if (ki == null || used[ki] >= kinds[ki].n) return;
+    const k = kinds[ki], so = sideAt(t), sd = so === 2 ? (R() < 0.5 ? -1 : 1) : so, lat = sd * Math.min(HW - k.R - 2.5, 3.4 + R() * 3.2), p = scSea_at(t, lat);
+    crs.push({ kind: ki, idx: used[ki]++, R: k.R, t, lat, x: p.x, y: p.y + 0.03, z: p.z, yaw: Math.atan2(p.s.dx, p.s.dz) + (R() - 0.5) * 0.6, active: true, timer: 0, grow: 1 });
+  });
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), SC = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+  const draw = (c) => {
+    const s = c.active ? (c.grow < 1 ? 0.2 + 0.8 * scSea_sm(0, 1, c.grow) : 1) : 0;
+    Q.setFromAxisAngle(UP, c.yaw); M.compose(V.set(c.x, c.active ? c.y : -500, c.z), Q, SC.set(s, s, s));
+    ims[c.kind].setMatrixAt(c.idx, M); ims[c.kind].instanceMatrix.needsUpdate = true;
+  };
+  kinds.forEach((k, ki) => { for (let i = used[ki]; i < k.n; i++) { ims[ki].setMatrixAt(i, M.makeScale(0, 0, 0)); } });
+  crs.forEach(draw);
+
+  // --- debris pools: chunks (boxes), balls, rings, boards (one InstancedMesh each) + coloured puff particles ---
+  const pools = {};
+  const mkPool = (name, geo, n, colorBaked) => {
+    const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: !!colorBaked, roughness: 0.55 }), n);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.castShadow = true;
+    const ps = []; for (let i = 0; i < n; i++) { ps.push({ life: 0 }); im.setMatrixAt(i, M.makeScale(0, 0, 0)); im.setColorAt(i, new THREE.Color(0xffffff)); }
+    S.root.add(im); pools[name] = { im, ps, next: 0, live: 0 };
+  };
+  mkPool('chunk', new THREE.BoxGeometry(1, 1, 1), 140, false);
+  mkPool('ball', opt.ballGeo, 36, true);
+  mkPool('ring', opt.ringGeo, 24, true);
+  mkPool('board', opt.boardGeo, 24, false);
+  const tc = new THREE.Color();
+  const spawn = (pool, x, y, z, gy, vx, vz, col, sx, sy, sz, spd, up, bounce) => {
+    const P = pools[pool], i = P.next, d = P.ps[i]; P.next = (i + 1) % P.ps.length;
+    const a = R() * 6.283, v = spd * (0.35 + R() * 0.8);
+    Object.assign(d, { life: 2.6 + R() * 1.4, x, y, z, gy, vx: vx + Math.cos(a) * v, vz: vz + Math.sin(a) * v, vy: up * (0.5 + R() * 0.8),
+      rx: R() * 6, ry: R() * 6, rz: R() * 6, wx: (R() - 0.5) * 16, wy: (R() - 0.5) * 10, wz: (R() - 0.5) * 16, sx, sy, sz, h: Math.min(sx, sy, sz) * 0.5, bounce: bounce || 0.35 });
+    P.im.setColorAt(i, tc.set(col == null ? 0xffffff : col)); P.im.instanceColor.needsUpdate = true;
+  };
+  const PN = 700, pPos = new Float32Array(PN * 3), pCol = new Float32Array(PN * 3), pv = [];
+  for (let i = 0; i < PN; i++) { pPos[i * 3 + 1] = -500; pv.push({ life: 0, vx: 0, vy: 0, vz: 0, g: 0, drag: 0 }); }
+  const pG = new THREE.BufferGeometry(); pG.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pG.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+  const pts = new THREE.Points(pG, new THREE.PointsMaterial({ size: opt.puffSize || 0.7, vertexColors: true, map: api.glowTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), transparent: true, depthWrite: false }));
+  pts.frustumCulled = false; S.root.add(pts);
+  let pNext = 0;
+  const puff = (x, y, z, n, cols, spd, up, grav, drag, vx, vz) => {
+    for (let k = 0; k < n; k++) {
+      const i = pNext, d = pv[i]; pNext = (i + 1) % PN;
+      const a = R() * 6.283, v = spd * R();
+      d.life = 0.9 + R() * 1.1; d.vx = (vx || 0) * 0.4 + Math.cos(a) * v; d.vz = (vz || 0) * 0.4 + Math.sin(a) * v; d.vy = up * (0.3 + R()); d.g = grav; d.drag = drag || 0;
+      pPos[i * 3] = x + (R() - 0.5) * 1.2; pPos[i * 3 + 1] = y + R() * 1.2; pPos[i * 3 + 2] = z + (R() - 0.5) * 1.2;
+      tc.set(cols[k % cols.length]); pCol[i * 3] = tc.r; pCol[i * 3 + 1] = tc.g; pCol[i * 3 + 2] = tc.b;
+    }
+    pG.attributes.color.needsUpdate = true;
+  };
+  const D = { spawn, puff, R };
+  const E = new THREE.Euler();
+  const stepDebris = (dt) => {
+    for (const name in pools) {
+      const P = pools[name]; let any = false;
+      for (let i = 0; i < P.ps.length; i++) {
+        const d = P.ps[i]; if (d.life <= 0) continue;
+        any = true; d.life -= dt; d.vy -= 17 * dt;
+        d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+        if (d.y < d.gy + d.h) { d.y = d.gy + d.h; if (d.vy < 0) d.vy = -d.vy * d.bounce; d.vx *= 0.72; d.vz *= 0.72; d.wx *= 0.6; d.wy *= 0.6; d.wz *= 0.6; if (Math.abs(d.vy) < 1) d.vy = 0; }
+        d.rx += d.wx * dt; d.ry += d.wy * dt; d.rz += d.wz * dt;
+        const k = d.life < 0.5 ? Math.max(0, d.life / 0.5) : 1;
+        E.set(d.rx, d.ry, d.rz); Q.setFromEuler(E);
+        P.im.setMatrixAt(i, M.compose(V.set(d.x, d.y, d.z), Q, SC.set(d.sx * k, d.sy * k, d.sz * k)));
+        if (d.life <= 0) P.im.setMatrixAt(i, M.makeScale(0, 0, 0));
+      }
+      if (any || P.live) P.im.instanceMatrix.needsUpdate = true;
+      P.live = any;
+    }
+    let anyP = false;
+    for (let i = 0; i < PN; i++) {
+      const d = pv[i]; if (d.life <= 0) continue;
+      anyP = true; d.life -= dt; const dr = Math.max(0, 1 - d.drag * dt);
+      d.vx *= dr; d.vz *= dr; d.vy = d.vy * dr - d.g * dt;
+      pPos[i * 3] += d.vx * dt; pPos[i * 3 + 1] += d.vy * dt; pPos[i * 3 + 2] += d.vz * dt;
+      if (d.life <= 0) pPos[i * 3 + 1] = -500;
+    }
+    if (anyP || S.crPLive) pG.attributes.position.needsUpdate = true;
+    S.crPLive = anyP;
+  };
+
+  // --- crash detection (race steps) ---
+  let toastT = 0, player = null;
+  const smash = (c, car, nitro) => {
+    c.active = false; c.timer = 0; draw(c);
+    kinds[c.kind].burst(D, c, car.vx * (nitro ? 0.75 : 0.45), car.vz * (nitro ? 0.75 : 0.45), nitro);
+  };
+  S.crStep = (dt, cars, fx) => {
+    toastT -= dt; player = fx.player || player;
+    for (const c of crs) {
+      if (!c.active || c.grow < 1) continue;
+      for (const car of cars) {
+        if (!car || car.finished || car.ghostT > 0 || car.held) continue;
+        const dx = car.x - c.x, dz = car.z - c.z, r = c.R + 1.3;
+        if (dx * dx + dz * dz > r * r || Math.abs(car.y - c.y) > 3.5) continue;
+        const nitro = car.nitroT > 0, k = kinds[c.kind];
+        smash(c, car, nitro);
+        const near = car.isPlayer || (player && Math.hypot(player.x - c.x, player.z - c.z) < 70);
+        if (near) fx.cue(opt.cue + (nitro ? 'Smash' : 'Bump') + c.kind);
+        if (nitro) { if (car.isPlayer) fx.score(car, 50, 'SMASHED ' + k.name, k.col); }
+        else {
+          car.vx *= 0.6; car.vz *= 0.6; car.speed = car.vx * Math.sin(car.angle) + car.vz * Math.cos(car.angle);
+          if (car.isPlayer && toastT <= 0) { toastT = 5; fx.toast(car, 'CRASHED ' + k.name + ' - hit it with nitro for +50', k.col); }
+        }
+        break;
+      }
+    }
+  };
+  // --- re-forming + debris (every frame) ---
+  S.upd.push((dt, time, focus) => {
+    dt = Math.min(dt, 0.05);
+    const P = player || focus; let pq = null;
+    for (const c of crs) {
+      if (c.active) { if (c.grow < 1) { c.grow = Math.min(1, c.grow + dt * 1.5); draw(c); } continue; }
+      c.timer += dt;
+      if (c.timer < 12) continue;
+      if (P) {
+        if (Math.hypot(P.x - c.x, P.z - c.z) < 120) continue;
+        pq = pq || trackQuery(P.x, P.z);
+        const ahead = ((c.t - pq.t) % 1 + 1) % 1 * L;
+        if (ahead < 260) continue;
+      }
+      c.active = true; c.grow = 0; draw(c);
+    }
+    stepDebris(dt);
+  });
+  S.crReset = () => {
+    for (const c of crs) { c.active = true; c.timer = 0; c.grow = 1; draw(c); }
+    for (const name in pools) { const P = pools[name]; for (let i = 0; i < P.ps.length; i++) { P.ps[i].life = 0; P.im.setMatrixAt(i, M.makeScale(0, 0, 0)); } P.im.instanceMatrix.needsUpdate = true; }
+    for (let i = 0; i < PN; i++) { pv[i].life = 0; pPos[i * 3 + 1] = -500; } pG.attributes.position.needsUpdate = true;
+    toastT = 0;
+  };
+  S.crs = crs;
+  return crs;
+}
+
+// per-triangle colour helpers for vertex-coloured props (geometry must be non-indexed)
+function scSea_triCF(g, fn) {
+  const p = g.attributes.position;
+  return (i) => { const b = Math.floor(i / 3) * 3; return fn((p.getX(b) + p.getX(b + 1) + p.getX(b + 2)) / 3, (p.getY(b) + p.getY(b + 1) + p.getY(b + 2)) / 3, (p.getZ(b) + p.getZ(b + 1) + p.getZ(b + 2)) / 3); };
+}
+const scSea_BALLC = [0xe8402a, 0xffffff, 0x2f7fc0, 0xffd040, 0xffffff, 0x2fae6a];
+function scSea_ballGeo(r) {
+  const g = new THREE.SphereGeometry(r, 12, 8).toNonIndexed();
+  return scSea_merge([[g, scSea_triCF(g, (x, y, z) => (Math.abs(y) > r * 0.86 ? 0xffffff : scSea_BALLC[Math.floor((Math.atan2(z, x) + Math.PI) / (2 * Math.PI) * 6) % 6])), null]]);
+}
+function scSea_ringGeo(r, tube) {   // life-buoy: orange with four white bands (torus in the XY plane)
+  const g = new THREE.TorusGeometry(r, tube, 8, 16).toNonIndexed();
+  return scSea_merge([[g, scSea_triCF(g, (x, y) => (Math.floor((Math.atan2(y, x) + Math.PI) / (Math.PI / 4)) % 2 ? 0xff6a1a : 0xf8f8f4)), null]]);
+}
+// ---- the six seashore crashables (local frame: origin on the road, +z = driving direction) ----
+function scSea_crSandcastle() {
+  const S1 = 0xead39c, S2 = 0xd8bc80, P = [];
+  P.push([new THREE.CylinderGeometry(1.35, 1.6, 0.55, 14), S2, scSea_m4(0, 0.27, 0, 0, 1)]);
+  P.push([new THREE.CylinderGeometry(0.62, 0.82, 1.5, 12), S1, scSea_m4(0, 1.3, 0, 0, 1)]);
+  P.push([new THREE.CylinderGeometry(0.42, 0.56, 0.75, 12), S1, scSea_m4(0, 2.42, 0, 0, 1)]);
+  for (let k = 0; k < 4; k++) {
+    const a = k * Math.PI / 2 + Math.PI / 4, x = Math.cos(a) * 1.0, z = Math.sin(a) * 1.0;
+    P.push([new THREE.CylinderGeometry(0.28, 0.38, 1.15, 10), S1, scSea_m4(x, 1.1, z, 0, 1)]);
+    for (let j = 0; j < 4; j++) { const b = j * Math.PI / 2; P.push([new THREE.BoxGeometry(0.13, 0.16, 0.13), S2, scSea_m4(x + Math.cos(b) * 0.22, 1.74, z + Math.sin(b) * 0.22, 0, 1)]); }
+  }
+  for (let j = 0; j < 8; j++) { const b = j * Math.PI / 4; P.push([new THREE.BoxGeometry(0.15, 0.18, 0.15), S2, scSea_m4(Math.cos(b) * 0.38, 2.88, Math.sin(b) * 0.38, 0, 1)]); }
+  P.push([new THREE.CylinderGeometry(0.025, 0.025, 1.0, 4), 0xf4f4f4, scSea_m4(0, 3.3, 0, 0, 1)]);
+  P.push([new THREE.BoxGeometry(0.03, 0.3, 0.5), 0xe8302a, scSea_m4(0, 3.62, 0.25, 0, 1)]);
+  P.push([new THREE.CylinderGeometry(0.3, 0.24, 0.5, 10), 0x2f8fe0, scSea_m4(1.55, 0.25, 0.75, 0, 1)]);       // bucket
+  P.push([new THREE.BoxGeometry(0.22, 0.04, 0.6), 0xffc020, scSea_m4(-1.5, 0.35, 0.4, 0.6, 1, 0, 0.5)]);       // spade
+  for (let k = 0; k < 5; k++) P.push([new THREE.SphereGeometry(0.1, 6, 4), k % 2 ? 0xffd8e0 : 0xffffff, scSea_m4(Math.cos(k * 1.3) * 1.25, 0.56, Math.sin(k * 1.3) * 1.25, 0, 1)]);
+  return scSea_merge(P);
+}
+function scSea_crFlamingo() {
+  const PK = 0xff7fb4, PK2 = 0xff5a9e, P = [];
+  P.push([new THREE.TorusGeometry(0.95, 0.44, 10, 22), PK, scSea_m4(0, 0.45, 0, 0, 1, Math.PI / 2)]);
+  const neck = new THREE.CatmullRomCurve3([[0, 0.7, 0.95], [0, 1.6, 1.15], [0, 2.4, 0.75], [0, 2.95, 0.85], [0, 3.05, 1.15]].map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+  P.push([new THREE.TubeGeometry(neck, 18, 0.22, 8, false), PK, null]);
+  P.push([new THREE.SphereGeometry(0.33, 12, 8), PK, scSea_m4(0, 3.05, 1.2, 0, 1)]);
+  P.push([new THREE.ConeGeometry(0.14, 0.42, 8), 0xfff0e0, scSea_m4(0, 2.95, 1.58, 0, 1, Math.PI / 2 + 0.5)]);
+  P.push([new THREE.ConeGeometry(0.08, 0.16, 8), 0x1a1a1a, scSea_m4(0, 2.82, 1.76, 0, 1, Math.PI / 2 + 0.5)]);
+  for (const sx of [-1, 1]) {
+    P.push([new THREE.SphereGeometry(0.06, 6, 4), 0x111111, scSea_m4(sx * 0.27, 3.15, 1.3, 0, 1)]);
+    P.push([new THREE.SphereGeometry(1, 10, 6), PK2, scSea_m4(sx * 0.98, 0.95, -0.1, 0, new THREE.Vector3(0.16, 0.42, 0.75))]);
+  }
+  P.push([new THREE.ConeGeometry(0.3, 0.8, 8), PK2, scSea_m4(0, 0.95, -1.25, 0, 1, -1.1)]);
+  return scSea_merge(P);
+}
+function scSea_crBalls() {
+  const P = [], ball = scSea_ballGeo(0.46);
+  const at = (x, y, z, ry) => P.push([ball, (i) => new THREE.Color().fromBufferAttribute(ball.attributes.color, i), scSea_m4(x, y, z, ry || 0, 1)]);
+  for (let k = 0; k < 3; k++) { const a = k * 2.094; at(Math.cos(a) * 0.55, 0.46, Math.sin(a) * 0.55, k); }
+  at(0, 1.2, 0, 1.3); at(1.3, 0.46, 0.7, 2); at(-1.2, 0.46, 0.9, 0.5);
+  const can = new THREE.ConeGeometry(1.7, 0.7, 10, 1, true).toNonIndexed();
+  P.push([can, (i) => (Math.floor(i / 6) % 2 ? 0xff5a3c : 0xffffff), scSea_m4(-0.5, 2.95, -0.5, 0, 1, 0.12, 0.18)]);
+  P.push([new THREE.CylinderGeometry(0.05, 0.05, 3.1, 5), 0xf0f0f0, scSea_m4(-0.36, 1.5, -0.32, 0, 1, 0.12, 0.18)]);
+  P.push([new THREE.SphereGeometry(0.12, 6, 4), 0xff5a3c, scSea_m4(-0.78, 3.35, -0.82, 0, 1)]);
+  return scSea_merge(P);
+}
+function scSea_crBuoys() {
+  const P = [], ring = scSea_ringGeo(0.55, 0.18), rc = (i) => new THREE.Color().fromBufferAttribute(ring.attributes.color, i);
+  P.push([new THREE.CylinderGeometry(0.08, 0.1, 3.0, 6), 0xf6f6f2, scSea_m4(0, 1.5, 0, 0, 1)]);
+  P.push([new THREE.BoxGeometry(0.75, 0.5, 0.06), 0xe8302a, scSea_m4(0, 2.75, 0.1, 0, 1)]);
+  P.push([new THREE.BoxGeometry(0.5, 0.12, 0.07), 0xffffff, scSea_m4(0, 2.75, 0.11, 0, 1)]);
+  P.push([new THREE.BoxGeometry(0.12, 0.38, 0.07), 0xffffff, scSea_m4(0, 2.75, 0.11, 0, 1)]);
+  for (let k = 0; k < 4; k++) P.push([ring, rc, scSea_m4(0, 0.19 + k * 0.36, 0, k * 0.4, 1, Math.PI / 2)]);
+  P.push([ring, rc, scSea_m4(0, 1.95, 0.2, 0, 1)]);
+  P.push([new THREE.TorusGeometry(0.3, 0.06, 5, 12), 0xd8c088, scSea_m4(0.7, 0.07, 0.6, 0, 1, Math.PI / 2)]);   // rope coil
+  return scSea_merge(P);
+}
+function scSea_crCrates() {
+  const P = [], W1 = 0x9a6a3a, W2 = 0x6e4a28;
+  const crate = (x, y, z, ry) => {
+    P.push([new THREE.BoxGeometry(0.95, 0.8, 0.95), W1, scSea_m4(x, y + 0.4, z, ry, 1)]);
+    P.push([new THREE.BoxGeometry(1.0, 0.12, 1.0), W2, scSea_m4(x, y + 0.12, z, ry, 1)]);
+    P.push([new THREE.BoxGeometry(1.0, 0.12, 1.0), W2, scSea_m4(x, y + 0.68, z, ry, 1)]);
+  };
+  crate(-0.52, 0, 0, 0.05); crate(0.52, 0, 0.05, -0.08); crate(0.05, 0.8, 0.02, 0.35); crate(-0.2, 0, -1.05, 0.2);
+  P.push([new THREE.BoxGeometry(1.5, 0.08, 1.2), 0x2f7a5a, scSea_m4(0.25, 1.62, 0.05, 0.3, 1, 0.08, -0.12)]);   // net
+  P.push([new THREE.BoxGeometry(0.08, 0.7, 1.0), 0x2f7a5a, scSea_m4(1.02, 1.25, 0.05, 0.3, 1, 0, 0.12)]);
+  for (let k = 0; k < 4; k++) P.push([new THREE.SphereGeometry(0.16, 8, 6), 0xff7a1a, scSea_m4(-0.5 + k * 0.42, 1.68, 0.62, 0, 1)]);
+  P.push([new THREE.TorusGeometry(0.42, 0.08, 6, 14), 0xd8c088, scSea_m4(1.15, 0.08, -0.8, 0, 1, Math.PI / 2)]);
+  P.push([new THREE.CylinderGeometry(0.03, 0.03, 2.6, 4), 0x333333, scSea_m4(-0.9, 1.3, 0.5, 0, 1, 0.3, 0.2)]);   // fishing rod
+  return scSea_merge(P);
+}
+const scSea_BOARDC = [0xff6a3a, 0x2fb8d8, 0xffd040, 0x7ad05a, 0xff5fa8];
+function scSea_crBoards() {
+  const P = [], WD = 0x8a6a48;
+  for (const sx of [-1.25, 1.25]) {
+    P.push([new THREE.BoxGeometry(0.12, 2.1, 0.12), WD, scSea_m4(sx, 1.0, -0.45, 0, 1, 0.22)]);
+    P.push([new THREE.BoxGeometry(0.12, 2.1, 0.12), WD, scSea_m4(sx, 1.0, 0.45, 0, 1, -0.22)]);
+  }
+  P.push([new THREE.BoxGeometry(2.7, 0.1, 0.1), WD, scSea_m4(0, 1.95, 0, 0, 1)]);
+  P.push([new THREE.BoxGeometry(2.7, 0.1, 0.1), WD, scSea_m4(0, 0.35, -0.75, 0, 1)]);
+  P.push([new THREE.BoxGeometry(2.7, 0.1, 0.1), WD, scSea_m4(0, 0.35, 0.75, 0, 1)]);
+  for (let k = 0; k < 5; k++) {
+    const x = -1.0 + k * 0.5, sd = k % 2 ? 1 : -1;
+    P.push([new THREE.SphereGeometry(1, 14, 8), scSea_BOARDC[k], scSea_m4(x, 1.25, sd * 0.42, 0, new THREE.Vector3(0.26, 1.2, 0.05), sd * -0.3)]);
+    P.push([new THREE.SphereGeometry(1, 10, 6), 0xffffff, scSea_m4(x, 1.25, sd * 0.42 + sd * 0.012, 0, new THREE.Vector3(0.05, 1.18, 0.052), sd * -0.3)]);
+  }
+  return scSea_merge(P);
+}
+function scSea_crashables(S) {
+  const SAND = [0xead39c, 0xd8bc80, 0xf2e2b8], k = [
+    { name: 'A SANDCASTLE', n: 3, R: 1.6, geo: scSea_crSandcastle(), col: '#ffd890', burst: (D, c, vx, vz) => {
+      for (let i = 0; i < 12; i++) D.spawn('chunk', c.x, c.y + 0.5 + D.R() * 2, c.z, c.y, vx, vz, SAND[i % 3], 0.35 + D.R() * 0.4, 0.3 + D.R() * 0.3, 0.35 + D.R() * 0.4, 6, 7, 0.1);
+      D.spawn('chunk', c.x, c.y + 3, c.z, c.y, vx, vz, 0xe8302a, 0.04, 0.35, 0.5, 4, 10, 0.3);
+      D.spawn('chunk', c.x, c.y + 0.5, c.z, c.y, vx, vz, 0x2f8fe0, 0.5, 0.5, 0.5, 6, 8, 0.5);
+      D.puff(c.x, c.y + 0.6, c.z, 110, SAND, 7, 5, 6, 1.6, vx, vz);
+    } },
+    { name: 'AN INFLATABLE FLAMINGO', n: 2, R: 1.5, geo: scSea_crFlamingo(), col: '#ff8fc4', burst: (D, c, vx, vz) => {
+      for (let i = 0; i < 9; i++) D.spawn('chunk', c.x, c.y + 0.6 + D.R() * 2.4, c.z, c.y, vx, vz, i % 3 ? 0xff7fb4 : 0xff5a9e, 0.6 + D.R() * 0.6, 0.04, 0.4 + D.R() * 0.6, 7, 9, 0.2);
+      D.spawn('chunk', c.x, c.y + 3, c.z, c.y, vx, vz, 0xff7fb4, 0.4, 0.4, 0.45, 5, 13, 0.5);
+      D.puff(c.x, c.y + 1.2, c.z, 90, [0xff7fb4, 0xffffff, 0xffd0e4], 10, 7, 5, 1.2, vx, vz);
+    } },
+    { name: 'A BEACH-BALL STACK', n: 3, R: 1.6, geo: scSea_crBalls(), col: '#ffe060', burst: (D, c, vx, vz) => {
+      for (let i = 0; i < 6; i++) D.spawn('ball', c.x, c.y + 0.6 + D.R(), c.z, c.y, vx * 1.2, vz * 1.2, null, 0.92, 0.92, 0.92, 9, 9, 0.72);
+      D.spawn('chunk', c.x, c.y + 2.6, c.z, c.y, vx, vz, 0xff5a3c, 1.5, 0.05, 1.5, 4, 8, 0.2);
+      D.spawn('chunk', c.x, c.y + 1.5, c.z, c.y, vx, vz, 0xf0f0f0, 0.08, 2.4, 0.08, 4, 8, 0.3);
+      D.puff(c.x, c.y + 1, c.z, 60, [0xffd040, 0xe8402a, 0x2f7fc0, 0xffffff], 9, 6, 9, 0.5, vx, vz);
+    } },
+    { name: 'A BUOY STACK', n: 2, R: 1.4, geo: scSea_crBuoys().scale(1.25, 1.25, 1.25), col: '#ff9a40', burst: (D, c, vx, vz) => {
+      for (let i = 0; i < 5; i++) D.spawn('ring', c.x, c.y + 0.4 + i * 0.4, c.z, c.y, vx * 1.1, vz * 1.1, null, 1, 1, 1, 8, 8, 0.55);
+      D.spawn('chunk', c.x, c.y + 1.5, c.z, c.y, vx, vz, 0xf6f6f2, 0.18, 2.8, 0.18, 4, 7, 0.3);
+      D.spawn('chunk', c.x, c.y + 2.7, c.z, c.y, vx, vz, 0xe8302a, 0.75, 0.5, 0.08, 5, 9, 0.3);
+      D.puff(c.x, c.y + 1, c.z, 50, [0xff6a1a, 0xffffff], 8, 6, 9, 0.6, vx, vz);
+    } },
+    { name: 'FISHING CRATES', n: 2, R: 1.5, geo: scSea_crCrates(), col: '#d8a060', burst: (D, c, vx, vz) => {
+      for (let i = 0; i < 16; i++) D.spawn('chunk', c.x, c.y + 0.4 + D.R() * 1.4, c.z, c.y, vx, vz, i % 2 ? 0x9a6a3a : 0x6e4a28, 0.9 + D.R() * 0.3, 0.1, 0.18, 8, 8, 0.3);
+      for (let i = 0; i < 4; i++) D.spawn('ball', c.x, c.y + 1.6, c.z, c.y, vx, vz, 0xff9a40, 0.34, 0.34, 0.34, 7, 8, 0.6);
+      D.spawn('chunk', c.x, c.y + 1.6, c.z, c.y, vx, vz, 0x2f7a5a, 1.4, 0.05, 1.1, 4, 6, 0.1);
+      D.puff(c.x, c.y + 0.8, c.z, 80, [0xbfe8ff, 0xffffff, 0x8fd0f0], 8, 6, 9, 0.6, vx, vz);   // melt-water from the fish boxes
+    } },
+    { name: 'A SURFBOARD RACK', n: 2, R: 1.6, geo: scSea_crBoards(), col: '#60d8ff', burst: (D, c, vx, vz) => {
+      for (let i = 0; i < 5; i++) D.spawn('board', c.x, c.y + 1.2, c.z, c.y, vx * 1.1, vz * 1.1, scSea_BOARDC[i], 0.52, 0.1, 2.4, 8, 10, 0.35);
+      for (let i = 0; i < 7; i++) D.spawn('chunk', c.x, c.y + 1, c.z, c.y, vx, vz, 0x8a6a48, 0.12, 0.12, 1.4 + D.R(), 7, 7, 0.3);
+      D.puff(c.x, c.y + 1, c.z, 50, [0xffffff, 0xd8d0c0], 7, 5, 8, 0.8, vx, vz);
+    } }
+  ];
+  scSea_crashEngine(S, k, { seed: 1225, cue: 'sea', zoneTypes: null, avoid: [[scSea_WAVE_T, 40]], ballGeo: scSea_ballGeo(0.5), ringGeo: scSea_ringGeo(0.5, 0.17), boardGeo: new THREE.SphereGeometry(0.5, 12, 8), glow: 0.08 });
+}
+
 // ---------- the scene ----------
 worldRegisterScene({
   id: 'seashore', name: 'Seashore',
@@ -948,14 +1288,16 @@ worldRegisterScene({
     scSea_dolphins(S);
     scSea_gulls(S);
     scSea_clouds(S);
+    scSea_crashables(S);
     return {
-      colliders: S.col,
+      colliders: S.col, crashables: S.crs,
       update(dt, time, focus) {
         for (const m of S.waterMats) m.uniforms.uTime.value = time;
         for (const f of S.upd) f(dt, time, focus);
       },
-      step(dt, cars, fx) { if (S.step) S.step(dt, cars, fx); },
-      reset() { if (S.reset) S.reset(); }
+      step(dt, cars, fx) { if (S.step) S.step(dt, cars, fx); if (S.crStep) S.crStep(dt, cars, fx); },
+      reset() { if (S.reset) S.reset(); if (S.crReset) S.crReset(); },
+      dispose() { if (S.hTex) S.hTex.dispose(); }   // v6.3: the height map lives only in ShaderMaterial uniforms
     };
   }
 });

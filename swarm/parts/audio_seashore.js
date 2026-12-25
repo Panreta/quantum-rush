@@ -303,8 +303,48 @@ function aud_seaFinish(m, t, s, bus, send) {
   return S;
 }
 
+// ---------- crash sounds for the roadside crashables (cues 'seaSmash0..5' with nitro, 'seaBump0..5' without) ----------
+function aud_seaThud(m, bus, t, v) {
+  aud_tone(m, bus, { type: 'sine', f: 130, f2: 42, fd: 0.16, t, dur: 0.05, vol: v * 0.9, a: 0.002, r: 0.18 });
+  aud_noise(m, bus, { t, dur: 0.08, type: 'lowpass', f: 1100, q: 0.7, vol: v * 0.5 });
+}
+function aud_seaClatter(m, bus, t, v, n, f0, f1) {   // a burst of knocks (wood / fibreglass / plastic)
+  for (let k = 0; k < n; k++) {
+    const tt = t + 0.01 + k * 0.035 + Math.random() * 0.03, f = f0 + Math.random() * (f1 - f0);
+    aud_noise(m, bus, { t: tt, dur: 0.02 + Math.random() * 0.02, f, q: 4 + Math.random() * 4, vol: v * (0.5 - k * 0.03) });
+    aud_tone(m, bus, { type: 'triangle', f: f * 0.25, f2: f * 0.18, fd: 0.05, t: tt, dur: 0.01, vol: v * 0.18, a: 0.001, r: 0.05 });
+  }
+}
+function aud_seaSmashCue(m, name, t, bus) {
+  const smash = name.indexOf('seaSmash') === 0, k = +name.slice(smash ? 8 : 7), v = smash ? 1 : 0.6;
+  aud_seaThud(m, bus, t, v * 0.8);
+  if (k === 0) {        // sandcastle: a soft collapse + sand hiss
+    aud_noise(m, bus, { t, dur: 0.5, type: 'lowpass', f: 1600, f2: 300, q: 0.6, vol: v * 0.45, a: 0.01 });
+    aud_noise(m, bus, { t: t + 0.05, dur: 0.6, f: 4200, f2: 1800, q: 0.8, vol: v * 0.18, a: 0.05 });
+  } else if (k === 1) { // inflatable: bang + squeaky deflating whistle
+    aud_noise(m, bus, { t, dur: 0.06, type: 'highpass', f: 1500, q: 0.5, vol: v * 0.6 });
+    aud_tone(m, bus, { type: 'sine', f: 700, f2: 70, fd: 0.06, t, dur: 0.04, vol: v * 0.5, a: 0.001, r: 0.06 });
+    aud_tone(m, bus, { type: 'sawtooth', f: 950, f2: 260, fd: 0.7, t: t + 0.06, dur: 0.65, vol: v * 0.05, a: 0.02, r: 0.1, cut: 2400, vib: 80, vf: 21 });
+  } else if (k === 2) { // beach balls: boing-boing-boing
+    for (let j = 0; j < 4; j++) aud_tone(m, bus, { type: 'sine', f: 330 - j * 25, f2: 190 - j * 15, fd: 0.09, t: t + 0.05 + j * 0.13 + Math.random() * 0.03, dur: 0.06, vol: v * (0.3 - j * 0.05), a: 0.003, r: 0.1 });
+    aud_noise(m, bus, { t, dur: 0.05, f: 2400, q: 1, vol: v * 0.25 });
+  } else if (k === 3) { // buoys: rubbery thumps + a plastic clack
+    for (let j = 0; j < 3; j++) aud_tone(m, bus, { type: 'sine', f: 200 - j * 20, f2: 95, fd: 0.08, t: t + j * 0.09, dur: 0.04, vol: v * 0.35, a: 0.002, r: 0.1 });
+    aud_seaClatter(m, bus, t, v * 0.6, 3, 1800, 3200);
+  } else if (k === 4) { // fishing crates: splintering wood + a splash of melt-water
+    aud_seaClatter(m, bus, t, v, 9, 700, 2400);
+    aud_noise(m, bus, { t: t + 0.08, dur: 0.4, f: 1800, f2: 600, q: 0.7, vol: v * 0.25, a: 0.02 });
+  } else {              // surfboards: fibreglass cracks, clatter, and a surf-guitar drip
+    aud_noise(m, bus, { t, dur: 0.03, type: 'highpass', f: 3000, q: 0.6, vol: v * 0.55 });
+    aud_seaClatter(m, bus, t + 0.02, v * 0.8, 6, 1200, 3600);
+    aud_seaDrip(m, bus, t + 0.12, v * 0.12);
+  }
+  return true;
+}
+
 // ---------- cues ----------
 function aud_seaCue(m, name, t, bus) {
+  if (name.indexOf('seaSmash') === 0 || name.indexOf('seaBump') === 0) return aud_seaSmashCue(m, name, t, bus);
   if (name === 'count') { aud_seaPan(m, bus, t, 81, 0.32, 0.12); aud_seaBongo(m, bus, t, true, 0.25); return true; }
   if (name === 'go') {
     [81, 85, 88, 93].forEach((n, k) => aud_seaPan(m, bus, t + k * 0.05, n, 0.28, 0.15));

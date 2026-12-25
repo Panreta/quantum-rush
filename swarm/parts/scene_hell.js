@@ -11,6 +11,7 @@ const SCHEL_LAYOUT = {
     { type: 'nitro', t0: 0.060, t1: 0.074, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.140, t1: 0.154, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.350, t1: 0.364, l0: -5, l1: 5 },
+    { type: 'nitro', t0: 0.498, t1: 0.512, l0: -5, l1: 5 },     // round 4: leg 2 is normal road again
     { type: 'nitro', t0: 0.790, t1: 0.804, l0: -5, l1: 5 },
     { type: 'nitro', t0: 0.955, t1: 0.968, l0: -5, l1: 5 },
     { type: 'fire', t0: 0.282, t1: 0.305, l0: -12.5, l1: 0 },    // plunge into the caldera: left half burns
@@ -20,14 +21,15 @@ const SCHEL_LAYOUT = {
     { type: 'fire', t0: 0.900, t1: 0.925, l0: 2, l1: 12.5 }
   ],
   obst: [[0.085, 6.5, 0], [0.110, -6.5, 1], [0.165, 6.5, 2], [0.215, -6.5, 0], [0.330, 6.5, 1], [0.378, -6.5, 2],
-    [0.546, -6.5, 0], [0.618, -6.5, 2], [0.696, 6.5, 0], [0.780, -6.5, 1], [0.815, 7, 2], [0.880, -6.5, 0], [0.940, 6.5, 1]],
-  cans: [[0.190, 0], [0.845, 0], [0.100, -3], [0.320, -4], [0.390, -3], [0.538, 0], [0.555, 3], [0.610, 3], [0.705, 4],
+    [0.528, 6.5, 1], [0.546, -6.5, 0], [0.618, -6.5, 2], [0.696, 6.5, 0], [0.780, -6.5, 1], [0.815, 7, 2], [0.880, -6.5, 0], [0.940, 6.5, 1]],
+  cans: [[0.190, 0], [0.845, 0], [0.100, -3], [0.320, -4], [0.390, -3], [0.490, 0], [0.538, 0], [0.555, 3], [0.610, 3], [0.705, 4],
     [0.920, -5], [0.985, 0]],
   peaks: null, hs: 1.0, baseK: 0.6, halfWidth: SCHEL_HW
 };
 const SCHEL_GEYSER_T = [0.245, 0.457, 0.745];
 // round 3: lava seas crossed by a single narrow bridge (独木桥), and the stretches where a winged demon hunts the player
-const SCHEL_BRIDGES = [[0.482, 0.518], [0.632, 0.680]];
+// round 4 (user: only one lava sea): the leg-3 crossing stays; it is the longest straight run-up after hairpin B
+const SCHEL_BRIDGES = [[0.632, 0.680]];
 const SCHEL_FUN_IN = 12, SCHEL_FUN_OUT = 7; // metres over which the lava closes in from the road edges to the bridge (fair entry)
 const SCHEL_BR_HW = 3.0;       // bridge half-width (6 m deck); a car whose centre passes |lat| > 3.45 falls in
 const SCHEL_DEMON = [[0.055, 0.175], [0.250, 0.395], [0.870, 0.975]];
@@ -541,6 +543,65 @@ function scHel_demonGeos() {
   const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.Float32BufferAttribute(mp, 3)); mg.computeVertexNormals();
   wing.push({ g: mg, m: new THREE.Matrix4(), c: 0x240504 });
   return { body: scHel_merge(body), legs: scHel_merge(legs), wing: scHel_merge(wing) };
+}
+
+// ---------- round 4: crashables (gory, low-poly) ----------
+function scHel_skullPileGeo() {
+  const parts = [];
+  parts.push({ g: new THREE.CircleGeometry(1.5, 10), m: scHel_m4(0, 0.03, 0, -Math.PI / 2, 0, 0), c: SCHEL_BLOOD });
+  const at = [[0, 0.22, 0], [0.42, 0.2, 0.1], [-0.4, 0.2, 0.15], [0.1, 0.2, 0.45], [-0.15, 0.2, -0.42], [0.38, 0.2, -0.35], [0.05, 0.55, 0.05], [0.25, 0.52, 0.25], [-0.25, 0.52, -0.1], [0.02, 0.86, 0.02]];
+  at.forEach((p, i) => {
+    parts.push({ g: new THREE.SphereGeometry(0.22, 7, 5), m: scHel_m4(p[0], p[1], p[2], 0, i * 1.3, 0, 0.9, 1, 1.1), c: i % 3 ? SCHEL_BONE : 0xcfc0a0 });
+    parts.push({ g: new THREE.BoxGeometry(0.2, 0.1, 0.12), m: scHel_m4(p[0] + Math.sin(i * 1.3) * 0.16, p[1] - 0.14, p[2] + Math.cos(i * 1.3) * 0.16, 0, i * 1.3, 0), c: SCHEL_BONE });
+    for (const sx of [-1, 1]) parts.push({ g: new THREE.SphereGeometry(0.06, 5, 4), m: scHel_m4(p[0] + Math.sin(i * 1.3 + sx * 0.45) * 0.2, p[1] + 0.02, p[2] + Math.cos(i * 1.3 + sx * 0.45) * 0.2), c: 0x080404 });
+  });
+  for (let k = 0; k < 4; k++) parts.push({ g: new THREE.CylinderGeometry(0.04, 0.05, 0.9, 4), m: scHel_m4(Math.cos(k * 1.7) * 0.7, 0.12, Math.sin(k * 1.7) * 0.7, Math.PI / 2, k * 1.7, 0), c: SCHEL_BONE });
+  return scHel_merge(parts);
+}
+function scHel_groundCageGeo() { // a standing bone-and-iron cage with a corpse inside
+  const parts = [];
+  for (let k = 0; k < 10; k++) { const a = k / 10 * 6.283; parts.push({ g: new THREE.CylinderGeometry(0.04, 0.04, 2.6, 4), m: scHel_m4(Math.cos(a) * 0.75, 1.3, Math.sin(a) * 0.75), c: k % 2 ? SCHEL_IRON : SCHEL_BONE }); }
+  for (const y of [0.05, 1.3, 2.6]) parts.push({ g: new THREE.TorusGeometry(0.75, 0.05, 4, 14), m: scHel_m4(0, y, 0, Math.PI / 2, 0, 0), c: SCHEL_IRON });
+  parts.push({ g: new THREE.ConeGeometry(0.85, 0.6, 10, 1, true), m: scHel_m4(0, 2.9, 0), c: SCHEL_IRON });
+  parts.push({ g: new THREE.SphereGeometry(0.16, 6, 5), m: scHel_m4(0, 3.25, 0), c: SCHEL_BONE });
+  scHel_corpseParts(parts, scHel_m4(0, 2.45, 0, 0, 0.6, 0, 1, 1.02, 1));
+  parts.push({ g: new THREE.CircleGeometry(0.8, 10), m: scHel_m4(0, 0.04, 0, -Math.PI / 2, 0, 0), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_impGeo() { // a small horned imp (about 1.4 m), crouched, grinning
+  const parts = [], sk = 0x8a1a10, dk = 0x3a0a06;
+  parts.push({ g: new THREE.SphereGeometry(0.38, 8, 6), m: scHel_m4(0, 0.7, 0, 0, 0, 0, 1, 1.15, 0.9), c: sk });
+  parts.push({ g: new THREE.SphereGeometry(0.3, 8, 6), m: scHel_m4(0, 1.2, 0.1, 0, 0, 0, 1, 0.95, 1), c: sk });
+  parts.push({ g: new THREE.BoxGeometry(0.3, 0.08, 0.05), m: scHel_m4(0, 1.08, 0.38), c: 0xf0e0c0 }); // teeth
+  for (const sx of [-1, 1]) {
+    parts.push({ g: new THREE.SphereGeometry(0.07, 5, 4), m: scHel_m4(sx * 0.12, 1.26, 0.36), c: 0xffd040 });
+    parts.push({ g: new THREE.ConeGeometry(0.06, 0.35, 4), m: scHel_m4(sx * 0.17, 1.5, 0.05, -0.3, 0, -sx * 0.5), c: 0xd8ccb0 });
+    parts.push({ g: new THREE.CylinderGeometry(0.06, 0.08, 0.6, 5), m: scHel_m4(sx * 0.42, 0.75, 0.15, 0.6, 0, sx * 0.4), c: sk });
+    parts.push({ g: new THREE.CylinderGeometry(0.08, 0.1, 0.55, 5), m: scHel_m4(sx * 0.18, 0.28, 0.05, 0.2, 0, 0), c: dk });
+    const wp = [sx * 0.2, 1.0, -0.25, sx * 1.0, 1.45, -0.5, sx * 0.85, 0.75, -0.45, sx * 0.2, 1.0, -0.25, sx * 0.85, 0.75, -0.45, sx * 0.35, 0.65, -0.3];
+    const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wp, 3)); wg.computeVertexNormals();
+    parts.push({ g: wg, m: new THREE.Matrix4(), c: dk });
+  }
+  parts.push({ g: new THREE.CylinderGeometry(0.03, 0.06, 0.8, 4), m: scHel_seg(0, 0.5, -0.3, 0, 0.3, -1.0, 1), c: dk });
+  parts.push({ g: new THREE.ConeGeometry(0.1, 0.2, 3), m: scHel_seg(0, 0.3, -1.0, 0, 0.25, -1.2, 1), c: dk });
+  return scHel_merge(parts);
+}
+function scHel_barrelGeo() { // a burning tar barrel
+  const parts = [];
+  parts.push({ g: new THREE.CylinderGeometry(0.55, 0.5, 1.3, 10), m: scHel_m4(0, 0.65, 0), c: 0x2a1a10 });
+  for (const y of [0.2, 0.65, 1.1]) parts.push({ g: new THREE.CylinderGeometry(0.57, 0.57, 0.08, 10), m: scHel_m4(0, y, 0), c: SCHEL_IRON });
+  parts.push({ g: new THREE.CylinderGeometry(0.5, 0.5, 0.04, 10), m: scHel_m4(0, 1.27, 0), c: 0x080404 });
+  parts.push({ g: new THREE.CircleGeometry(0.9, 9), m: scHel_m4(0.3, 0.03, 0.2, -Math.PI / 2, 0, 0), c: 0x0a0505 }); // spilt tar
+  return scHel_merge(parts);
+}
+function scHel_stakeGeo() { // a body impaled on a stake
+  const parts = [];
+  parts.push({ g: new THREE.CylinderGeometry(0.06, 0.14, 4.2, 6), m: scHel_m4(0, 2.1, 0), c: SCHEL_WOOD });
+  parts.push({ g: new THREE.ConeGeometry(0.06, 0.4, 5), m: scHel_m4(0, 4.4, 0), c: 0x6a1010 });
+  scHel_corpseParts(parts, scHel_m4(0, 4.1, 0.05, 0, 0.3, 0.1, 1, 1.05, 1));
+  for (let k = 0; k < 3; k++) parts.push({ g: new THREE.BoxGeometry(0.05, 1.2 + k * 0.4, 0.02), m: scHel_m4(0.05 - k * 0.04, 2.3 - k * 0.2, 0.1 + k * 0.02), c: SCHEL_BLOOD });
+  parts.push({ g: new THREE.CircleGeometry(0.9, 9), m: scHel_m4(0, 0.03, 0, -Math.PI / 2, 0, 0), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
 }
 
 // ---------- build ----------
@@ -1294,7 +1355,7 @@ function scHel_build(root, api) {
   }
 
   // ===== round 3: the winged demon hunt, lava-bridge falls, crush effects, ambient horror =====
-  const stats = { grabs: 0, crushes: 0, lavaFalls: 0, demon: 'off', meter: 0 };
+  const stats = { grabs: 0, crushes: 0, lavaFalls: 0, smashes: 0, demon: 'off', meter: 0 };
   const smokeSoft = scHel_soft(api, 'rgba(255,255,255,0.85)', 'rgba(255,255,255,0)');
   const mkPool = (N, add, size) => {
     const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), vel = new Float32Array(N * 3), life = new Float32Array(N);
@@ -1489,7 +1550,98 @@ function scHel_build(root, api) {
       dHalo.material.opacity = 0.35 + 0.15 * Math.sin(time * 5);
     }
   });
-  const steps = [scHel_build.step, demonStep, lavaStep, ambientStep];
+  const steps0 = [], resets0 = [];
+  // ===== round 4: crashables. With nitro: smash through, +50. Without: it still breaks, but the car keeps ~60% speed.
+  // One side of the road at a time; none on crests, landings, nitro pads, the bridges or in the demon stretches. =====
+  const crash = [], crashQ = [];
+  const debrisP = mkPool(280, false, 0.7);
+  {
+    const kinds = {
+      skulls: { geo: scHel_skullPileGeo(), r: 1.3, label: 'SKULL PILE', col: '#efe2c4', cue: 'hel_smash_bone', s: 1.2 },
+      cage: { geo: scHel_groundCageGeo(), r: 1.1, label: 'BONE CAGE', col: '#d8c8a0', cue: 'hel_smash_bone', s: 1.15 },
+      imp: { geo: scHel_impGeo(), r: 1.0, label: 'IMP SPLATTED', col: '#ff3a2a', cue: 'hel_splat', s: 1.35 },
+      barrel: { geo: scHel_barrelGeo(), r: 0.95, label: 'TAR BARREL', col: '#ff8a30', cue: 'hel_smash_fire', s: 1.2 },
+      stake: { geo: scHel_stakeGeo(), r: 0.9, label: 'IMPALED STAKE', col: '#d04030', cue: 'hel_smash_wood', s: 1.1 }
+    };
+    const spots = [[0.035, 5, 'skulls'], [0.047, -5.5, 'imp'], [0.397, 5.5, 'barrel'], [0.410, -6, 'stake'], [0.428, -7, 'imp'], [0.442, -6, 'skulls'],
+      [0.478, 5, 'cage'], [0.522, -5, 'barrel'], [0.566, 6, 'skulls'], [0.586, 6, 'stake'], [0.690, -5, 'imp'], [0.712, -5.5, 'cage'], [0.766, 5, 'barrel']];
+    const inst = {}, cnt = {};
+    for (const k in kinds) { cnt[k] = 0; const n = spots.filter(s => s[2] === k).length; inst[k] = new THREE.InstancedMesh(kinds[k].geo, gMat, Math.max(1, n)); inst[k].count = n; inst[k].castShadow = true; root.add(inst[k]); }
+    // blood splats left on the road by squashed imps
+    const sg = new THREE.CircleGeometry(1, 14), sa = sg.attributes.position;
+    for (let i = 1; i < sa.count; i++) { const k = 0.6 + 0.6 * Math.abs(Math.sin(i * 2.1) * Math.sin(i * 0.7)); sa.setX(i, sa.getX(i) * k); sa.setY(i, sa.getY(i) * k); }
+    sg.rotateX(-Math.PI / 2);
+    const nImp = spots.filter(s => s[2] === 'imp').length;
+    const splats = new THREE.InstancedMesh(sg, world_polyOff(new THREE.MeshStandardMaterial({ color: 0x5a0303, roughness: 0.15, metalness: 0.3, emissive: 0x1a0000 }), 4), Math.max(1, nImp));
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < nImp; i++) splats.setMatrixAt(i, zero);
+    root.add(splats);
+    // an ember glow over each crashable keeps it readable at speed
+    const gp = new Float32Array(spots.length * 3), gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(gp, 3));
+    const glow = new THREE.Points(gg, new THREE.PointsMaterial({ map: glowTex, color: 0xff4a20, size: 5, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.frustumCulled = false; root.add(glow);
+    let iImp = 0;
+    spots.forEach(([t, lat, k], i) => {
+      const p = scHel_at(api, t, lat);
+      const o = { k, i, idx: cnt[k]++, x: p.x, y: p.y, z: p.z, yaw: p.yaw + Math.PI + (R() - 0.5) * 0.8, broken: false, timer: 0, ph: R() * 6, splat: k === 'imp' ? iImp++ : -1 };
+      o.m = scHel_m4(p.x, p.y, p.z, 0, o.yaw, 0, kinds[k].s);
+      inst[k].setMatrixAt(o.idx, o.m);
+      o.col = { kind: 'circle', x: p.x, z: p.z, r: kinds[k].r, top: p.y + 3.5, smash: (car, impact) => {
+        if (o.broken) return true;
+        o.broken = true; o.timer = 0; o.col.top = -999;
+        const nit = car.nitroT > 0;
+        if (!nit) { car.vx *= 0.6; car.vz *= 0.6; car.speed *= 0.6; }
+        crashQ.push({ o, car, nit, vx: car.vx, vz: car.vz });
+        return true;
+      } };
+      colliders.push(o.col); crash.push(o);
+      gp[i * 3] = p.x; gp[i * 3 + 1] = p.y + (k === 'stake' ? 2.2 : 1.6); gp[i * 3 + 2] = p.z;
+    });
+    const show = (o, on) => {
+      inst[o.k].setMatrixAt(o.idx, on ? o.m : zero); inst[o.k].instanceMatrix.needsUpdate = true;
+      gp[o.i * 3 + 1] = on ? o.y + (o.k === 'stake' ? 2.2 : 1.6) : -999; gg.attributes.position.needsUpdate = true;
+      if (on) { o.broken = false; o.timer = 0; o.col.top = o.y + 3.5; if (o.splat >= 0) { splats.setMatrixAt(o.splat, zero); splats.instanceMatrix.needsUpdate = true; } }
+    };
+    const smashFx = (e) => {
+      const o = e.o, n = e.nit ? 46 : 30, vx = e.vx * 0.35, vz = e.vz * 0.35;
+      const C = { skulls: [0.85, 0.8, 0.68], cage: [0.5, 0.48, 0.46], imp: [0.55, 0.03, 0.02], barrel: [0.05, 0.04, 0.04], stake: [0.35, 0.22, 0.12] }[o.k];
+      for (let j = 0; j < n; j++) {
+        const a = R() * 6.28, v = 2 + R() * 8, red = j % 3 === 0;
+        debrisP.emit(o.x + (R() - 0.5), o.y + 0.5 + R() * 1.5, o.z + (R() - 0.5), vx + Math.cos(a) * v, 3 + R() * 8, vz + Math.sin(a) * v, 0.8 + R() * 0.8,
+          red && o.k !== 'barrel' ? 0.5 : C[0], red && o.k !== 'barrel' ? 0.02 : C[1], red && o.k !== 'barrel' ? 0.02 : C[2]);
+      }
+      if (o.k === 'barrel') for (let j = 0; j < 40; j++) { const a = R() * 6.28, v = 2 + R() * 7; sparkP.emit(o.x, o.y + 1, o.z, vx + Math.cos(a) * v, 2 + R() * 9, vz + Math.sin(a) * v, 0.5 + R() * 0.6, 1, 0.45, 0.1); if (j % 2) smokeP.emit(o.x, o.y + 1, o.z, Math.cos(a) * 2, 2 + R() * 3, Math.sin(a) * 2, 1.5, 0.05, 0.04, 0.04); }
+      else for (let j = 0; j < 10; j++) smokeP.emit(o.x + (R() - 0.5) * 2, o.y + 0.6, o.z + (R() - 0.5) * 2, vx * 0.3, 1 + R() * 2, vz * 0.3, 0.9, 0.35, 0.03, 0.03); // red mist puff
+      if (o.splat >= 0) { splats.setMatrixAt(o.splat, scHel_m4(o.x, o.y + 0.12, o.z, 0, R() * 6, 0, 2.4, 1, 1.8)); splats.instanceMatrix.needsUpdate = true; }
+    };
+    const crashStep = (dt, cars, fx) => {
+      for (const e of crashQ) {
+        show(e.o, false); smashFx(e); stats.smashes++;
+        if (e.car.isPlayer) {
+          fx.cue(kinds[e.o.k].cue);
+          if (e.nit) fx.score(e.car, 50, kinds[e.o.k].label, kinds[e.o.k].col);
+        }
+      }
+      crashQ.length = 0;
+      const P = fx.player;
+      for (const o of crash) if (o.broken) { o.timer += dt; if (o.timer >= 12 && (!P || Math.hypot(P.x - o.x, P.z - o.z) > 120)) show(o, true); }
+    };
+    steps0.push(crashStep);
+    resets0.push(() => { crashQ.length = 0; debrisP.clear(); for (const o of crash) show(o, true); stats.smashes = 0; });
+    // little life: imps hop and leer, tar barrels burn
+    const m4 = new THREE.Matrix4();
+    upd.push((dt, time) => {
+      debrisP.update(Math.min(dt, 0.05), 16);
+      let dirty = false;
+      for (const o of crash) {
+        if (o.broken) continue;
+        if (o.k === 'imp') { inst.imp.setMatrixAt(o.idx, scHel_m4(o.x, o.y + Math.abs(Math.sin(time * 4 + o.ph)) * 0.3, o.z, 0, o.yaw + 0.4 * Math.sin(time * 1.3 + o.ph), 0, kinds.imp.s, undefined, undefined, m4)); dirty = true; }
+        else if (o.k === 'barrel' && R() < 0.5) { sparkP.emit(o.x + (R() - 0.5) * 0.6, o.y + 1.6, o.z + (R() - 0.5) * 0.6, (R() - 0.5), 2 + R() * 3, (R() - 0.5), 0.45, 1, 0.5, 0.12); if (R() < 0.15) smokeP.emit(o.x, o.y + 2, o.z, 0, 2, 0, 1.6, 0.06, 0.05, 0.05); }
+      }
+      if (dirty) inst.imp.instanceMatrix.needsUpdate = true;
+    });
+  }
+  const steps = [scHel_build.step, demonStep, lavaStep, ambientStep, ...steps0];
   const resetGeysers = scHel_build.reset;
   const resetAllRound3 = () => {
     resetGeysers();
@@ -1498,13 +1650,14 @@ function scHel_build(root, api) {
     sink.clear(); sparkP.clear(); smokeP.clear();
     if (squash && squash.car.mesh) squash.car.mesh.scale.y = squash.base; squash = null;
     stats.grabs = stats.crushes = stats.lavaFalls = 0; stats.demon = 'off'; stats.meter = 0; amb.scream = 6; amb.arch = -1;
+    for (const f of resets0) f();
   };
   return {
     colliders,
     update(dt, time, focus) { for (const u of upd) u(dt, time, focus); },
     step(dt, cars, fx) { for (const f of steps) f(dt, cars, fx); },
     reset: resetAllRound3,
-    geysers, stats, demon: D, props // exposed for tests
+    geysers, stats, demon: D, props, crash // exposed for tests
   };
 }
 
