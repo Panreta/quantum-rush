@@ -461,3 +461,76 @@ Scripted lane-keeping drivers on the physics-only `sim` hook, 150 s each. Pickup
 - Alien Pass drops less because a leader mostly collects its 16 canisters already placed at the start of the race, which
   aren't affected.
 - The full build loads all 11 maps with 0 errors.
+
+## Follow-up 6 (2026-12-24): R'lyeh-style architecture for Deep Sea; morbid crushable monsters on Alien Pass
+
+### 1. The requests
+1. "For the buildings of the deep sea, make them look much more weird and don't make them just like cuboids (长方体). Make
+   them look more like the cave of a monster (魔窟), high and tall just like R'lyeh (拉莱耶)."
+2. "This crushing-animal part is super good. I also want you to add some to the alien map and make the monsters as morbid
+   as possible."
+
+### 2. The team and the plumbing
+- **Deep Sea builder, resumed for round 6.**
+- **Savanna builder, resumed for a new job.** It had built herds and animated animals, and it already knew the scene API
+  and the check tools, so it was a better fit than a fresh agent.
+- Alien Pass is one of the four original built-in maps, not a registered scene, so nothing could hook into it. The
+  orchestrator added **CONTRACT v6.6**:
+  - `worldExtendScene(id, { build })` gives a built-in map the same scene builder and `fx` helpers, while it keeps its track,
+    theme, music and menu entry.
+  - `audRegisterCues(id, fn)` adds sound cues to a map that keeps its music.
+  - New files `scene_alien.js` / `audio_alien.js` in assemble.sh (`ONLY=alien`).
+
+### 3. Deep Sea round 6
+- **Geometry:**
+  - Two new generators replace every architectural box. One builds irregular prisms vertex by vertex: no right angles,
+    tapering, twisting, leaning, swelling. The other builds vertebra-like columns.
+  - The city towers lean at wrong angles, with overhang shards, spiralling tentacle carvings and glowing eye sockets.
+  - The gates are twisted towers spanned by warped beams.
+- **The lair (魔窟):**
+  - The tunnels became living caves: a fanged maw with a fleshy lip and eyes, cartilage ribs, stalactite teeth and dripping
+    slime.
+  - Nothing comes lower than 8 m over the road, and the colliders are unchanged.
+- **Skyline:** 26 spires 60–150 m tall and two citadels in the fog. One is crowned by Cthulhu's tomb door, ajar, leaking
+  green light.
+- **Review catch:** the first lair screenshots still showed rows of identical rectangular blocks lining the road, exactly
+  the 长方体 look the user had complained about. They were sent back and became an irregular bony, fleshy ridge with glowing
+  veins and pustules. The bend parapets got the same treatment.
+- **Numbers:** draw calls 190 → 197, build 111 → 147 ms.
+
+### 4. Alien Pass monsters
+- **14 crushable creatures of 4 instanced types:** many-eyed bloaters on spindly legs, skinless ribbed slugs with beating
+  organs and a toothed mouth, pustule brood sacs with tentacles, and darting eyeball spiders. They have glowing veins and
+  pulse, writhe and twitch.
+- **With nitro:** each type has its own burst, plus a fading slime splat, a crunch, squelch and shriek, and +50:
+  - bloaters spray eyeballs and ichor
+  - slugs throw ribs and glowing organs
+  - brood sacs burst into pus and wriggling larvae
+  - the spider's giant eye rolls down the road
+- **Without nitro:** a hard slow-down and a sideways glance; the creature rears back and screeches.
+- **Placement:** never on jump take-offs or landings, behind crests, on ice, fire or nitro pads, and only one side of the
+  road at a time. Alien Pass is crowded, so only about 360 m of its 1503 m lap qualified. To fit 14 creatures, some sit in
+  the water pools, where cars are slow anyway.
+- **Background horrors:** a rotting carcass whose ribs arch over the fire stretch, a glowing egg-hive wall by the start, and
+  nine eye-stalks on the horizon.
+- **Numbers:** 168 vs 153 draw calls for the plain map, build 37 ms. Off-road test: 0 events on both builds.
+
+### 5. Integration tests
+
+| Test | Result |
+|---|---|
+| All 11 maps (full build) | 0 errors |
+| Memory, 5 round trips Deep Sea ↔ Alien Pass and Moscow ↔ Alien Pass | flat (94 geometries, 15 textures) |
+| Off-road test, Standard, 90 s | Deep Sea: 2.6 laps, 0 off-road, 0 resets. Alien Pass: 3.5 laps, 0 off-road, 0 resets |
+
+**Test infrastructure:** in this round, headless Chrome sometimes hung on closing *after* the results were written. The
+machine wasn't loaded (load average about 2), so this is a browser-shutdown problem in the test harness, not the game. The
+scripts now carry a hard timeout, and the orchestrator reads the written results instead of waiting for the process to exit.
+
+### 6. Lessons
+- **Re-cast an experienced builder for a new map.** The Savanna builder already knew animal rigs, instancing and the check
+  tools. It delivered the Alien Pass monsters in one pass, with no shared-code requests.
+- **Built-in maps need the same hooks as new ones.** One small `worldExtendScene` function turned "can't touch the original
+  maps" into "any map can get a builder".
+- **Review against the user's exact words.** "No 长方体" also covers the small pieces: the edge walls were still boxes after
+  the towers were fixed.

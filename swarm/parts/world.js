@@ -493,6 +493,12 @@ function worldRegisterScene(def) {
   if (!WORLD_SCENES[def.id]) WORLD_SCENE_LIST.push(def);
   WORLD_SCENES[def.id] = def;
 }
+// v6.6: give one of the BUILT-IN maps (alien, moscow_winter, desert, greatwall) a scene builder without replacing its track,
+// layout or theme: def = { build(root, api) -> { colliders, update, step, reset, dispose } } exactly like a registered scene.
+function worldExtendScene(id, def) {
+  if (!id || !def || typeof def.build !== 'function' || !WORLD_LAYOUT[id]) { console.error('worldExtendScene: bad def', id); return; }
+  WORLD_SCENES[id] = Object.assign({ id, extend: true }, def);
+}
 
 function world_stoneRoadTex() {
   const c = world_canvas(512, 192), g = c.getContext('2d');

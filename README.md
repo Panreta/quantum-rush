@@ -17,10 +17,11 @@ No install. Runs in any modern desktop browser.
 | M | Mute music |
 
 ## Features
-- **11 scenes, each with its own track and its own music:** Alien Pass, Moscow (snow and ice), Arabian Desert, Great Wall,
+- **11 scenes, each with its own track and its own music:** Alien Pass (morbid alien creatures to crush with nitro), Moscow (snow and ice), Arabian Desert, Great Wall,
   Sakura Japan (torii tunnel, pagoda, Mt Fuji), Seashore (island coast road, crashing waves), African Savanna (elephants,
-  giraffes, lions, stampede crossings), Mars (colony, canyon run, dust devils), Deep Sea (a temple escape with a stolen relic: Dagon, the Deep Ones, a
-  shoggoth on your tail, and Cthulhu's body blocking the road until you burst through it with nitro), Heaven (marble road above the
+  giraffes, lions, stampede crossings), Mars (colony, canyon run, dust devils), Deep Sea (a temple escape with a stolen relic through R'lyeh's leaning
+  spires and a living monster's lair: Dagon, the Deep Ones, a shoggoth on your tail, and Cthulhu's body blocking the road until you
+  burst through it with nitro), Heaven (marble road above the
   clouds) and Hell (torture devices, lava bridges, and winged demons that carry slow cars off: three crushes and you fail the race)
 - Hills, jumps and hidden sections. Ice, snow, water, fire and nitro pads change how the car drives
 - **Nitro takedowns:** ram a rival while your nitro burns and it spins out (+150). Rivals on nitro can crash you too (50% chance)

@@ -506,6 +506,12 @@ function worldRegisterScene(def) {
   if (!WORLD_SCENES[def.id]) WORLD_SCENE_LIST.push(def);
   WORLD_SCENES[def.id] = def;
 }
+// v6.6: give one of the BUILT-IN maps (alien, moscow_winter, desert, greatwall) a scene builder without replacing its track,
+// layout or theme: def = { build(root, api) -> { colliders, update, step, reset, dispose } } exactly like a registered scene.
+function worldExtendScene(id, def) {
+  if (!id || !def || typeof def.build !== 'function' || !WORLD_LAYOUT[id]) { console.error('worldExtendScene: bad def', id); return; }
+  WORLD_SCENES[id] = Object.assign({ id, extend: true }, def);
+}
 
 function world_stoneRoadTex() {
   const c = world_canvas(512, 192), g = c.getContext('2d');
@@ -6101,6 +6107,44 @@ function scDeep_waveAttr(g, dir, ph, sFn, wFn) {
 }
 function scDeep_sphere(r, ws, hs) { return new THREE.SphereGeometry(r || 1, ws || 14, hs || 10); }
 
+// ---------- r6: non-Euclidean stone ----------
+// An irregular prism with its footprint inside the unit square [-0.5,0.5]^2 and height 0..1, built per vertex: the
+// cross-section is the square's corners + edge midpoints pushed inwards at random (no right angles; `round` = a jittered
+// n-gon instead), and every ring tapers, twists, leans/bends and swells/pinches. flat = faceted stone, else smooth.
+function scDeep_aprism(o, r) {
+  const seg = o.seg || 3, base = [];
+  if (o.round) { const n = o.n || 8; for (let k = 0; k < n; k++) { const a = k / n * 6.283, rr = 0.5 * (1 - (o.rj == null ? 0.15 : o.rj) * r()); base.push([Math.cos(a) * rr, Math.sin(a) * rr]); } }
+  else for (const [x, z] of [[0.5, 0.5], [0, 0.5], [-0.5, 0.5], [-0.5, 0], [-0.5, -0.5], [0, -0.5], [0.5, -0.5], [0.5, 0]]) { const k = 1 - (o.rj == null ? 0.22 : o.rj) * r(); base.push([x * k, z * k]); }
+  const N = base.length, pos = [], uv = [], idx = [], tp = o.taper == null ? 0.8 : o.taper;
+  for (let i = 0; i <= seg; i++) {
+    const u = i / seg, sw = o.swell ? o.swell(u) : 1, s = (1 - (1 - tp) * u) * sw, a = (o.twist || 0) * u, ca = Math.cos(a), sa = Math.sin(a);
+    const lp = Math.pow(u, o.leanP || 1.6), lx = (o.leanX || 0) * lp, lz = (o.leanZ || 0) * lp;
+    for (let k = 0; k <= N; k++) {
+      const b = base[k % N], nz = o.noise ? 1 + o.noise * Math.sin(k * 2.3 + i * 1.9 + (o.ph || 0)) : 1, jx = b[0] * s * nz, jz = b[1] * s * nz;
+      pos.push(jx * ca - jz * sa + lx, u, jx * sa + jz * ca + lz); uv.push(k / N * 2, u * (o.vr || 1));
+    }
+  }
+  for (let i = 0; i < seg; i++) for (let k = 0; k < N; k++) { const a = i * (N + 1) + k, b = a + N + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  const cb = pos.length / 3; pos.push(0, 0, 0); uv.push(0.5, 0);
+  const ct = pos.length / 3; { const s = tp * (o.swell ? o.swell(1) : 1), lp = 1; pos.push((o.leanX || 0) * lp, 1, (o.leanZ || 0) * lp); uv.push(0.5, 1); void s; }
+  for (let k = 0; k < N; k++) { idx.push(cb, k, k + 1); const t0 = seg * (N + 1); idx.push(ct, t0 + k + 1, t0 + k); }
+  let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  if (o.flat !== false) g = g.toNonIndexed();
+  g.computeVertexNormals();
+  return g;
+}
+// a column that swells and pinches like a stack of vertebrae, flaring at foot and head (radius 1, height 1, like CYL)
+function scDeep_vcolGeo(r, k) {
+  const pts = [], nb = 3 + Math.floor(r() * 3), ph = r() * 3;
+  for (let i = 0; i <= 28; i++) {
+    const u = i / 28, flare = Math.max(scDeep_ss(0.1, 0, u), scDeep_ss(0.9, 1, u)) * 0.55;
+    pts.push(new THREE.Vector2(0.72 + 0.32 * Math.pow(Math.abs(Math.sin(u * Math.PI * nb + ph)), 0.6) + flare - 0.12 * u * k, u));
+  }
+  const g = new THREE.LatheGeometry(pts, 9); const pa = g.attributes.position;
+  for (let i = 0; i < pa.count; i++) { const y = pa.getY(i); pa.setX(i, pa.getX(i) + Math.sin(y * 4 + k) * 0.12 * y); } // a slight bend
+  g.computeVertexNormals(); return g;
+}
+
 // ---------- canvas textures ----------
 function scDeep_cv(api, w, h) { const c = api.canvas(w, h); return [c, c.getContext('2d')]; }
 function scDeep_stoneTex(api) {
@@ -6260,7 +6304,9 @@ function scDeep_build(root, api) {
     const d1 = sgn(dgA.x, dgA.z, dgB.x, dgB.z), d2 = sgn(dgB.x, dgB.z, DG.x, DG.z), d3 = sgn(DG.x, DG.z, dgA.x, dgA.z);
     return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)) || Math.hypot(x - DG.x, z - DG.z) < 30;
   };
-  const clear = (x, z, r) => tq(x, z).dist > r + HW + 3 && !inLane(x, z);
+  const C1P = F(0.52, -(HW + 205)), C1R = F(0.52, -(HW + 6)); // r6: Citadel 1 and the road point it is seen from
+  const inLaneC1 = (x, z) => { const ex = C1P.x - C1R.x, ez = C1P.z - C1R.z, l2 = ex * ex + ez * ez, u = Math.max(0, Math.min(1, ((x - C1R.x) * ex + (z - C1R.z) * ez) / l2)); return Math.hypot(x - C1R.x - ex * u, z - C1R.z - ez * u) < 16 + 40 * u; };
+  const clear = (x, z, r) => tq(x, z).dist > r + HW + 3 && !inLane(x, z) && !inLaneC1(x, z);
   const focus = { x: 0, y: 20, z: 0, a: 0, has: false };
   const dotTex = scDeep_dotTex(api, false), bubTex = scDeep_dotTex(api, true);
   const glowTex = api.glowTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)');
@@ -6349,7 +6395,7 @@ function scDeep_build(root, api) {
       bc.push(scDeep_mat(p.x, gh(p.x, p.z) - 3, p.z, (rnd() - 0.5) * 0.12, rnd() * 6, (rnd() - 0.5) * 0.12, r, h, r));
       bcc.push(tc.setHSL(0.45 + rnd() * 0.06, 0.15, 0.13 + rnd() * 0.08).clone());
     }
-    const colG = new THREE.CylinderGeometry(1, 1.15, 1, 6); colG.translate(0, 0.5, 0);
+    const colG = scDeep_aprism({ round: true, n: 6, rj: 0.25, seg: 8, taper: 0.3, twist: 0.7, leanX: 0.35, leanZ: -0.2, leanP: 1.8, swell: (u) => 1 + 0.12 * Math.sin(u * 14), noise: 0.05 }, scDeep_rng(77)); // r6: tapering, twisting, leaning basalt fangs
     IM(colG, new THREE.MeshLambertMaterial({ color: 0xffffff }), bc, bcc);
     // kelp forests (instanced ribbons swaying in the current)
     const kg = (() => {
@@ -6441,32 +6487,53 @@ function scDeep_build(root, api) {
   const sc = () => stoneCols[Math.floor(rnd() * stoneCols.length)];
   const BOX = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), CYL = new THREE.CylinderGeometry(1, 1, 1, 8).translate(0, 0.5, 0);
   const OCT = new THREE.OctahedronGeometry(1, 0), GLY = new THREE.BoxGeometry(1, 1, 1);
+  // r6: alien blocks (replace cuboids), vertebra columns, towers/spires
+  const ABOXV = Array.from({ length: 8 }, (_, i) => { const r = scDeep_rng(100 + i); return scDeep_aprism({ seg: 3, rj: 0.26, taper: 0.62 + r() * 0.3, twist: (r() - 0.5) * 0.5, leanX: (r() - 0.5) * 0.22, leanZ: (r() - 0.5) * 0.16, noise: 0.06, ph: i }, r); });
+  const abox = () => ABOXV[Math.floor(rnd() * ABOXV.length)];
+  const VCOLV = Array.from({ length: 4 }, (_, i) => scDeep_vcolGeo(scDeep_rng(150 + i), i));
+  const vcol = () => VCOLV[Math.floor(rnd() * VCOLV.length)];
+  const TOWV = Array.from({ length: 10 }, (_, i) => { const r = scDeep_rng(200 + i), o = { round: i % 3 === 0, n: 7, rj: 0.28, seg: 12, taper: 0.18 + r() * 0.35, twist: (r() - 0.5) * 1.8, leanX: (r() - 0.5) * 1.1, leanZ: (r() - 0.5) * 0.7, leanP: 1.9, swell: (u) => 1 + 0.13 * Math.sin(u * 11 + i) + 0.1 * Math.sin(u * 23 + i * 2), noise: 0.05, ph: i }; return { g: scDeep_aprism(o, r), o }; });
+  const tower = () => TOWV[Math.floor(rnd() * TOWV.length)];
+  const towAt = (o, u) => ({ s: 1 - (1 - o.taper) * u, lx: o.leanX * Math.pow(u, o.leanP), lz: o.leanZ * Math.pow(u, o.leanP) }); // a tower's centre/scale at height u
   const addGlyphs = (M, w, h, d, n) => { // little glowing marks on the +z face of a unit-ish block transformed by M
     for (let k = 0; k < n; k++) {
       const gx = (rnd() - 0.5) * w * 0.6, gy = h * (0.2 + rnd() * 0.7), gw = 0.5 + rnd() * 1.2, gh2 = 0.4 + rnd() * 1.6;
       glyph.push({ g: GLY, m: M.clone().multiply(scDeep_mat(gx, gy, d / 2 + 0.06, 0, 0, rnd() < 0.3 ? 0.6 : 0, gw, gh2, 0.12)), c: 0xffffff });
     }
   };
-  const monolith = (x, z, w, h, d, ry) => {
-    const y = gh(x, z) - 2, shx = (rnd() - 0.5) * 0.5, shz = (rnd() - 0.5) * 0.3;
-    const M = scDeep_mat(x, y, z, 0, ry, 0, 1, 1, 1, shx, shz);
-    stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 0, 0, 0, 0, 0, w, h, d)), c: sc(), uv: Math.max(w, h) / 12 });
-    if (rnd() < 0.6) stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat((rnd() - 0.5) * w * 0.3, h - 0.5, 0, (rnd() - 0.5) * 0.6, rnd(), (rnd() - 0.5) * 0.7, w * 1.3, h * 0.12, d * 1.25)), c: sc() });
-    if (rnd() < 0.5) addGlyphs(M, w, h, d, 2 + Math.floor(rnd() * 4));
-    return { y, top: y + h };
+  const monolith = (x, z, w, h, d, ry) => { // r6: a R'lyeh tower: tall, tapering, twisting, leaning wrong; shards, reliefs, eyes
+    const H = h * 1.7, y = gh(x, z) - 2, shx = (rnd() - 0.5) * 0.3, shz = (rnd() - 0.5) * 0.2;
+    const M = scDeep_mat(x, y, z, 0, ry, 0, 1, 1, 1, shx, shz), T = tower(), o = T.o;
+    stone.push({ g: T.g, m: M.clone().multiply(scDeep_mat(0, 0, 0, 0, 0, 0, w, H, d)), c: sc(), uv: Math.max(w, H) / 14 });
+    if (rnd() < 0.55) { // an overhanging shard jutting out at an acute angle, defying gravity
+      const u = 0.55 + rnd() * 0.25, q = towAt(o, u), sd = rnd() < 0.5 ? -1 : 1;
+      stone.push({ g: abox(), m: M.clone().multiply(scDeep_mat(q.lx * w, u * H, q.lz * d, (rnd() - 0.5) * 0.4, rnd() * 6, sd * (0.85 + rnd() * 0.5), w * 0.35, H * (0.22 + rnd() * 0.2), d * 0.28)), c: sc() });
+    }
+    if (rnd() < 0.45) { // a tentacle carved spiralling up around it
+      const pts = [], a0 = rnd() * 6, turns = 1.2 + rnd();
+      for (let k = 0; k <= 10; k++) { const u = 0.04 + k / 10 * 0.55, q = towAt(o, u), a = a0 + u * turns * 6.283, rr = 0.5 * q.s; pts.push([q.lx * w + Math.cos(a) * rr * w, u * H, q.lz * d + Math.sin(a) * rr * d]); }
+      const tg = scDeep_limb(pts, (u) => 0.9 * (1 - u * 0.75) * Math.min(w, d) * 0.12 + 0.2, { c: 0x2e3e34, n: 30, rad: 6 });
+      stone.push({ g: tg, m: M.clone(), c: null });
+    }
+    if (rnd() < 0.6) { // carved eyes / glyph sockets that glow, low on the face (where the footprint is still the base)
+      const n = 2 + Math.floor(rnd() * 4);
+      for (let k = 0; k < n; k++) glyph.push({ g: scDeep_sphere(0.35 + rnd() * 0.3, 8, 6), m: M.clone().multiply(scDeep_mat((rnd() - 0.5) * w * 0.4, H * (0.03 + rnd() * 0.1), d * 0.42, 0, 0, 0, 1, 1, 0.6)), c: 0xffffff });
+    }
+    return { y, top: y + H };
   };
   const gate = (t) => { // trapezoid gateway across the road; posts lean differently, lintel tilted
     const p = F(t, 0), y = p.y, M = scDeep_mat(p.x, y, p.z, 0, p.a, 0);
     const lean = [(rnd() * 0.12 + 0.05), -(rnd() * 0.08)];
     [-(HW + 5.5), HW + 5.5].forEach((lx, i) => {
       const pm = M.clone().multiply(scDeep_mat(lx, -1, 0, 0, 0, 0, 1, 1, 1, (lx < 0 ? 1 : -1) * lean[i], 0));
-      stone.push({ g: BOX, m: pm.clone().multiply(scDeep_mat(0, 0, 0, 0, 0, 0, 3.6, 18, 3.6)), c: sc(), uv: 1.5 });
-      addGlyphs(pm, 3.6, 16, 3.6, 3);
+      stone.push({ g: tower().g, m: pm.clone().multiply(scDeep_mat(0, 0, 0, 0, 0, 0, 4.2, 24, 4.2)), c: sc(), uv: 1.5 });
+      for (let k = 0; k < 3; k++) glyph.push({ g: scDeep_sphere(0.35, 8, 6), m: pm.clone().multiply(scDeep_mat((k - 1) * 0.7, 3 + k * 1.4, -1.7, 0, 0, 0, 1, 1, 0.6)), c: 0xffffff });
       colliders.push({ kind: 'circle', x: p.x + p.rx * lx, z: p.z + p.rz * lx, r: 2.7, top: y + 17 });
     });
     const tilt = (rnd() - 0.5) * 0.14;
-    stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 15.5, 0, 0, 0, tilt, 2 * HW + 18, 3.2, 4.4)), c: sc(), uv: 3 });
-    stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat((rnd() - 0.5) * 10, 18.5, 0, 0, 0.15, -tilt * 2, 12, 4, 3.6)), c: sc() });
+    { const pts = [], X = HW + 7, ph = rnd() * 6; for (let k = 0; k <= 10; k++) { const u = k / 10; pts.push([-X + 2 * X * u, 15.5 + 3.5 * Math.sin(Math.PI * u) + 1.1 * Math.sin(u * 9 + ph) + tilt * 20 * (u - 0.5), Math.sin(u * 6 + ph) * 1.4]); }
+      stone.push({ g: scDeep_limb(pts, (u) => 1.9 - 0.6 * Math.sin(u * Math.PI) + 0.35 * Math.sin(u * 19 + ph), { c: 0x4e6052, n: 30, rad: 7 }), m: M.clone(), c: null }); } // a warped, sagging-and-rising beam
+    stone.push({ g: abox(), m: M.clone().multiply(scDeep_mat((rnd() - 0.5) * 10, 21, 0, 0.3, 0.15, -tilt * 4 + 0.5, 10, 4, 3.6)), c: sc() });
     glyph.push({ g: new THREE.TorusGeometry(2.2, 0.25, 6, 18), m: M.clone().multiply(scDeep_mat(0, 17, 2.3, 0, 0, 0)), c: 0xffffff });
   };
   const ziggurat = (x, z, s, ry) => {
@@ -6474,7 +6541,7 @@ function scDeep_build(root, api) {
     for (let k = 0; k < 6; k++) {
       const w = s * (1 - k * 0.15), h = s * 0.16;
       const M = scDeep_mat(x + ox, y, z + oz, (rnd() - 0.5) * 0.06, ry + k * 0.21, (rnd() - 0.5) * 0.08, 1, 1, 1, 0.05, 0);
-      stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 0, 0, 0, 0, 0, w, h, w)), c: sc(), uv: w / 12 });
+      stone.push({ g: abox(), m: M.clone().multiply(scDeep_mat(0, 0, 0, 0, 0, 0, w, h, w)), c: sc(), uv: w / 12 });
       if (k === 5) glyph.push({ g: GLY, m: M.clone().multiply(scDeep_mat(0, h * 0.2, w / 2 + 0.06, 0, 0, 0, w * 0.25, h * 0.55, 0.12)), c: 0xffffff });
       y += h * 0.96; ox += (rnd() - 0.5) * s * 0.06; oz += (rnd() - 0.5) * s * 0.06;
     }
@@ -6482,33 +6549,34 @@ function scDeep_build(root, api) {
   };
   const stairs = (x, z, ry) => { // a staircase that spirals up a leaning column and ends in the water
     const y = gh(x, z) - 1, M = scDeep_mat(x, y, z, 0, ry, 0, 1, 1, 1, 0.18, -0.06);
-    stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 0, 0, 0, 0, 0, 4, 34, 4)), c: sc(), uv: 2 });
+    stone.push({ g: abox(), m: M.clone().multiply(scDeep_mat(0, 0, 0, 0, 0, 0, 4, 34, 4)), c: sc(), uv: 2 });
     for (let k = 0; k < 22; k++) {
       const a = k * 0.42, hh = 1 + k * 1.45;
-      stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(Math.cos(a) * 4.5, hh, Math.sin(a) * 4.5, 0.12 * Math.sin(k), -a, 0.1, 6, 0.8, 2.6)), c: sc() });
+      stone.push({ g: abox(), m: M.clone().multiply(scDeep_mat(Math.cos(a) * 4.5, hh, Math.sin(a) * 4.5, 0.12 * Math.sin(k), -a, 0.1, 6, 0.8, 2.6)), c: sc() });
     }
   };
   const column = (x, z, fallen) => {
     const y = gh(x, z), r = 1.3 + rnd() * 0.8;
-    if (fallen) stone.push({ g: CYL, m: scDeep_mat(x, y + r * 0.4, z, Math.PI / 2 + (rnd() - 0.5) * 0.3, rnd() * 6, 0, r, 8 + rnd() * 14, r), c: sc(), uv: 1.5 });
+    if (fallen) stone.push({ g: vcol(), m: scDeep_mat(x, y + r * 0.4, z, Math.PI / 2 + (rnd() - 0.5) * 0.3, rnd() * 6, 0, r, 8 + rnd() * 14, r), c: sc(), uv: 1.5 });
     else {
       const h = 6 + rnd() * 16;
-      stone.push({ g: CYL, m: scDeep_mat(x, y - 1, z, (rnd() - 0.5) * 0.5, rnd() * 6, (rnd() - 0.5) * 0.5, r, h, r), c: sc(), uv: 1.5 });
+      stone.push({ g: vcol(), m: scDeep_mat(x, y - 1, z, (rnd() - 0.5) * 0.5, rnd() * 6, (rnd() - 0.5) * 0.5, r, h, r), c: sc(), uv: 1.5 });
     }
   };
   const balanced = (x, z) => { // a pillar with an octahedron balanced impossibly on one vertex
     const y = gh(x, z) - 1, h = 8 + rnd() * 10, r = 4 + rnd() * 3;
-    stone.push({ g: BOX, m: scDeep_mat(x, y, z, 0, rnd() * 6, 0, 3.5, h, 3.5, 0.1, 0), c: sc() });
+    stone.push({ g: abox(), m: scDeep_mat(x, y, z, 0, rnd() * 6, 0, 3.5, h, 3.5, 0.1, 0), c: sc() });
     stone.push({ g: OCT, m: scDeep_mat(x + h * 0.1, y + h + r * 0.95, z, 0.2 + rnd() * 0.3, rnd() * 6, 0.5, r, r * 1.2, r), c: sc() });
   };
-  const arcFrag = (x, z, ry) => {
-    const y = gh(x, z) - 3, R = 8 + rnd() * 6;
-    stone.push({ g: new THREE.TorusGeometry(R, 1.5, 6, 14, Math.PI * (0.7 + rnd() * 0.3)), m: scDeep_mat(x, y, z, (rnd() - 0.5) * 0.5, ry, 0.3 + rnd() * 0.5), c: sc() });
+  const arcFrag = (x, z, ry) => { // r6: an arch that warps: wobbling, pinching, half sunk, never a true circle
+    const y = gh(x, z) - 3, R = 8 + rnd() * 6, ph = rnd() * 6, span = Math.PI * (0.75 + rnd() * 0.3), pts = [];
+    for (let k = 0; k <= 10; k++) { const a = span * k / 10, rr = R * (1 + 0.18 * Math.sin(a * 3 + ph)); pts.push([Math.cos(a) * rr, Math.sin(a) * rr * (1.2 + 0.3 * Math.sin(ph)), Math.sin(a * 2 + ph) * R * 0.25]); }
+    stone.push({ g: scDeep_limb(pts, (u) => 1.6 - 0.7 * Math.sin(u * Math.PI) + 0.3 * Math.sin(u * 17), { c: 0x52645a, n: 26, rad: 7 }), m: scDeep_mat(x, y, z, (rnd() - 0.5) * 0.5, ry, 0.2 + rnd() * 0.5), c: null });
   };
   const wall = (t, lat) => {
     const p = F(t, lat), y = gh(p.x, p.z) - 1.5, len = 14 + rnd() * 14;
     if (!clear(p.x, p.z, 2)) return;
-    stone.push({ g: BOX, m: scDeep_mat(p.x, y, p.z, 0, p.a + (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.16, 3, 4 + rnd() * 4, len), c: sc(), uv: len / 12 });
+    stone.push({ g: abox(), m: scDeep_mat(p.x, y, p.z, 0, p.a + (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.16, 3, 4 + rnd() * 4, len), c: sc(), uv: len / 12 });
   };
   {
     // gateways over the road through the city
@@ -6786,10 +6854,10 @@ function scDeep_build(root, api) {
     const S = 0x18241d, D = 0x0f1712, B = 0x223026, ST = 0x3e4e42; // r3: darker, more evil
     const body = [];
     // throne / plinth (cyclopean blocks)
-    body.push({ g: BOX, m: scDeep_mat(0, -4, -2, 0, 0, 0, 56, 24, 44, 0.03, 0), c: ST });
-    body.push({ g: BOX, m: scDeep_mat(0, 18, -24, -0.12, 0, 0.04, 52, 40, 8), c: ST });
-    body.push({ g: BOX, m: scDeep_mat(-30, 16, -6, 0, 0.1, 0.12, 6, 14, 30), c: ST });
-    body.push({ g: BOX, m: scDeep_mat(30, 16, -6, 0, -0.06, -0.1, 6, 14, 30), c: ST });
+    body.push({ g: abox(), m: scDeep_mat(0, -4, -2, 0, 0, 0, 56, 24, 44, 0.03, 0), c: ST });
+    body.push({ g: abox(), m: scDeep_mat(0, 18, -24, -0.12, 0, 0.04, 52, 40, 8), c: ST });
+    body.push({ g: abox(), m: scDeep_mat(-30, 16, -6, 0, 0.1, 0.12, 6, 14, 30), c: ST });
+    body.push({ g: abox(), m: scDeep_mat(30, 16, -6, 0, -0.06, -0.1, 6, 14, 30), c: ST });
     // hips, torso, chest plates, spine ridge
     body.push({ g: scDeep_sphere(1, 18, 12), m: scDeep_mat(0, 26, -4, 0, 0, 0, 16, 9, 13), c: S });
     body.push({ g: scDeep_sphere(1, 20, 14), m: scDeep_mat(0, 46, -2, 0.12, 0, 0, 17, 24, 13), c: S });
@@ -7085,10 +7153,44 @@ function scDeep_build(root, api) {
     }
   });
 
+  // r6b: an organic edge ridge (no modules): a continuous knobbly mound along the road edge, built per vertex, with uneven
+  // height, knuckled vertebrae at irregular spacing, fused flesh lumps, and glowing veins + pustules on the road side.
+  // t0..t1 along the track, side = -1/+1, lat = centre line, hw = half width, [hMin, hMax] height, pal = bone/flesh mix.
+  const ridge = (t0, t1, side, lat, hw, hMin, hMax, flesh, out, glowOut) => {
+    const len = (t1 - t0) * L, m = Math.max(2, Math.ceil(len / 1.5)), J = 8, pos = [], col = [], idx = [];
+    const ph = rnd() * 9, ph2 = rnd() * 9, cB = new THREE.Color(0xb8b096), cS = new THREE.Color(0x46564a), cF = new THREE.Color(0x6a3e44), tc = new THREE.Color();
+    const H = [], C = [];
+    for (let k = 0; k <= m; k++) {
+      const t = t0 + (t1 - t0) * k / m, c = F(t, side * lat), n = 0.5 + 0.5 * (0.55 * Math.sin(k * 0.55 + ph) + 0.3 * Math.sin(k * 1.9 + ph2) + 0.15 * Math.sin(k * 4.1));
+      const h = hMin + (hMax - hMin) * n, w = hw * (0.85 + 0.3 * Math.sin(k * 0.8 + ph2)); H.push(h); C.push(c);
+      for (let j = 0; j <= J; j++) {
+        const a = Math.PI * j / J, bump = 1 + 0.12 * Math.sin(j * 2.7 + k * 1.3) + 0.08 * Math.sin(k * 3.7 + j);
+        const lo = -Math.cos(a) * w * (j === 0 || j === J ? 1 : bump), up = Math.sin(a) * h * bump - 0.35;
+        pos.push(c.x + c.rx * side * lo, c.y + up, c.z + c.rz * side * lo);
+        const fl = flesh * scDeep_ss(0.3, 0.9, Math.sin(k * 0.37 + ph + j * 0.4)), bo = scDeep_ss(0.55, 1, Math.sin(a)) * (0.5 + 0.5 * Math.sin(k * 0.9 + ph));
+        tc.copy(cS).lerp(cB, bo * 0.7).lerp(cF, fl); const mm = 0.85 + 0.2 * Math.sin(k * 5.1 + j * 1.7); col.push(tc.r * mm, tc.g * mm, tc.b * mm);
+      }
+    }
+    for (let k = 0; k < m; k++) for (let j = 0; j < J; j++) { const a0 = k * (J + 1) + j, b0 = a0 + J + 1; if (side > 0) idx.push(a0, a0 + 1, b0, b0, a0 + 1, b0 + 1); else idx.push(a0, b0, a0 + 1, b0, b0 + 1, a0 + 1); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
+    out.push({ g });
+    // knuckled vertebrae on the crest, irregularly spaced; fused flesh lumps; glowing vein + pustules facing the road
+    let k = Math.floor(rnd() * 3);
+    while (k < m) {
+      const c = C[k], h = H[k], s = 0.55 + rnd() * 0.5, top = c.y + h - 0.45;
+      out.push({ g: scDeep_sphere(1, 9, 6), m: scDeep_mat(c.x, top, c.z, rnd() * 0.4, c.a + rnd(), rnd() * 0.4, s * 1.5, s * 0.75, s * 1.1), c: 0xb0a88c });
+      out.push({ g: new THREE.ConeGeometry(0.28 * s + 0.1, 1.2 + rnd() * 1.4, 5), m: scDeep_mat(c.x, top + 0.7, c.z, -0.5 - rnd() * 0.4, c.a, side * (rnd() - 0.5) * 0.5), c: 0xc8c0a4 });
+      if (rnd() < flesh) out.push({ g: scDeep_sphere(1, 8, 6), m: scDeep_mat(c.x + c.rx * side * hw * 0.5, c.y + h * 0.45, c.z + c.rz * side * hw * 0.5, rnd(), rnd() * 6, rnd(), 0.7 + rnd() * 0.5, 0.5 + rnd() * 0.4, 0.8 + rnd() * 0.5), c: 0x5a3a40 });
+      k += 2 + Math.floor(rnd() * 3);
+    }
+    const vein = []; for (let q = 0; q <= m; q += 2) { const c = C[q], lo = -hw * 0.8, up = H[q] * (0.4 + 0.15 * Math.sin(q * 0.9 + ph)); vein.push([c.x + c.rx * side * lo, c.y + up, c.z + c.rz * side * lo]); }
+    if (vein.length > 2) glowOut.push({ g: scDeep_limb(vein, () => 0.07, { c: 0xffffff, n: Math.min(120, vein.length * 3), rad: 4 }), c: null });
+    for (let q = 0; q < m; q += 2 + Math.floor(rnd() * 3)) { const c = C[q], lo = -hw * (0.7 + rnd() * 0.2), up = H[q] * (0.25 + rnd() * 0.5); glowOut.push({ g: scDeep_sphere(0.16 + rnd() * 0.2, 7, 5), m: scDeep_mat(c.x + c.rx * side * lo, c.y + up, c.z + c.rz * side * lo), c: 0xffffff }); }
+  };
   // ===== r2: tunnels (solid side walls + roof), guard rails on the dangerous outside edges =====
   const inTunnel = (t, pad) => { t -= Math.floor(t); for (const u of scDeep_TUNNELS) if (t >= u[0] - (pad || 0) && t <= u[1] + (pad || 0)) return true; return false; };
   {
-    const bones = [];
+    const bones = [], lairSlime = [];
     for (const [ta, tb, kind] of scDeep_TUNNELS) {
       const len = (tb - ta) * L, n = Math.max(4, Math.round(len / 6));
       for (const sd of [-1, 1]) { // walls: seg colliders along the edge + stone wall boxes + a glowing glyph band inside
@@ -7096,27 +7198,37 @@ function scDeep_build(root, api) {
         for (let i = 1; i <= n; i++) {
           const p = F(ta + (tb - ta) * i / n, sd * (HW + 1));
           colliders.push({ kind: 'seg', ax: prev.x, az: prev.z, bx: p.x, bz: p.z, r: 0.9, top: Math.max(prev.y, p.y) + 7 });
-          const mx = (prev.x + p.x) / 2, mz = (prev.z + p.z) / 2, my = Math.min(prev.y, p.y), sl = Math.hypot(p.x - prev.x, p.z - prev.z) + 0.5;
-          const ya = Math.atan2(p.x - prev.x, p.z - prev.z), ox = p.rx * sd * 0.7, oz = p.rz * sd * 0.7;
-          stone.push({ g: BOX, m: scDeep_mat(mx + ox, my - 0.6, mz + oz, 0, ya, 0, 1.6, 6.8 + (i % 3 === 0 ? 1.2 : 0), sl), c: sc(), uv: 0.8 });
-          glyph.push({ g: GLY, m: scDeep_mat(mx - ox * 0.08, my + 2.2, mz - oz * 0.08, 0, ya, 0, 0.12, 0.35, sl * 0.8), c: 0xffffff });
-          if (i % 2 === 0) glyph.push({ g: GLY, m: scDeep_mat(mx - ox * 0.08, my + 3.4, mz - oz * 0.08, 0, ya, 0.6, 0.12, 0.9, 0.9), c: 0xffffff });
           prev = p;
         }
+        ridge(ta, tb, sd, HW + 1.9, 1.05, 1.5, 3.5, kind === 'arcade' ? 0.6 : 0.25, bones, glyph); // r6b: organic bony/fleshy ridge, no modules
       }
-      if (kind === 'arcade') { // ribbed stone arches, partly roofed with fallen slabs
-        const na = Math.max(3, Math.round(len / 9));
+      if (kind === 'arcade') { // r6: the LAIR (魔窟): a living cave throat. Cartilage ribs, flesh fused into stone, stalactite teeth,
+        // glowing pustules, dripping slime, and a toothed maw at the mouth. Nothing comes below 8 m over the road; the
+        // collision is still just the wall segments at the road edge.
+        const na = Math.max(3, Math.round(len / 8)), R = HW + 2.2, crown = 7.5 + R;
+        const fleshC = [0x4a3a3e, 0x3e4a40, 0x5a3a40, 0x34443a], toothC = 0xd8d0b0;
+        const arch = (t, Rr, lift, wob) => { const pts = []; for (let k = 0; k <= 8; k++) { const a = Math.PI * k / 8, w = Math.sin(k * 2.1 + wob) * 0.9, lat = -Math.cos(a) * Rr * (1 + 0.05 * Math.sin(k * 3 + wob)), y = (k === 0 || k === 8) ? -1.2 : 6 + Math.sin(a) * (crown + lift - 6) + w; const q = F(t + w * 0.4 / L, lat); pts.push([q.x, q.y + y, q.z]); } return pts; };
         for (let i = 0; i <= na; i++) {
-          const t = ta + (tb - ta) * i / na, p = F(t, 0), R = HW + 1.8;
-          for (const sd of [-1, 1]) { const q = F(t, sd * R); stone.push({ g: BOX, m: scDeep_mat(q.x, q.y - 0.6, q.z, 0, p.a, sd * 0.04, 2.6, 8.4, 2.6), c: sc() }); }
-          const lean = (rnd() - 0.5) * 0.12;
-          stone.push({ g: new THREE.TorusGeometry(R, 1.25, 6, 18, Math.PI), m: scDeep_mat(p.x, p.y + 7.6, p.z, lean, p.a + Math.PI / 2, 0).multiply(scDeep_mat(0, 0, 0, 0, Math.PI / 2, 0)), c: sc() });
-          glyph.push({ g: new THREE.TorusGeometry(1.6, 0.22, 6, 14), m: scDeep_mat(p.x, p.y + 7.6 + R - 0.4, p.z, lean, p.a, 0), c: 0xffffff });
-          if (i < na && rnd() < 0.55) { // a roof slab between this arch and the next (ruined: some missing, some tilted)
-            const q = F(t + (tb - ta) / na * 0.5, (rnd() - 0.5) * 8);
-            stone.push({ g: BOX, m: scDeep_mat(q.x, q.y + 7.6 + R * 0.93, q.z, (rnd() - 0.5) * 0.2, q.a, (rnd() - 0.5) * 0.3, 7 + rnd() * 5, 1.2, (tb - ta) / na * L * 0.95), c: sc() });
+          const t = ta + (tb - ta) * i / na, p = F(t, 0);
+          bones.push({ g: scDeep_limb(arch(t, R, 0, i * 1.7), (u) => 1.55 - 0.75 * Math.sin(u * Math.PI) + 0.25 * Math.sin(u * 21 + i), { c: 0x3c4a40, c2: 0x5a3c42, n: 30, rad: 7 }) });
+          for (const sd of [-1, 1]) for (let k = 0; k < 2; k++) { // flesh fused into the stone at the rib feet
+            const q = F(t + (rnd() - 0.5) * 3 / L, sd * (HW + 3.0 + rnd() * 1.2)), rr = 1.2 + rnd() * 0.9;
+            bones.push({ g: scDeep_sphere(1, 9, 7), m: scDeep_mat(q.x, q.y + 0.4 + k * 2.2, q.z, rnd(), rnd() * 6, rnd(), rr, rr * (0.8 + rnd() * 0.5), rr), c: fleshC[Math.floor(rnd() * 4)] });
           }
+          if (i < na) { // ceiling between ribs: a warped slab, stalactite teeth, slime strands
+            const tm = t + (tb - ta) / na * 0.5, q = F(tm, (rnd() - 0.5) * 6);
+            stone.push({ g: abox(), m: scDeep_mat(q.x, q.y + crown - 0.6, q.z, (rnd() - 0.5) * 0.25, q.a, (rnd() - 0.5) * 0.3, 9 + rnd() * 6, 1.6, (tb - ta) / na * L * 0.95), c: sc() });
+            for (let k = 0; k < 5; k++) { const qq = F(tm + (rnd() - 0.5) * 6 / L, (rnd() * 2 - 1) * R * 0.8), ln = 3 + rnd() * 4; bones.push({ g: new THREE.ConeGeometry(0.5 + rnd() * 0.6, ln, 6), m: scDeep_mat(qq.x, qq.y + crown - 1 - ln / 2, qq.z, Math.PI + (rnd() - 0.5) * 0.3, 0, (rnd() - 0.5) * 0.3), c: k % 2 ? 0x56665a : 0x6a5a5a }); }
+            for (let k = 0; k < 3; k++) { const qq = F(tm + (rnd() - 0.5) * 5 / L, (rnd() * 2 - 1) * R * 0.7), y0 = qq.y + crown - 1.5, ln = 3 + rnd() * 3; lairSlime.push({ g: scDeep_limb([[qq.x, y0, qq.z], [qq.x + 0.2, y0 - ln * 0.5, qq.z], [qq.x - 0.1, y0 - ln, qq.z + 0.1]], (u) => 0.09 * (1 - u * 0.5) + (u > 0.9 ? 0.1 : 0), { c: 0x7aff9a, n: 6, rad: 4, wave: { dir: [1, 0, 0.5], ph: k + i, amp: 0.4, pw: 1.5 } }) }); }
+          }
+          for (const sd of [-1, 1]) for (let k = 0; k < 3; k++) { const q = F(t + (rnd() - 0.5) * 6 / L, sd * (HW + 1.0)); glyph.push({ g: scDeep_sphere(0.22 + rnd() * 0.22, 7, 5), m: scDeep_mat(q.x, q.y + 1.2 + rnd() * 5, q.z), c: 0xffffff }); } // glowing pustules
         }
+        // the MAW at the entrance: a thick lip, fangs from above (high), teeth from the ground at the edges, two eyes
+        const tl = ta - 1.5 / L, lip = arch(tl, R + 1.4, 1.5, 9);
+        bones.push({ g: scDeep_limb(lip, (u) => 2.6 - 0.8 * Math.sin(u * Math.PI) + 0.4 * Math.sin(u * 13), { c: 0x3a2e32, c2: 0x6a3a40, n: 34, rad: 8 }) });
+        for (let k = 0; k < 11; k++) { const lat = (k / 10 - 0.5) * 2 * R * 0.78, q = F(tl, lat), top = crown + 0.5 - Math.abs(lat) * 0.25, ln = 4 + rnd() * 4 - Math.abs(lat) * 0.12; bones.push({ g: new THREE.ConeGeometry(0.55 + rnd() * 0.35, ln, 6), m: scDeep_mat(q.x, q.y + top - ln / 2, q.z, Math.PI + 0.15, q.a, (rnd() - 0.5) * 0.25), c: toothC }); }
+        for (const sd of [-1, 1]) for (let k = 0; k < 4; k++) { const q = F(tl + (rnd() - 0.5) * 2 / L, sd * (HW + 2.2 + k * 0.9)), ln = 3 + rnd() * 3; bones.push({ g: new THREE.ConeGeometry(0.45 + rnd() * 0.3, ln, 6), m: scDeep_mat(q.x, q.y + ln / 2 - 0.3, q.z, 0, q.a, -sd * (0.08 + rnd() * 0.1)), c: toothC }); } // tips stay >= 1 m off the road
+        for (const sd of [-1, 1]) { const q = F(tl - 1 / L, sd * 6); glyph.push({ g: scDeep_sphere(1.0, 10, 8), m: scDeep_mat(q.x, q.y + crown + 3.5, q.z, 0, q.a, 0, 1.3, 0.6, 0.6), c: 0xffffff }); } // the maw's eyes
       } else { // the ribcage of some leviathan, spine overhead
         const nr = Math.max(4, Math.round(len / 6)), spine = [];
         for (let i = 0; i <= nr; i++) {
@@ -7133,7 +7245,6 @@ function scDeep_build(root, api) {
         for (const sd of [-1, 1]) { const q = F(ta - 0.004, sd * (HW + 3)); bones.push({ g: new THREE.ConeGeometry(1.3, 13, 7), m: scDeep_mat(q.x, q.y + 5, q.z, 0.25, q.a, -sd * 0.35), c: 0xd8d6b8 }); }
       }
     }
-    if (bones.length) root.add(new THREE.Mesh(scDeep_merge(bones), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x141a12 })));
     // guard rails: low glowing parapets on the OUTSIDE of tight bends (and none inside the tunnels)
     const N = Math.floor(L / 5);
     let run = null;
@@ -7142,10 +7253,8 @@ function scDeep_build(root, api) {
       for (let i = 1; i < run.length; i++) {
         const a = run[i - 1], b = run[i];
         colliders.push({ kind: 'seg', ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.6, top: Math.max(a.y, b.y) + 1.5 });
-        const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, my = Math.min(a.y, b.y), sl = Math.hypot(b.x - a.x, b.z - a.z) + 0.3, ya = Math.atan2(b.x - a.x, b.z - a.z);
-        stone.push({ g: BOX, m: scDeep_mat(mx, my - 0.4, mz, 0, ya, 0, 1.1, 1.9, sl), c: 0x60746a });
-        glyph.push({ g: GLY, m: scDeep_mat(mx, my + 1.55, mz, 0, ya, 0, 0.5, 0.12, sl * 0.92), c: 0xffffff });
       }
+      ridge(run[0].t, run[run.length - 1].t, run[0].side, HW + 1.6, 0.75, 1.0, 1.9, 0.12, bones, glyph); // r6b: an irregular bony parapet
       run = null;
     };
     for (let i = 0; i <= N; i++) {
@@ -7155,11 +7264,13 @@ function scDeep_build(root, api) {
       const danger = (R < 85 || (R < 130 && grade > 0.12)) && !inTunnel(t, 0.006) && t > 0.03 && t < 0.97;
       if (!danger) { flush(); continue; }
       const side = dh > 0 ? 1 : -1; // heading angle increasing = turning left, so the outside is +lateral (right)
-      const p = F(t, side * (HW + 1.3)); p.side = side;
+      const p = F(t, side * (HW + 1.3)); p.side = side; p.t = t;
       if (run && run[0].side !== side) flush();
       (run || (run = [])).push(p);
     }
     flush();
+    if (bones.length) root.add(new THREE.Mesh(scDeep_merge(bones), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x141a12 })));
+    if (lairSlime.length) root.add(new THREE.Mesh(scDeep_merge(lairSlime, true), scDeep_waveMat('lairSlime', 0.5, 1.6, { basic: true, transparent: true, opacity: 0.5 })));
   }
 
   // ===== r2: Cthulhu's warning drop: a head rises beside the road AHEAD of the player, then drops an idol =====
@@ -7732,7 +7843,7 @@ function scDeep_build(root, api) {
       ag.add(new THREE.Mesh(scDeep_merge(ap), dm)); arms.push({ ag, sx });
     }
     // the pit it rises from: a ring of tilted slabs
-    for (let k = 0; k < 14; k++) { const a = k / 14 * 6.283, x = DG.x + Math.cos(a) * 20, z = DG.z + Math.sin(a) * 18; stone.push({ g: BOX, m: scDeep_mat(x, gh(x, z) - 2, z, (Math.random() - 0.5) * 0.5, a, 0.4 * Math.sin(a * 3), 7, 5 + Math.random() * 6, 3), c: 0x34443a }); }
+    for (let k = 0; k < 14; k++) { const a = k / 14 * 6.283, x = DG.x + Math.cos(a) * 20, z = DG.z + Math.sin(a) * 18; stone.push({ g: abox(), m: scDeep_mat(x, gh(x, z) - 2, z, (Math.random() - 0.5) * 0.5, a, 0.4 * Math.sin(a * 3), 7, 5 + Math.random() * 6, 3), c: 0x34443a }); }
     colliders.push({ kind: 'circle', x: DG.x, z: DG.z, r: 16, top: DGy + 90 });
     let hyaw = 0;
     upd.push((dt, time) => {
@@ -7796,15 +7907,15 @@ function scDeep_build(root, api) {
       const p = F(t, 0), y = p.y, M = scDeep_mat(p.x, y, p.z, 0, p.a, 0), X = HW + 8;
       for (const sd of [-1, 1]) {
         const pm = M.clone().multiply(scDeep_mat(sd * X, -1.5, 0, 0, 0, 0, 1, 1, 1, -sd * 0.06, 0));
-        stone.push({ g: BOX, m: pm.clone().multiply(scDeep_mat(0, 0, 0, 0, 0, 0, 6.5, 30, 6.5)), c: 0x3c4c42, uv: 2.5 });
-        stone.push({ g: BOX, m: pm.clone().multiply(scDeep_mat(0, 19, -3.5, 0, 0, 0, 5.4, 1.4, 1.2)), c: 0x26302a }); // carved brow
+        stone.push({ g: tower().g, m: pm.clone().multiply(scDeep_mat(0, 0, 0, 0, 0, 0, 7.5, 44, 7.5)), c: 0x3c4c42, uv: 2.5 });
+        stone.push({ g: abox(), m: pm.clone().multiply(scDeep_mat(0, 19, -3.5, 0, 0, 0, 5.4, 1.4, 1.2)), c: 0x26302a }); // carved brow
         for (let k = 0; k < 5; k++) stone.push({ g: new THREE.ConeGeometry(0.42, 5.5, 4), m: pm.clone().multiply(scDeep_mat(-2 + k, 13.6, -3.55, Math.PI, 0, 0)), c: 0x26302a }); // tentacle beard
         idolEyeM.push(pm.clone().multiply(scDeep_mat(-1.25, 17.4, -3.5)), pm.clone().multiply(scDeep_mat(1.25, 17.4, -3.5)));
         addGlyphs(pm.clone().multiply(scDeep_mat(0, 0, 0, 0, Math.PI, 0)), 6.5, 12, 6.5, 4);
         colliders.push({ kind: 'circle', x: p.x + p.rx * sd * X, z: p.z + p.rz * sd * X, r: 4.3, top: y + 30 });
       }
       const W = 2 * X + 12;
-      for (let k = 0; k < 3; k++) stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 27 + k * 3.1, 0, 0, 0, 0, W - k * 9, 3.2, 8 - k)), c: k % 2 ? 0x34443a : 0x3e4e44, uv: 3 });
+      for (let k = 0; k < 3; k++) stone.push({ g: abox(), m: M.clone().multiply(scDeep_mat(0, 27 + k * 3.1, 0, 0, 0, 0, W - k * 9, 3.2, 8 - k)), c: k % 2 ? 0x34443a : 0x3e4e44, uv: 3 });
       for (const sd of [-1, 1]) stone.push({ g: new THREE.ConeGeometry(1.7, 10, 5), m: M.clone().multiply(scDeep_mat(sd * (W / 2 - 7), 38, 0, 0, 0, -sd * 0.45)), c: 0x26302a });
       glyph.push({ g: new THREE.TorusGeometry(3.2, 0.35, 6, 20), m: M.clone().multiply(scDeep_mat(0, 31, -4.3)), c: 0xffffff });
       idolEyeM.push(M.clone().multiply(scDeep_mat(-1.3, 31.6, -4.5)), M.clone().multiply(scDeep_mat(1.3, 31.6, -4.5)));
@@ -7815,13 +7926,13 @@ function scDeep_build(root, api) {
       const p = F(t, sd * (HW + 10)), y = gh(p.x, p.z) - 0.4, rp = F(t, 0), yaw = Math.atan2(rp.x - p.x, rp.z - p.z);
       if (!clear(p.x, p.z, 0) && tq(p.x, p.z).dist < HW + 6) return;
       const M = scDeep_mat(p.x, y, p.z, 0, yaw, 0);
-      for (let k = 0; k < 3; k++) stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, k * 1.1, -k * 0.6, 0, 0, 0, 7 - k * 1.5, 1.1, 7 - k * 1.5)), c: 0x3e4e44 });
+      for (let k = 0; k < 3; k++) stone.push({ g: abox(), m: M.clone().multiply(scDeep_mat(0, k * 1.1, -k * 0.6, 0, 0, 0, 7 - k * 1.5, 1.1, 7 - k * 1.5)), c: 0x3e4e44 });
       stone.push({ g: scDeep_sphere(1, 12, 8), m: M.clone().multiply(scDeep_mat(0, 5.6, -0.8, 0.15, 0, 0, 2.3, 2.6, 1.9)), c: 0x34443a });
       stone.push({ g: scDeep_sphere(1, 12, 8), m: M.clone().multiply(scDeep_mat(0, 8.9, -0.3, -0.25, 0, 0, 1.7, 2.0, 1.9)), c: 0x2e3c34 });
       for (let k = 0; k < 6; k++) stone.push({ g: new THREE.ConeGeometry(0.3, 2.6, 4), m: M.clone().multiply(scDeep_mat(-1 + k * 0.4, 6.9, 1.2, Math.PI - 0.2, 0, 0)), c: 0x26302a });
-      for (const s2 of [-1, 1]) stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(s2 * 2.4, 7, -1.6, 0, s2 * 0.4, s2 * 0.6, 3, 2.4, 0.4)), c: 0x2a362e });
+      for (const s2 of [-1, 1]) stone.push({ g: abox(), m: M.clone().multiply(scDeep_mat(s2 * 2.4, 7, -1.6, 0, s2 * 0.4, s2 * 0.6, 3, 2.4, 0.4)), c: 0x2a362e });
       idolEyeM.push(M.clone().multiply(scDeep_mat(-0.65, 9.3, 1.45)), M.clone().multiply(scDeep_mat(0.65, 9.3, 1.45)));
-      stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 0, 4.6, 0, 0, 0, 3.2, 1.3, 1.6)), c: 0x4a5a4c }); // altar
+      stone.push({ g: abox(), m: M.clone().multiply(scDeep_mat(0, 0, 4.6, 0, 0, 0, 3.2, 1.3, 1.6)), c: 0x4a5a4c }); // altar
       glyph.push({ g: GLY, m: M.clone().multiply(scDeep_mat(0, 1.35, 4.6, 0, 0, 0, 2.2, 0.08, 0.6)), c: 0xffffff });
     };
     [[0.935, 1], [0.955, -1], [0.985, 1], [0.045, -1], [0.71, -1], [0.725, 1], [0.765, -1], [0.79, 1], [0.15, 1], [0.21, -1], [0.55, 1], [0.66, -1]].forEach(([t, sd]) => idolAt(t, sd));
@@ -7833,9 +7944,9 @@ function scDeep_build(root, api) {
       for (let i = 0; i <= n; i++) for (const sd of [-1, 1]) {
         const t = ta + (tb - ta) * i / n; if (skipCol(t)) continue;
         const p = F(t, sd * (HW + 3.5)), y = p.y - 0.4, broken = rnd() < 0.16, h = broken ? 3 + rnd() * 3 : 10 + rnd() * 1.5;
-        stone.push({ g: BOX, m: scDeep_mat(p.x, y, p.z, 0, p.a, 0, 3.2, 0.9, 3.2), c: 0x4a5a4c });
-        stone.push({ g: CYL, m: scDeep_mat(p.x, y + 0.8, p.z, broken ? (rnd() - 0.5) * 0.3 : 0, p.a, broken ? (rnd() - 0.5) * 0.3 : 0, 1.3, h, 1.3), c: sc(), uv: 1.2 });
-        if (!broken) { stone.push({ g: BOX, m: scDeep_mat(p.x, y + 0.8 + h, p.z, 0, p.a, 0, 3.4, 1.1, 3.4), c: 0x3e4e44 }); if (i % 3 === 0) glyph.push({ g: GLY, m: scDeep_mat(p.x - p.rx * sd * 1.32, y + 4, p.z - p.rz * sd * 1.32, 0, p.a + Math.PI / 2, 0, 0.1, 1.6, 0.4), c: 0xffffff }); }
+        stone.push({ g: abox(), m: scDeep_mat(p.x, y, p.z, 0, p.a, 0, 3.2, 0.9, 3.2), c: 0x4a5a4c });
+        stone.push({ g: vcol(), m: scDeep_mat(p.x, y + 0.8, p.z, broken ? (rnd() - 0.5) * 0.3 : 0, p.a, broken ? (rnd() - 0.5) * 0.3 : 0, 1.3, h, 1.3), c: sc(), uv: 1.2 });
+        if (!broken) { stone.push({ g: abox(), m: scDeep_mat(p.x, y + 0.8 + h, p.z, 0, p.a, 0, 3.4, 1.1, 3.4), c: 0x3e4e44 }); if (i % 3 === 0) glyph.push({ g: GLY, m: scDeep_mat(p.x - p.rx * sd * 1.32, y + 4, p.z - p.rz * sd * 1.32, 0, p.a + Math.PI / 2, 0, 0.1, 1.6, 0.4), c: 0xffffff }); }
         colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 1.5, top: y + h + 1 });
       }
     }
@@ -7843,15 +7954,15 @@ function scDeep_build(root, api) {
     for (const [t, sd] of [[0.94, -1], [0.72, 1], [0.03, 1]]) {
       const p = F(t, sd * (HW + 16)), y = gh(p.x, p.z) - 0.5, rp = F(t, 0), yaw = Math.atan2(p.x - rp.x, p.z - rp.z);
       if (tq(p.x, p.z).dist < HW + 10) continue;
-      for (let k = 0; k < 12; k++) stone.push({ g: BOX, m: scDeep_mat(p.x + Math.sin(yaw) * k * 1.3, y + k * 0.75, p.z + Math.cos(yaw) * k * 1.3, 0, yaw, 0, 9, 0.75 + k * 0.75, 1.4), c: k % 2 ? 0x4a5a4c : 0x44544a });
+      for (let k = 0; k < 12; k++) stone.push({ g: abox(), m: scDeep_mat(p.x + Math.sin(yaw) * k * 1.3, y + k * 0.75, p.z + Math.cos(yaw) * k * 1.3, 0, yaw, 0, 9, 0.75 + k * 0.75, 1.4), c: k % 2 ? 0x4a5a4c : 0x44544a });
     }
     // the relic chamber near the start: a shrine with an empty, still-glowing cradle
     {
       const p = F(0.972, -(HW + 18)), y = gh(p.x, p.z) - 0.4, rp = F(0.972, 0), yaw = Math.atan2(rp.x - p.x, rp.z - p.z), M = scDeep_mat(p.x, y, p.z, 0, yaw, 0);
-      for (let k = 0; k < 4; k++) stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, k * 0.9, 0, 0, 0, 0, 16 - k * 2.4, 0.9, 16 - k * 2.4)), c: 0x4a5a4c });
-      for (const [sx, sz] of [[-5, -5], [5, -5], [-5, 5], [5, 5]]) stone.push({ g: CYL, m: M.clone().multiply(scDeep_mat(sx, 3.6, sz, 0, 0, 0, 0.9, 9, 0.9)), c: 0x3e4e44 });
-      stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 12.6, 0, 0.05, 0, -0.06, 13, 1.4, 13)), c: 0x34443a });
-      stone.push({ g: BOX, m: M.clone().multiply(scDeep_mat(0, 3.6, 0, 0, 0, 0, 2.6, 1.6, 2.6)), c: 0x56665a }); // altar
+      for (let k = 0; k < 4; k++) stone.push({ g: abox(), m: M.clone().multiply(scDeep_mat(0, k * 0.9, 0, 0, 0, 0, 16 - k * 2.4, 0.9, 16 - k * 2.4)), c: 0x4a5a4c });
+      for (const [sx, sz] of [[-5, -5], [5, -5], [-5, 5], [5, 5]]) stone.push({ g: vcol(), m: M.clone().multiply(scDeep_mat(sx, 3.6, sz, 0, 0, 0, 0.9, 9, 0.9)), c: 0x3e4e44 });
+      stone.push({ g: abox(), m: M.clone().multiply(scDeep_mat(0, 12.6, 0, 0.05, 0, -0.06, 13, 1.4, 13)), c: 0x34443a });
+      stone.push({ g: abox(), m: M.clone().multiply(scDeep_mat(0, 3.6, 0, 0, 0, 0, 2.6, 1.6, 2.6)), c: 0x56665a }); // altar
       glyph.push({ g: new THREE.TorusGeometry(0.9, 0.12, 6, 18), m: M.clone().multiply(scDeep_mat(0, 5.4, 0, Math.PI / 2, 0, 0)), c: 0xffffff });
       for (let k = 0; k < 6; k++) glyph.push({ g: GLY, m: M.clone().multiply(scDeep_mat(Math.cos(k) * 7, 3.65, Math.sin(k) * 7, 0, k, 0, 1.2, 0.06, 0.25)), c: 0xffffff });
       addGlow(root, p.x, y + 6, p.z, 10, 0xc8ff50, 0.45);
@@ -7955,7 +8066,7 @@ function scDeep_build(root, api) {
   const pillars = scDeep_PILLARS.map(([t, sd]) => {
     const base = F(t, sd * (HW + 3.5)), Hh = HW + 3.5;
     const grp = new THREE.Group(); grp.position.set(base.x, base.y - 0.3, base.z); grp.rotation.y = base.a; root.add(grp);
-    const pg = scDeep_merge([{ g: CYL, m: scDeep_mat(0, 0, 0, 0, 0, 0, 1.55, Hh, 1.55), c: 0x56665a, uv: 1.5 }, { g: BOX, m: scDeep_mat(0, Hh, 0, 0, 0, 0, 3.6, 1.2, 3.6), c: 0x48584c }, { g: BOX, m: scDeep_mat(0, -0.2, 0, 0, 0, 0, 3.6, 1.0, 3.6), c: 0x48584c }]);
+    const pg = scDeep_merge([{ g: vcol(), m: scDeep_mat(0, 0, 0, 0, 0, 0, 1.55, Hh, 1.55), c: 0x56665a, uv: 1.5 }, { g: abox(), m: scDeep_mat(0, Hh, 0, 0, 0, 0, 3.6, 1.2, 3.6), c: 0x48584c }, { g: abox(), m: scDeep_mat(0, -0.2, 0, 0, 0, 0, 3.6, 1.0, 3.6), c: 0x48584c }]);
     const pm = new THREE.Mesh(pg, new THREE.MeshLambertMaterial({ map: scDeep_stoneTex(api), vertexColors: true })); grp.add(pm);
     const cracks = new THREE.Mesh(scDeep_merge(Array.from({ length: 9 }, (_, k) => ({ g: GLY, m: scDeep_mat(Math.cos(k * 2.1) * 1.56, 1 + k * Hh / 10, Math.sin(k * 2.1) * 1.56, 0, -k * 2.1, (k % 2 ? 0.7 : -0.6), 0.08, 2.2, 0.08), c: 0xffffff }))), new THREE.MeshBasicMaterial({ color: 0xff4a20, fog: false }));
     cracks.visible = false; grp.add(cracks);
@@ -8251,6 +8362,47 @@ function scDeep_build(root, api) {
   // the relic toast + chip once per race
   let relicSaid = false;
   const relicStep = (fx) => { if (relicSaid || !fx.player) return; relicSaid = true; fx.toast(fx.player, 'YOU STOLE THE RELIC: ESCAPE THE TEMPLE!', '#d8ff60'); fx.status && fx.status('relic', '◈ RELIC', '#d8ff60'); };
+
+  // ======================= r6: THE SKYLINE OF R'LYEH (silhouettes through the fog) =======================
+  // Its own merged mesh with a long fog range, so the 60-150 m spires and the two citadels loom out of the murk.
+  {
+    const sky = [], skyCols = [0x2a3a32, 0x22322c, 0x34443a, 0x1e2a24];
+    const SPV = Array.from({ length: 8 }, (_, i) => { const r = scDeep_rng(300 + i); return scDeep_aprism({ round: i % 2 === 0, n: 7, rj: 0.3, seg: 16, taper: 0.06 + r() * 0.18, twist: (r() - 0.5) * 2.6, leanX: (r() - 0.5) * 1.6, leanZ: (r() - 0.5) * 1.0, leanP: 2.1, swell: (u) => 1 + 0.16 * Math.sin(u * 13 + i) * (1 - u) + 0.1 * Math.sin(u * 29 + i), noise: 0.06, ph: i }, r); });
+    const spire = (x, z, h, w, d) => sky.push({ g: SPV[Math.floor(rnd() * SPV.length)], m: scDeep_mat(x, gh(x, z) - 4, z, (rnd() - 0.5) * 0.12, rnd() * 6, (rnd() - 0.5) * 0.12, w, h, d), c: skyCols[Math.floor(rnd() * 4)], uv: h / 20 });
+    // a ring of towering spires beyond the road, mostly outside the loop (the colossus keeps the infield)
+    let n = 0;
+    for (let i = 0; i < 120 && n < 26; i++) {
+      const t = rnd(), lat = -(HW + 45 + rnd() * 150), p = F(t, lat);
+      if (tq(p.x, p.z).dist < HW + 40 || inLane(p.x, p.z) || inLaneC1(p.x, p.z)) continue;
+      spire(p.x, p.z, 60 + rnd() * 90, 10 + rnd() * 12, 9 + rnd() * 10); n++;
+    }
+    // CITADEL 1 (east, behind Dagon): stacked tilted masses, a crown of spires, and Cthulhu's tomb door, ajar, leaking green light
+    const C1 = C1P, c1y = gh(C1.x, C1.z) - 6, face1 = Math.atan2(F(0.52, 0).x - C1.x, F(0.52, 0).z - C1.z);
+    const M1 = scDeep_mat(C1.x, c1y, C1.z, 0, face1, 0);
+    let yb = 0;
+    [[110, 26, 90, 0.06, -0.04], [78, 30, 64, -0.08, 0.07], [52, 24, 44, 0.1, 0.05]].forEach(([w, h, d, rx, rz], k) => { sky.push({ g: abox(), m: M1.clone().multiply(scDeep_mat((k - 1) * 4, yb, -k * 3, rx, k * 0.35, rz, w, h + 4, d)), c: skyCols[k] }); yb += h * 0.92; });
+    for (let k = 0; k < 11; k++) { const a = Math.PI * (1.05 + 0.9 * k / 10), rr = 32 + rnd() * 26; sky.push({ g: SPV[k % SPV.length], m: M1.clone().multiply(scDeep_mat(Math.cos(a) * rr, -2, Math.sin(a) * rr - 8, (rnd() - 0.5) * 0.25, rnd() * 6, (rnd() - 0.5) * 0.25, 12 + rnd() * 8, 90 + rnd() * 70, 11 + rnd() * 8)), c: skyCols[k % 4] }); }
+    // the tomb door: two leaning posts that are not parallel, a lintel at a wrong angle, the vast slab door swung open and tilted
+    const dz = 18, DW = 30, DH = 40;
+    for (const sd of [-1, 1]) sky.push({ g: abox(), m: M1.clone().multiply(scDeep_mat(sd * (DW / 2 + 3), yb - 2, dz, 0, sd * 0.1, -sd * (0.08 + 0.05 * sd), 7, DH + 6, 7)), c: 0x1e2a24 });
+    sky.push({ g: abox(), m: M1.clone().multiply(scDeep_mat(0, yb + DH + 2, dz, 0.05, 0.1, 0.13, DW + 16, 7, 9)), c: 0x2a3a32 });
+    sky.push({ g: abox(), m: M1.clone().multiply(scDeep_mat(-DW / 2, yb - 1, dz + 1, -0.17, -0.62, 0.05, 1, 1, 1).multiply(scDeep_mat(DW / 2 * 0.98, 0, 0, 0, 0, 0, DW * 0.98, DH, 3))), c: 0x34443a }); // the door slab, hinged at the left, ajar
+    for (let k = 0; k < 9; k++) glyph.push({ g: GLY, m: M1.clone().multiply(scDeep_mat((k - 4) * 3.2, yb + DH + 3, dz - 4.6, 0, 0, k % 2 ? 0.5 : -0.4, 1.2, 2.8, 0.5)), c: 0xffffff });
+    const doorG = new THREE.Group(); doorG.position.set(C1.x, c1y, C1.z); doorG.rotation.y = face1; root.add(doorG);
+    const leak = new THREE.Mesh(new THREE.PlaneGeometry(DW * 0.9, DH * 0.95).translate(0, yb + DH / 2, dz - 0.5), new THREE.MeshBasicMaterial({ color: 0x5aff7a, transparent: true, opacity: 0.75, fog: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    doorG.add(leak);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(8, 22, 140, 16, 1, true).translate(0, 70, 0), new THREE.MeshBasicMaterial({ color: 0x40ff70, transparent: true, opacity: 0.06, fog: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    beam.position.set(0, yb + DH * 0.6, dz + 26); beam.rotation.x = 0.55; doorG.add(beam);
+    const dg1 = addGlow(doorG, 0, yb + DH * 0.5, dz + 6, 70, 0x50ff70, 0.55); dg1.far = true;
+    upd.push((dt, time) => { const k = 0.75 + 0.25 * Math.sin(time * 0.8) * Math.sin(time * 2.3); leak.material.opacity = 0.6 * k + 0.15; beam.material.opacity = 0.045 + 0.03 * k; dg1.k = k; });
+    // CITADEL 2 (north-west): a smaller crown of spires on a tilted mass, a glyph ring glowing at its heart
+    const C2 = F(0.17, -(HW + 175)), c2y = gh(C2.x, C2.z) - 6, M2 = scDeep_mat(C2.x, c2y, C2.z, 0.05, rnd() * 6, -0.06);
+    sky.push({ g: abox(), m: M2.clone().multiply(scDeep_mat(0, 0, 0, 0, 0, 0, 70, 34, 60)), c: skyCols[1] });
+    for (let k = 0; k < 8; k++) { const a = k / 8 * 6.283, rr = 18 + rnd() * 16; sky.push({ g: SPV[(k + 3) % SPV.length], m: M2.clone().multiply(scDeep_mat(Math.cos(a) * rr, 10, Math.sin(a) * rr, (rnd() - 0.5) * 0.3, rnd() * 6, (rnd() - 0.5) * 0.3, 10 + rnd() * 8, 70 + rnd() * 60, 10 + rnd() * 6)), c: skyCols[k % 4] }); }
+    glyph.push({ g: new THREE.TorusGeometry(9, 0.8, 6, 24), m: M2.clone().multiply(scDeep_mat(0, 42, 0, 0.4, 0, 0.2)), c: 0xffffff });
+    const skyMat = scDeep_hook(new THREE.MeshLambertMaterial({ map: scDeep_stoneTex(api), vertexColors: true, emissive: 0x050c08 }), 'skyline', '', 2.4);
+    root.add(new THREE.Mesh(scDeep_merge(sky), skyMat));
+  }
 
   // ===== merged ruins meshes =====
   if (stone.length) {
@@ -10480,6 +10632,660 @@ worldRegisterScene({
   build: scHel_build
 });
 
+// ======================= parts/scene_alien.js =======================
+// scene_alien.js (v6.6): grotesque crushable creatures + background horrors for the built-in "Alien Pass" map.
+// Road creatures (bloated many-eyed crawlers, skinless ribbed slugs, pustule brood sacs, eyeball spiders): with nitro you
+// burst them (chunks, eyeballs, slime decals, wet crunch + shriek, +50), without nitro they block you like a rock, recoil
+// and screech. Background: a colossal rotting carcass whose ribs arch over the road, a hive wall of glowing eggs, and
+// writhing eye-stalks on the horizon. Everything here is private (scAln_ prefix); public effect: worldExtendScene('alien').
+
+const scAln_U = { value: 0 };                                    // shared shader clock
+const scAln_E = new THREE.Euler(), scAln_Q = new THREE.Quaternion(), scAln_P = new THREE.Vector3(), scAln_S = new THREE.Vector3();
+const scAln_M4 = new THREE.Matrix4(), scAln_V = new THREE.Vector3();
+const scAln_RIBS = [0.866, 0.912];                               // carcass ribcage over the road (t range)
+const scAln_HIVE = [0.012, 0.085];                               // hive wall beside the start straight (t range)
+const scAln_dbg = { blind: 0 };
+const scAln_KIND = ['BLOATER', 'FLESH SLUG', 'BROOD SAC', 'EYE SPIDER'];
+
+function scAln_rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function scAln_h3(x, y, z) { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); }
+function scAln_noise(x, y, z) { // cheap smooth-ish value noise
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = x - ix, fy = y - iy, fz = z - iz;
+  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
+  const L = (a, b, k) => a + (b - a) * k, h = scAln_h3;
+  return L(L(L(h(ix, iy, iz), h(ix + 1, iy, iz), u), L(h(ix, iy + 1, iz), h(ix + 1, iy + 1, iz), u), v),
+    L(L(h(ix, iy, iz + 1), h(ix + 1, iy, iz + 1), u), L(h(ix, iy + 1, iz + 1), h(ix + 1, iy + 1, iz + 1), u), v), w);
+}
+function scAln_mat(x, y, z, rx, ry, rz, sx, sy, sz) {
+  scAln_E.set(rx || 0, ry || 0, rz || 0, 'YXZ'); scAln_Q.setFromEuler(scAln_E);
+  return new THREE.Matrix4().compose(scAln_P.set(x, y, z), scAln_Q, scAln_S.set(sx == null ? 1 : sx, sy == null ? (sx == null ? 1 : sx) : sy, sz == null ? (sx == null ? 1 : sx) : sz));
+}
+
+// merge parts into one non-indexed geometry with: colour (c), glow (gl), and a motion attribute (w) evaluated per vertex on
+// the transformed position: w(x, y, z, nx, ny, nz) -> [dx, dy, dz, phase] (displacement amplitude), f = motion frequency.
+// Optional per-part 'bump' = radial noise amplitude (applied along the normal before colouring).
+function scAln_merge(parts) {
+  let cnt = 0;
+  const gs = parts.map((p) => { const g = p.g.index ? p.g.toNonIndexed() : p.g; if (!g.attributes.normal) g.computeVertexNormals(); cnt += g.attributes.position.count; return g; });
+  const P = new Float32Array(cnt * 3), N = new Float32Array(cnt * 3), C = new Float32Array(cnt * 3), W = new Float32Array(cnt * 4), FG = new Float32Array(cnt * 2);
+  const v = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3(), col = new THREE.Color(), I4 = new THREE.Matrix4();
+  let o = 0;
+  parts.forEach((p, k) => {
+    const g = gs[k], m = p.m || I4, pa = g.attributes.position, na = g.attributes.normal; nm.getNormalMatrix(m);
+    if (typeof p.c !== 'function') col.set(p.c == null ? 0xffffff : p.c);
+    for (let i = 0; i < pa.count; i++, o++) {
+      v.fromBufferAttribute(pa, i); n.fromBufferAttribute(na, i);
+      if (p.bump) { const b = (scAln_noise(v.x * p.bf + 7, v.y * p.bf, v.z * p.bf) - 0.5) * 2 * p.bump; v.addScaledVector(n, b); }
+      v.applyMatrix4(m); n.applyMatrix3(nm).normalize();
+      P[o * 3] = v.x; P[o * 3 + 1] = v.y; P[o * 3 + 2] = v.z; N[o * 3] = n.x; N[o * 3 + 1] = n.y; N[o * 3 + 2] = n.z;
+      if (typeof p.c === 'function') col.set(p.c(v.x, v.y, v.z));
+      C[o * 3] = col.r; C[o * 3 + 1] = col.g; C[o * 3 + 2] = col.b;
+      const w = p.w ? p.w(v.x, v.y, v.z, n.x, n.y, n.z) : null;
+      if (w) { W[o * 4] = w[0]; W[o * 4 + 1] = w[1]; W[o * 4 + 2] = w[2]; W[o * 4 + 3] = w[3]; }
+      FG[o * 2] = p.f || 0; FG[o * 2 + 1] = typeof p.gl === 'function' ? p.gl(v.x, v.y, v.z) : (p.gl || 0);
+    }
+  });
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(P, 3)); out.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(C, 3)); out.setAttribute('aW', new THREE.BufferAttribute(W, 4)); out.setAttribute('aFG', new THREE.BufferAttribute(FG, 2));
+  out.computeBoundingSphere();
+  return out;
+}
+// tapered tube along a polyline/curve: pts [[x,y,z]..], r(u) radius, rad = radial segments, n = length segments
+function scAln_tube(pts, r, n, rad, flat) {
+  const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+  const fr = curve.computeFrenetFrames(n, false), P = [], idx = [];
+  for (let i = 0; i <= n; i++) {
+    const u = i / n, c = curve.getPointAt(u), N = fr.normals[i], B = fr.binormals[i], rr = r(u);
+    for (let j = 0; j <= rad; j++) {
+      const a = j / rad * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a) * (flat || 1);
+      P.push(c.x + (N.x * ca + B.x * sa) * rr, c.y + (N.y * ca + B.y * sa) * rr, c.z + (N.z * ca + B.z * sa) * rr);
+    }
+  }
+  for (let i = 0; i < n; i++) for (let j = 0; j < rad; j++) { const a = i * (rad + 1) + j, b = a + rad + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+// the shared flesh shader hook: per-vertex motion (aW/aFG) + vertex-colour glow; per-instance aI = (agitation, extra)
+// mode 'creature': aI.x agitation speeds + enlarges the motion and glow; 'chunk': aI.y = glow; 'decal': aI.x = fade, aI.y = glow
+function scAln_hook(mat, key, mode) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uT = scAln_U;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;\nattribute vec4 aW;\nattribute vec2 aFG;\nattribute vec2 aI;\nvarying float vGlow;\nvarying float vFade;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float iph = 0.0;
+        #ifdef USE_INSTANCING
+          iph = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
+        #endif
+        float ag = ${mode === 'creature' ? 'aI.x' : '0.0'};
+        transformed += aW.xyz * (1.0 + ag * 1.6) * sin(uT * aFG.x * (1.0 + ag * 1.4) + aW.w + iph);
+        vGlow = aFG.y * (0.72 + 0.28 * sin(uT * 2.6 + iph * 3.0 + aW.w * 0.5)) * (1.0 + ag * 1.5) ${mode === 'chunk' ? '+ aI.y' : ''}${mode === 'decal' ? '+ aI.y' : ''};
+        vFade = ${mode === 'decal' ? 'aI.x' : '1.0'};`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlow;\nvarying float vFade;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vFade;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vGlow;');
+  };
+  mat.customProgramCacheKey = () => 'scAln_' + key;
+  return mat;
+}
+function scAln_inst(g, n) { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aI', a); return a; }
+
+// ---------- creature geometry (z forward, y up, origin on the road) ----------
+const scAln_VEIN = 0x9dff3a;
+function scAln_veinC(base, vein, k) { // colour fn: glowing vein network on flesh
+  return (x, y, z) => { const n = scAln_noise(x * k, y * k, z * k), m = Math.abs(n - 0.5); return m < 0.045 ? vein : base(x, y, z, n); };
+}
+function scAln_veinG(k, g) { return (x, y, z) => (Math.abs(scAln_noise(x * k, y * k, z * k) - 0.5) < 0.045 ? g : 0); }
+function scAln_eye(L, x, y, z, r, yaw, pitch, iris, f, ph) { // eyeball looking along (yaw, pitch)
+  const tw = (a) => (vx, vy, vz) => [Math.sin(a) * 0.04 * r * 5, Math.cos(a * 1.7) * 0.03 * r * 5, 0, ph];
+  const dx = Math.sin(yaw) * Math.cos(pitch), dy = Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
+  L.push({ g: new THREE.SphereGeometry(r, 10, 8), m: scAln_mat(x, y, z), c: (vx, vy, vz) => (scAln_noise(vx * 9, vy * 9, vz * 9) > 0.72 ? 0xb01828 : 0xf2ead8), gl: 0.12, f, w: tw(ph) });
+  L.push({ g: new THREE.SphereGeometry(r * 0.55, 10, 6), m: scAln_mat(x + dx * r * 0.62, y + dy * r * 0.62, z + dz * r * 0.62, -pitch, yaw, 0, 1, 1, 0.5), c: iris, gl: 1.3, f, w: tw(ph) });
+  L.push({ g: new THREE.SphereGeometry(r * 0.26, 8, 5), m: scAln_mat(x + dx * r * 0.86, y + dy * r * 0.86, z + dz * r * 0.86, -pitch, yaw, 0, 0.55, 1, 0.45), c: 0x050003, f, w: tw(ph) });
+}
+function scAln_leg(L, hip, knee, foot, r0, ph, amp, f, col) { // spindly jointed leg; the foot end swings (skitter)
+  const sw = (x, y, z) => { const d = Math.hypot(x - hip[0], y - hip[1], z - hip[2]), u = Math.min(1, d / 3.2); return [0, amp * 0.5 * u, amp * u, ph]; };
+  L.push({ g: scAln_tube([hip, [(hip[0] + knee[0]) / 2, knee[1] + 0.15, (hip[2] + knee[2]) / 2], knee], (u) => r0 * (1 - 0.3 * u), 5, 5), c: col, f, w: sw });
+  L.push({ g: scAln_tube([knee, [(knee[0] * 0.4 + foot[0] * 0.6), (knee[1] + foot[1]) * 0.55, (knee[2] * 0.4 + foot[2] * 0.6)], foot], (u) => r0 * 0.7 * (1 - 0.8 * u) + 0.012, 6, 5), c: col, f, w: sw });
+  L.push({ g: new THREE.SphereGeometry(r0 * 1.35, 6, 4), m: scAln_mat(knee[0], knee[1], knee[2]), c: 0xd8b0a8, gl: 0.05, f, w: sw });
+}
+function scAln_slimePool(L, r, col) { // glowing wet puddle under a creature (moves with it)
+  L.push({ g: new THREE.CircleGeometry(r, 18).rotateX(-Math.PI / 2), m: scAln_mat(0, 0.07, 0), c: col, gl: 0.55, bump: 0, f: 1.5, w: (x, y, z) => [x * 0.04, 0, z * 0.04, 0] });
+}
+function scAln_bloaterGeo() {
+  const L = [], flesh = (x, y, z, n) => (n > 0.6 ? 0x7a2f58 : (y < 1.3 ? 0xd8a0a0 : 0xc77d8c));
+  // bloated sac body (pulses), a sagging belly with slime drips
+  L.push({ g: new THREE.SphereGeometry(1, 26, 18), m: scAln_mat(0, 2.0, -0.1, 0, 0, 0, 1.55, 1.25, 1.75), c: scAln_veinC(flesh, scAln_VEIN, 2.2), gl: scAln_veinG(2.2, 1.6), bump: 0.12, bf: 2.5, f: 2.1, w: (x, y, z, nx, ny, nz) => [nx * 0.12, ny * 0.1, nz * 0.12, 0] });
+  L.push({ g: new THREE.SphereGeometry(1, 16, 10), m: scAln_mat(0, 1.15, -0.6, 0, 0, 0, 1.05, 0.7, 1.0), c: scAln_veinC(() => 0xc89090, 0xc6ff4a, 3), gl: scAln_veinG(3, 1.2), bump: 0.08, bf: 3, f: 2.1, w: (x, y, z, nx, ny, nz) => [nx * 0.16, ny * 0.16 - 0.05, nz * 0.1, 0.6] });
+  for (let k = 0; k < 7; k++) { const a = k / 7 * 6.28, x = Math.cos(a) * 0.7, z = -0.6 + Math.sin(a) * 0.6; L.push({ g: new THREE.ConeGeometry(0.09, 0.6 + (k % 3) * 0.25, 5).rotateX(Math.PI), m: scAln_mat(x, 0.55 - (k % 3) * 0.1, z), c: 0xaaff55, gl: 1.0, f: 3 + k * 0.3, w: (vx, vy) => [0, -0.12 * Math.max(0, 0.7 - vy), 0, k] }); }
+  // cluster of mismatched eyes on the front-top
+  const er = scAln_rng(3);
+  for (let k = 0; k < 9; k++) {
+    const a = (er() - 0.5) * 2.2, e = 0.15 + er() * 0.8, r = 0.16 + er() * 0.3;
+    const x = Math.sin(a) * 1.35 * Math.cos(e), y = 2.0 + Math.sin(e) * 1.15, z = -0.1 + Math.cos(a) * 1.55 * Math.cos(e);
+    scAln_eye(L, x, y, z, r, a * 0.8, e * 0.5, k % 3 ? 0xff3a1a : 0xffd21a, 5 + er() * 5, er() * 6);
+  }
+  // vertical toothed slit mouth under the eyes
+  L.push({ g: new THREE.SphereGeometry(1, 10, 8), m: scAln_mat(0, 1.45, 1.42, 0, 0, 0, 0.18, 0.5, 0.2), c: 0x200008, gl: 0.6, f: 4, w: () => [0.05, 0, 0, 0] });
+  for (let k = 0; k < 8; k++) { const y = 1.1 + k * 0.1, sd = k % 2 ? 1 : -1; L.push({ g: new THREE.ConeGeometry(0.035, 0.18, 4), m: scAln_mat(sd * 0.12, y, 1.55, 0, 0, sd * Math.PI / 2), c: 0xf0e8c0, f: 4, w: () => [sd * 0.04, 0, 0, 0] }); }
+  // six spindly insect legs
+  for (let k = 0; k < 3; k++) for (const sd of [-1, 1]) {
+    const z = 0.8 - k * 0.85, ph = k * 2.1 + (sd > 0 ? Math.PI : 0);
+    scAln_leg(L, [sd * 1.2, 1.9, z], [sd * 2.4, 3.3, z * 1.2], [sd * 2.75, 0.02, z * 1.45], 0.14, ph, 0.35, 9, 0x3a1a2a);
+  }
+  scAln_slimePool(L, 1.9, 0x7aff3a);
+  return scAln_merge(L);
+}
+function scAln_slugGeo() {
+  const L = [], meat = (x, y, z) => { const s = Math.sin(z * 9 + Math.sin(x * 6) * 1.5); return s > 0.55 ? 0xd04858 : (y < 0.5 ? 0x7a1420 : 0x9a1c28); };
+  const und = (x, y, z) => [0.28 * Math.min(1, Math.abs(z + 2.8) / 2.5), 0.06, 0, z * 1.3];
+  // skinless muscle body (flattened tube), undulating
+  L.push({ g: scAln_tube([[0, 0.5, -3.0], [0, 0.85, -1.6], [0, 1.0, 0], [0, 0.95, 1.6], [0, 0.85, 2.5]], (u) => 0.25 + 0.9 * Math.sin(Math.PI * Math.min(1, u * 1.15)) * (u > 0.85 ? 0.85 : 1), 22, 14, 0.8), c: meat, gl: (x, y, z) => (Math.sin(z * 9 + Math.sin(x * 6) * 1.5) > 0.9 ? 0.35 : 0), f: 3, w: und });
+  // exposed ribs over the back
+  for (let k = 0; k < 7; k++) {
+    const z = -1.9 + k * 0.6, r = 0.95 - Math.abs(k - 3) * 0.06;
+    L.push({ g: new THREE.TorusGeometry(r, 0.07, 5, 12, Math.PI), m: scAln_mat(0, 0.75, z, 0, 0, 0, 1.08, 1, 1), c: (x, y) => (y > 1.5 ? 0xf0e6cc : 0xc8b898), gl: 0.04, f: 3, w: und });
+  }
+  // pulsing organs visible between the ribs (heartbeat)
+  [[0, 1.55, -0.9, 0.42, 0xffc030], [0.25, 1.5, 0.3, 0.34, 0x60ff90], [-0.2, 1.45, 1.1, 0.3, 0xff5030]].forEach(([x, y, z, r, c], k) => {
+    L.push({ g: new THREE.SphereGeometry(r, 12, 8), m: scAln_mat(x, y, z, 0, 0, 0, 1, 0.8, 1.25), c: scAln_veinC(() => c, 0x400010, 6), gl: 1.4, f: 6.5, w: (vx, vy, vz, nx, ny, nz) => [nx * 0.09 + und(vx, vy, vz)[0] * 0.3, ny * 0.09, nz * 0.09, k * 1.4] });
+  });
+  // toothed maw: lip ring, throat glow, two rings of inward teeth
+  L.push({ g: new THREE.TorusGeometry(0.62, 0.17, 6, 14), m: scAln_mat(0, 0.85, 2.6, 0, 0, 0, 1, 0.82, 1), c: 0x5a0a14, f: 4, w: (x, y, z, nx, ny) => [nx * 0.08, ny * 0.08, 0, 0] });
+  L.push({ g: new THREE.CircleGeometry(0.55, 14), m: scAln_mat(0, 0.85, 2.45, 0, 0, 0, 1, 0.82, 1), c: 0xff4a20, gl: 1.6, f: 4, w: () => [0, 0, -0.08, 0] });
+  for (let ring = 0; ring < 2; ring++) for (let k = 0; k < 12; k++) {
+    const a = k / 12 * Math.PI * 2 + ring * 0.26, rr = 0.55 - ring * 0.18, x = Math.cos(a) * rr, y = 0.85 + Math.sin(a) * rr * 0.82;
+    const t = new THREE.ConeGeometry(0.05, 0.32 - ring * 0.08, 4); t.rotateX(Math.PI / 2);
+    const m = new THREE.Matrix4().lookAt(new THREE.Vector3(x, y, 2.62 - ring * 0.12), new THREE.Vector3(0, 0.85, 2.3), new THREE.Vector3(0, 1, 0)).setPosition(x, y, 2.62 - ring * 0.12);
+    L.push({ g: t, m, c: 0xf2ecd0, gl: 0.08, f: 4, w: () => [Math.cos(a) * 0.05, Math.sin(a) * 0.05, 0, 0] });
+  }
+  // feelers dripping from the maw
+  for (const sd of [-1, 1]) L.push({ g: scAln_tube([[sd * 0.5, 1.2, 2.5], [sd * 0.9, 1.6, 3.1], [sd * 1.2, 1.2, 3.6]], (u) => 0.08 * (1 - u) + 0.015, 8, 5), c: 0x9a1c28, gl: (x, y, z) => (z > 3.4 ? 1.2 : 0), f: 5, w: (x, y, z) => [sd * 0.2 * Math.max(0, z - 2.5), 0.15 * Math.max(0, z - 2.5), 0, sd] });
+  scAln_slimePool(L, 2.1, 0x9a1830);
+  return scAln_merge(L);
+}
+function scAln_broodGeo() {
+  const L = [], sacC = (x, y, z, n) => (n > 0.62 ? 0x8a7a3a : 0xc8c078);
+  L.push({ g: new THREE.SphereGeometry(1, 24, 16), m: scAln_mat(0, 1.45, 0, 0, 0, 0, 1.45, 1.35, 1.35), c: scAln_veinC(sacC, 0xd02040, 2.6), gl: scAln_veinG(2.6, 0.9), bump: 0.2, bf: 2, f: 1.4, w: (x, y, z, nx, ny, nz) => [nx * 0.13, ny * 0.13, nz * 0.13, 0] });
+  L.push({ g: new THREE.SphereGeometry(1, 14, 10), m: scAln_mat(0.6, 0.75, 0.5, 0, 0, 0, 0.9, 0.7, 0.85), c: scAln_veinC(sacC, 0xd02040, 3), gl: scAln_veinG(3, 0.9), bump: 0.12, bf: 3, f: 1.7, w: (x, y, z, nx, ny, nz) => [nx * 0.1, ny * 0.1, nz * 0.1, 2] });
+  // pustules: ripe glowing ones and burst craters
+  const pr = scAln_rng(17);
+  for (let k = 0; k < 26; k++) {
+    const a = pr() * 6.28, e = -0.2 + pr() * 1.5, x = Math.cos(a) * Math.cos(e) * 1.45, y = 1.45 + Math.sin(e) * 1.3, z = Math.sin(a) * Math.cos(e) * 1.35, r = 0.1 + pr() * 0.24, burst = pr() < 0.25;
+    L.push({ g: new THREE.SphereGeometry(r, 8, 6), m: scAln_mat(x, y, z), c: burst ? 0x300c0c : (pr() < 0.5 ? 0xe8e050 : 0xd0ff60), gl: burst ? 0.3 : 1.1, f: 2 + pr() * 4, w: (vx, vy, vz, nx, ny, nz) => [nx * 0.05, ny * 0.05, nz * 0.05, k] });
+  }
+  // sprouting tentacles with glowing tips (travelling wave)
+  for (let k = 0; k < 6; k++) {
+    const a = k / 6 * 6.28 + 0.4, x0 = Math.cos(a) * 0.9, z0 = Math.sin(a) * 0.9, len = 1.8 + (k % 3) * 0.6;
+    const pts = [[x0, 2.3, z0], [x0 * 1.7, 2.9 + len * 0.2, z0 * 1.7], [x0 * 2.3, 3.0 + len * 0.45, z0 * 2.3], [x0 * 2.6, 2.6 + len * 0.6, z0 * 2.6]];
+    L.push({ g: scAln_tube(pts, (u) => 0.17 * (1 - u) + 0.025, 12, 6), c: (x, y, z) => (Math.hypot(x, z) > 2.1 ? 0xff50c0 : 0x6a1a3a), gl: (x, y, z) => (Math.hypot(x, z) > 2.1 ? 1.4 : 0.05), f: 3.2, w: (x, y, z) => { const u = Math.max(0, (y - 2.2) / 2.5); return [-z0 * 0.4 * u * u, 0.1 * u, x0 * 0.4 * u * u, y * 1.8 + k]; } });
+  }
+  // fleshy roots spreading over the road
+  for (let k = 0; k < 6; k++) { const a = k / 6 * 6.28; L.push({ g: new THREE.SphereGeometry(1, 8, 5), m: scAln_mat(Math.cos(a) * 1.5, 0.12, Math.sin(a) * 1.5, 0, -a, 0, 0.9, 0.18, 0.28), c: 0x5a1a2a, gl: 0.1, f: 1.4, w: () => [0, 0.03, 0, k] }); }
+  scAln_slimePool(L, 2.0, 0xc8ff30);
+  return scAln_merge(L);
+}
+function scAln_spiderGeo() {
+  const L = [];
+  // one huge veined eyeball with a glowing slit pupil, staring forward
+  L.push({ g: new THREE.SphereGeometry(1.05, 24, 16), m: scAln_mat(0, 1.75, 0), c: scAln_veinC(() => 0xf0e8da, 0xc01020, 3.4), gl: scAln_veinG(3.4, 0.6), f: 1.8, w: (x, y, z, nx, ny, nz) => [nx * 0.03, ny * 0.03, nz * 0.03, 0] });
+  L.push({ g: new THREE.SphereGeometry(0.6, 18, 10), m: scAln_mat(0, 1.75, 0.78, 0, 0, 0, 1, 1, 0.42), c: (x, y) => (Math.abs(y - 1.75) < 0.08 ? 0x081008 : 0x30ff90), gl: (x, y) => (Math.abs(y - 1.75) < 0.08 ? 0 : 1.5), f: 1.8 });
+  L.push({ g: new THREE.SphereGeometry(0.3, 10, 6), m: scAln_mat(0, 1.75, 0.93, 0, 0, 0, 0.32, 1.25, 0.4), c: 0x020202, f: 1.8 });
+  // optic nerve trailing behind, dripping
+  L.push({ g: scAln_tube([[0, 1.7, -0.9], [0, 1.5, -1.6], [0.1, 1.0, -2.1], [0.2, 0.3, -2.3]], (u) => 0.28 * (1 - u * 0.7), 12, 7), c: scAln_veinC(() => 0xc06070, 0xff3040, 4), gl: scAln_veinG(4, 0.8), f: 4, w: (x, y, z) => [0.15 * Math.max(0, -z - 0.9), 0, 0, z * 2] });
+  for (let k = 0; k < 4; k++) L.push({ g: new THREE.ConeGeometry(0.06, 0.45, 5).rotateX(Math.PI), m: scAln_mat((k - 1.5) * 0.3, 0.85, -0.3 + (k % 2) * 0.4), c: 0x9aff60, gl: 1, f: 3, w: () => [0, -0.1, 0, k] });
+  // eight spindly legs radiating from under the eye
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * 6.28 + 0.39, ca = Math.sin(a), sa = Math.cos(a);
+    scAln_leg(L, [ca * 0.6, 1.2, sa * 0.6], [ca * 1.7, 2.55, sa * 1.7], [ca * 2.5, 0.02, sa * 2.5], 0.075, k * 1.7, 0.4, 14, 0x301018);
+  }
+  scAln_slimePool(L, 1.5, 0x30ff90);
+  return scAln_merge(L);
+}
+
+// ---------- background horror geometry ----------
+function scAln_stalkGeo() { // tall segmented eye-stalk (sways more towards the top), eye at the tip
+  const L = [], H = 100;
+  const pts = []; for (let i = 0; i <= 6; i++) { const u = i / 6; pts.push([Math.sin(u * 3) * 6 * u, u * H, Math.cos(u * 2.3) * 4 * u - 2 * u]); }
+  const sway = (x, y) => { const u = Math.max(0, y / H); return [u * u * 9, 0, u * u * 6, u * 2.2]; };
+  L.push({ g: scAln_tube(pts, (u) => 8.5 * (1 - u * 0.75) * (1 + 0.14 * Math.sin(u * 60)), 36, 9), c: (x, y) => (Math.sin(y * 0.55) > 0.7 ? 0x3a1a50 : 0x22123a), gl: (x, y) => (Math.sin(y * 0.55) > 0.93 ? 0.6 : 0), f: 0.45, w: sway });
+  const top = pts[6];
+  L.push({ g: new THREE.SphereGeometry(7.5, 16, 12), m: scAln_mat(top[0], top[1] + 3, top[2]), c: scAln_veinC(() => 0xd8d0c0, 0xa01020, 0.7), gl: 0.25, f: 0.45, w: sway });
+  L.push({ g: new THREE.SphereGeometry(4.6, 14, 8), m: scAln_mat(top[0], top[1] + 3, top[2] + 5.4, 0, 0, 0, 1, 1, 0.45), c: 0xff2a1a, gl: 2.6, f: 0.45, w: sway });
+  L.push({ g: new THREE.SphereGeometry(2.1, 10, 6), m: scAln_mat(top[0], top[1] + 3, top[2] + 7.3, 0, 0, 0, 0.5, 1.3, 0.4), c: 0x050000, f: 0.45, w: sway });
+  return scAln_merge(L);
+}
+function scAln_eggGeo() { // translucent shell around a curled embryo (single mesh, the embryo glows through)
+  const L = [];
+  L.push({ g: new THREE.SphereGeometry(1, 9, 7), m: scAln_mat(0, 0, 0, 0, 0, 0, 0.9, 1.25, 0.9), c: (x, y, z) => (scAln_noise(x * 3, y * 3, z * 3) > 0.62 ? 0xff8a30 : 0xc8a040), gl: 0.55, f: 1.3, w: (x, y, z, nx, ny, nz) => [nx * 0.06, ny * 0.06, nz * 0.06, 0] });
+  return scAln_merge(L);
+}
+function scAln_embryoGeo() {
+  const L = [];
+  L.push({ g: scAln_tube([[0, -0.7, 0.2], [0.35, -0.2, 0.3], [0.3, 0.4, 0], [-0.1, 0.6, -0.2], [-0.35, 0.2, -0.1]], (u) => 0.12 + 0.28 * Math.sin(Math.PI * u), 7, 5), c: 0x2a0818, gl: 0, f: 2.5, w: (x, y, z) => [0.06, 0, 0.05, y * 2] });
+  L.push({ g: new THREE.SphereGeometry(0.09, 6, 4), m: scAln_mat(-0.3, 0.32, 0.15), c: 0xff2010, gl: 2, f: 2.5 });
+  return scAln_merge(L);
+}
+
+// ---------- canvas texture: slime splat ----------
+function scAln_splatTex(api) {
+  const c = api.canvas(128, 128), g = c.getContext('2d'), r = scAln_rng(91);
+  g.clearRect(0, 0, 128, 128); g.fillStyle = '#fff';
+  g.beginPath(); for (let k = 0; k <= 24; k++) { const a = k / 24 * 6.283, rr = 26 + r() * 16; g.lineTo(64 + Math.cos(a) * rr, 64 + Math.sin(a) * rr); } g.fill();
+  for (let k = 0; k < 14; k++) { const a = r() * 6.283, d = 40 + r() * 20, rr = 2 + r() * 6; g.beginPath(); g.ellipse(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, rr * 1.6, rr, a, 0, 6.3); g.fill(); g.lineWidth = rr * 0.8; g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(64 + Math.cos(a) * 30, 64 + Math.sin(a) * 30); g.lineTo(64 + Math.cos(a) * d, 64 + Math.sin(a) * d); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); return t;
+}
+
+// ================= build =================
+function scAln_build(root, api) {
+  const { trackSample, trackQuery, groundHeight, TRACK } = api;
+  const HW = TRACK.halfWidth, LEN = TRACK.length, colliders = [], updates = [];
+  const rnd = scAln_rng(20261224);
+  const F = (t, lat) => { const s = trackSample(t); return { x: s.x - s.dz * lat, z: s.z + s.dx * lat, y: s.y, a: Math.atan2(s.dx, s.dz), s }; };
+  let focus = null;
+
+  // ===== where creatures may live: not after a jump, not behind a blind crest, not on a zone / obstacle / the grid =====
+  const crestsT = ((api.layout && api.layout.crests) || []).map((c) => c[0]);
+  const obstQ = api.obstacles.map((o) => { const q = trackQuery(o.x, o.z); return { t: q.t, lat: q.lateral }; });
+  const obstNear = (t) => { for (const o of obstQ) if (Math.abs(((o.t - t + 1.5) % 1) - 0.5) * LEN < 22) return o; return null; };
+  const NS = Math.round(LEN / 2), valid = new Uint8Array(NS);
+  const blindAt = (t) => { // can a driver (eye ~2 m up) see the upper half of a creature at t from 35, 55 and 80 m back?
+    const ty = trackSample(t).y + 2.2;
+    for (const d of [35, 55, 80]) {
+      const t0 = t - d / LEN, ey = trackSample(t0).y + 2.6;
+      for (let k = 1; k < d / 3; k++) { const u = k * 3 / d, ry = trackSample(t0 + u * d / LEN).y; if (ry > ey + (ty - ey) * u) return true; }
+    }
+    return false;
+  };
+  for (let i = 0; i < NS; i++) {
+    const t = i / NS;
+    let ok = t > 0.05 && t < 0.965;
+    for (const c of crestsT) if (t > c - 0.012 && t < c + 0.037) ok = false;                 // jump take-off + landing
+    for (const z of api.zones) { // never on or just before ice / fire; on a nitro pad no (right after one yes); water is
+      // fine (cars are slow there, swamp horrors), a half-width pool keeps its creature inside the wet half (see place)
+      if (z.type === 'water') continue;
+      if (z.type === 'nitro' ? (t > z.t0 - 0.003 && t < z.t1 + 0.002) : (t > z.t0 - 0.01 && t < z.t1 + 0.004)) ok = false;
+    }
+    for (const o of obstQ) if (Math.abs(o.t - t) * LEN < 7) ok = false;
+    if (ok && blindAt(t)) { ok = false; scAln_dbg.blind++; }
+    valid[i] = ok ? 1 : 0;
+  }
+  const validList = []; for (let i = 0; i < NS; i++) if (valid[i]) validList.push(i / NS);
+
+  // ===== road creatures =====
+  const KN = 4, PER = [4, 4, 3, 3], RAD = [1.9, 1.5, 1.8, 1.35];
+  const geos = [scAln_bloaterGeo(), scAln_slugGeo(), scAln_broodGeo(), scAln_spiderGeo()];
+  const ims = [], agi = [];
+  geos.forEach((g, k) => {
+    const a = scAln_inst(g, PER[k]); agi.push(a);
+    const mat = scAln_hook(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.26, metalness: 0.08 }), 'cr' + k, 'creature');
+    const im = new THREE.InstancedMesh(g, mat, PER[k]); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.castShadow = true;
+    root.add(im); ims.push(im);
+  });
+  const crit = [];
+  for (let k = 0; k < KN; k++) for (let i = 0; i < PER[k]; i++) crit.push({ kind: k, idx: i, R: RAD[k], ph: rnd() * 6, active: false, respawn: 0, agit: 0, recoil: 0, rise: 1, x: 0, y: -999, z: 0, yaw: 0, t: 0, lat: 0, dir: 1, pause: 0, twitch: 0 });
+  const spacingOK = (c, t) => { for (const o of crit) if (o !== c && o.active && Math.abs(((o.t - t + 1.5) % 1) - 0.5) * LEN < 20) return false; return true; };
+  const place = (c, first, cars) => {
+    let t = -1;
+    for (let k = 0; k < 60 && t < 0; k++) {
+      const tt = validList[Math.floor(rnd() * validList.length)]; if (tt == null) break;
+      if (!spacingOK(c, tt)) continue;
+      const p = trackSample(tt);
+      if (!first && focus && Math.hypot(p.x - focus.x, p.z - focus.z) < 120) continue;
+      if (cars && cars.some((car) => Math.hypot(p.x - car.x, p.z - car.z) < 40)) continue;
+      t = tt;
+    }
+    if (t < 0) { c.active = false; c.respawn = 2; return; }
+    const wz = api.zones.find((z) => z.type === 'water' && t >= z.t0 - 0.012 && t <= z.t1 + 0.012 && (z.l1 - z.l0) < 2 * HW - 1);
+    const ob = obstNear(t), sd = wz ? ((wz.l0 + wz.l1) < 0 ? -1 : 1) : ob ? (ob.lat < 0 ? -1 : 1) : (rnd() < 0.5 ? -1 : 1), lo = 1.6 + c.R * 0.4, hi = HW - c.R - 0.4;
+    c.t = t; c.side = sd; c.lat0 = sd * lo; c.lat1 = sd * hi; c.lat = sd * (lo + (hi - lo) * rnd()); c.dir = rnd() < 0.5 ? -1 : 1;
+    c.active = true; c.respawn = 0; c.agit = 0; c.recoil = 0; c.rise = first ? 1 : 0; c.pause = rnd() * 2; c.yaw = F(t, 0).a - c.dir * Math.PI / 2;
+    c.blockT = 0;
+  };
+  const critReset = () => { for (const c of crit) c.active = false; for (const c of crit) place(c, true, null); };
+
+  // ===== burst effects: chunk pool, eyeball pool, ichor droplets, gas puffs, slime decals =====
+  const chunkG = (() => { const g = new THREE.IcosahedronGeometry(0.42, 0), p = g.attributes.position, r = scAln_rng(5); for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * (0.7 + r() * 0.6), p.getY(i) * (0.7 + r() * 0.6), p.getZ(i) * (0.7 + r() * 0.6)); return scAln_merge([{ g, c: 0xffffff }]); })();
+  const CH_N = 160, chA = scAln_inst(chunkG, CH_N);
+  const chIM = new THREE.InstancedMesh(chunkG, scAln_hook(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.05 }), 'chunk', 'chunk'), CH_N);
+  chIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage); chIM.frustumCulled = false; root.add(chIM);
+  const chunks = []; for (let i = 0; i < CH_N; i++) { chunks.push({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, gy: 0, rx: 0, ry: 0, rz: 0, wx: 0, wz: 0, sx: 1, sy: 1, sz: 1, glow: 0, worm: 0 }); chIM.setColorAt(i, new THREE.Color(0xffffff)); chIM.setMatrixAt(i, scAln_M4.makeScale(0, 0, 0)); }
+  let chNext = 0;
+  const eyeG = (() => { const L = []; scAln_eye(L, 0, 0, 0, 0.32, 0, 0, 0xff3a1a, 0, 0); return scAln_merge(L); })();
+  const EY_N = 48, eyA = scAln_inst(eyeG, EY_N);
+  const eyIM = new THREE.InstancedMesh(eyeG, scAln_hook(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.05 }), 'eyeb', 'chunk'), EY_N);
+  eyIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage); eyIM.frustumCulled = false; root.add(eyIM);
+  const eyes = []; for (let i = 0; i < EY_N; i++) { eyes.push({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, gy: 0, s: 1, spin: 0, ax: 0, az: 0 }); eyIM.setMatrixAt(i, scAln_M4.makeScale(0, 0, 0)); }
+  let eyNext = 0;
+  const DR_N = 420, drPos = new Float32Array(DR_N * 3), drCol = new Float32Array(DR_N * 3), drops = [];
+  for (let i = 0; i < DR_N; i++) { drops.push({ life: 0, vx: 0, vy: 0, vz: 0, gy: 0 }); drPos[i * 3 + 1] = -9999; }
+  const drG = new THREE.BufferGeometry(); drG.setAttribute('position', new THREE.BufferAttribute(drPos, 3)); drG.setAttribute('color', new THREE.BufferAttribute(drCol, 3));
+  const dotTex = api.glowTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)');
+  const drPts = new THREE.Points(drG, new THREE.PointsMaterial({ map: dotTex, size: 0.75, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  drPts.frustumCulled = false; root.add(drPts);
+  let drNext = 0;
+  const GS_N = 24, gsPos = new Float32Array(GS_N * 3), gsCol = new Float32Array(GS_N * 3), gas = [];
+  for (let i = 0; i < GS_N; i++) { gas.push({ life: 0, vy: 0 }); gsPos[i * 3 + 1] = -9999; }
+  const gsG = new THREE.BufferGeometry(); gsG.setAttribute('position', new THREE.BufferAttribute(gsPos, 3)); gsG.setAttribute('color', new THREE.BufferAttribute(gsCol, 3));
+  const gsMat = new THREE.PointsMaterial({ map: dotTex, size: 9, vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending });
+  const gsPts = new THREE.Points(gsG, gsMat); gsPts.frustumCulled = false; root.add(gsPts);
+  let gsNext = 0;
+  const decalG = scAln_merge([{ g: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), c: 0xffffff, gl: 0 }]);
+  { const uv = new Float32Array(decalG.attributes.position.count * 2), b = [0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1]; for (let i = 0; i < uv.length; i++) uv[i] = b[i % 12]; decalG.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); }
+  const DC_N = 36, dcA = scAln_inst(decalG, DC_N);
+  const dcMat = scAln_hook(api.polyOff(new THREE.MeshStandardMaterial({ map: scAln_splatTex(api), vertexColors: true, transparent: true, depthWrite: false, roughness: 0.12, metalness: 0.1 }), 4), 'decal', 'decal');
+  const dcIM = new THREE.InstancedMesh(decalG, dcMat, DC_N); dcIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage); dcIM.frustumCulled = false; root.add(dcIM);
+  const decals = []; for (let i = 0; i < DC_N; i++) { decals.push({ life: 0, max: 1 }); dcIM.setMatrixAt(i, scAln_M4.makeScale(0, 0, 0)); dcIM.setColorAt(i, new THREE.Color(0xffffff)); }
+  let dcNext = 0;
+
+  const col3 = new THREE.Color();
+  const spawnChunk = (x, y, z, gy, col, sx, sy, sz, glow, spd, up, worm) => {
+    const ci = chNext, c = chunks[ci]; chNext = (chNext + 1) % CH_N;
+    const a = rnd() * 6.283, v = spd * (0.4 + rnd() * 0.8);
+    c.life = 2.2 + rnd() * 1.6; c.x = x; c.y = y; c.z = z; c.gy = gy; c.vx = Math.cos(a) * v; c.vz = Math.sin(a) * v; c.vy = up * (0.5 + rnd());
+    c.rx = rnd() * 6; c.ry = rnd() * 6; c.rz = rnd() * 6; c.wx = (rnd() - 0.5) * 14; c.wz = (rnd() - 0.5) * 14; c.sx = sx; c.sy = sy; c.sz = sz; c.glow = glow; c.worm = worm || 0;
+    chIM.setColorAt(ci, col3.set(col)); chIM.instanceColor.needsUpdate = true;
+  };
+  const spawnEye = (x, y, z, gy, s, spd, up) => {
+    const e = eyes[eyNext]; eyNext = (eyNext + 1) % EY_N;
+    const a = rnd() * 6.283, v = spd * (0.4 + rnd() * 0.8);
+    e.life = 3.5 + rnd() * 2; e.x = x; e.y = y; e.z = z; e.gy = gy; e.vx = Math.cos(a) * v; e.vz = Math.sin(a) * v; e.vy = up * (0.6 + rnd() * 0.8); e.s = s; e.spin = 0; e.ax = rnd() * 6; e.az = rnd() * 6;
+  };
+  const spawnDrops = (x, y, z, gy, n, cols, spd, up) => {
+    for (let k = 0; k < n; k++) {
+      const d = drops[drNext], i = drNext; drNext = (drNext + 1) % DR_N;
+      const a = rnd() * 6.283, v = spd * rnd(); d.life = 0.8 + rnd() * 0.9; d.vx = Math.cos(a) * v; d.vz = Math.sin(a) * v; d.vy = up * (0.3 + rnd()); d.gy = gy;
+      drPos[i * 3] = x; drPos[i * 3 + 1] = y; drPos[i * 3 + 2] = z; col3.set(cols[k % cols.length]); drCol[i * 3] = col3.r; drCol[i * 3 + 1] = col3.g; drCol[i * 3 + 2] = col3.b;
+    }
+    drG.attributes.color.needsUpdate = true;
+  };
+  const spawnGas = (x, y, z, n, col) => {
+    for (let k = 0; k < n; k++) {
+      const g = gas[gsNext], i = gsNext; gsNext = (gsNext + 1) % GS_N; g.life = 1.6 + rnd() * 0.8; g.vy = 1 + rnd() * 2;
+      gsPos[i * 3] = x + (rnd() - 0.5) * 3; gsPos[i * 3 + 1] = y + rnd() * 1.5; gsPos[i * 3 + 2] = z + (rnd() - 0.5) * 3; col3.set(col); gsCol[i * 3] = col3.r; gsCol[i * 3 + 1] = col3.g; gsCol[i * 3 + 2] = col3.b;
+    }
+    gsG.attributes.color.needsUpdate = true;
+  };
+  const spawnDecal = (x, y, z, s, col, glow) => {
+    const i = dcNext, d = decals[i]; dcNext = (dcNext + 1) % DC_N;
+    d.life = d.max = 9; d.glow = glow;
+    scAln_E.set(0, rnd() * 6.283, 0); scAln_Q.setFromEuler(scAln_E);
+    dcIM.setMatrixAt(i, scAln_M4.compose(scAln_P.set(x, y + 0.075, z), scAln_Q, scAln_S.set(s, 1, s * (0.8 + rnd() * 0.4)))); dcIM.instanceMatrix.needsUpdate = true;
+    dcIM.setColorAt(i, col3.set(col)); dcIM.instanceColor.needsUpdate = true;
+  };
+  // each creature type bursts differently
+  const burst = (c) => {
+    const x = c.x, y = c.y, z = c.z;
+    if (c.kind === 0) { // bloater: pops like a sac, eyeballs everywhere, green ichor
+      for (let k = 0; k < 14; k++) spawnChunk(x, y + 2, z, y, k % 3 ? 0xc77d8c : 0x7a2f58, 1, 0.7, 1, 0, 9, 8);
+      for (let k = 0; k < 9; k++) spawnEye(x, y + 2.2, z, y, 0.8 + rnd() * 0.7, 10, 9);
+      spawnDrops(x, y + 2, z, y, 120, [0x9dff3a, 0xc6ff4a, 0xffe040], 13, 9); spawnGas(x, y + 1, z, 6, 0x60ff30);
+      spawnDecal(x, y, z, 9, 0x8aff30, 0.5);
+    } else if (c.kind === 1) { // slug: meat, snapped ribs, glowing organs, dark red gore
+      for (let k = 0; k < 12; k++) spawnChunk(x, y + 1, z, y, k % 2 ? 0x9a1c28 : 0xd04858, 1.1, 0.8, 1.3, 0, 8, 6);
+      for (let k = 0; k < 7; k++) spawnChunk(x, y + 1.3, z, y, 0xf0e6cc, 0.22, 0.22, 2.2, 0.05, 9, 7);
+      spawnChunk(x, y + 1.5, z, y, 0xffc030, 1.1, 1, 1.2, 1.4, 6, 9); spawnChunk(x, y + 1.5, z, y, 0x60ff90, 0.9, 0.9, 1, 1.4, 6, 9);
+      spawnDrops(x, y + 1, z, y, 110, [0xa01020, 0xff4a20, 0x600010], 11, 7); spawnGas(x, y + 1, z, 4, 0xff3020);
+      spawnDecal(x, y, z, 10, 0x8a1020, 0.25);
+    } else if (c.kind === 2) { // brood sac: bursts in pus and squirming larvae
+      for (let k = 0; k < 8; k++) spawnChunk(x, y + 1.5, z, y, 0xc8c078, 1.2, 0.5, 1.2, 0.1, 8, 6);
+      for (let k = 0; k < 16; k++) spawnChunk(x, y + 1.5, z, y, 0xf0ead0, 0.25, 0.25, 0.75, 0.3, 7, 7, 1);
+      spawnDrops(x, y + 1.5, z, y, 150, [0xe8e050, 0xd0ff60, 0xffffff], 12, 10); spawnGas(x, y + 1, z, 7, 0xd8ff40);
+      spawnDecal(x, y, z, 10, 0xd8e040, 0.45);
+    } else { // eye spider: the giant eye flies off and rolls down the road, legs snap off
+      spawnEye(x, y + 1.8, z, y, 3.2, 7, 11);
+      for (let k = 0; k < 8; k++) spawnChunk(x, y + 1.2, z, y, 0x301018, 0.18, 0.18, 1.9, 0, 10, 7);
+      for (let k = 0; k < 5; k++) spawnChunk(x, y + 1.5, z, y, 0xf0e8da, 0.7, 0.5, 0.7, 0.05, 7, 6);
+      spawnDrops(x, y + 1.6, z, y, 90, [0x30ff90, 0x102010, 0xc01020], 10, 8); spawnGas(x, y + 1, z, 4, 0x30ff90);
+      spawnDecal(x, y, z, 8, 0x1a4a2a, 0.35);
+    }
+  };
+
+  // ===== crush / block (race steps) =====
+  const blk = new Map(); let toastT = 0, clock = 0;
+  const critStep = (dt, cars, fx) => {
+    toastT -= dt;
+    const P = fx.player;
+    for (const c of crit) {
+      if (!c.active || c.rise < 0.6) continue;
+      for (const car of cars) {
+        if (!car || car.finished || car.ghostT > 0 || car.penaltyT > 0 || car.held) continue;
+        const dx = car.x - c.x, dz = car.z - c.z, R = c.R + 1.5;
+        if (dx * dx + dz * dz > R * R || Math.abs(car.y - c.y) > 3) continue;
+        const near = car.isPlayer || (P && Math.hypot(P.x - c.x, P.z - c.z) < 45);
+        if (car.nitroT > 0) { // CRUSH
+          c.active = false; c.respawn = 8 + rnd() * 4; burst(c);
+          if (near) fx.cue('alnCrush' + c.kind);
+          if (car.isPlayer) fx.score(car, 50, 'SQUASHED ' + scAln_KIND[c.kind], '#b8ff5a');
+          break;
+        }
+        // BLOCKED: solid like a rock; strong slow-down at most every 0.6 s, glance sideways, the creature recoils aside
+        const d = Math.sqrt(dx * dx + dz * dz) || 0.01, nx = dx / d, nz = dz / d;
+        car.x = c.x + nx * R; car.z = c.z + nz * R;
+        const vn = car.vx * nx + car.vz * nz;
+        if (vn < 0) { car.vx -= vn * nx; car.vz -= vn * nz; }
+        const last = blk.get(car) || -9;
+        if (clock - last > 0.6) {
+          blk.set(car, clock);
+          let px = Math.cos(car.angle), pz = -Math.sin(car.angle); if (px * nx + pz * nz < 0) { px = -px; pz = -pz; }
+          car.vx = car.vx * 0.4 + nx * 2.5 + px * 4; car.vz = car.vz * 0.4 + nz * 2.5 + pz * 4;
+          c.recoil = 1; c.agit = 1;
+          // shuffle away from the car's side so nobody stays pinned (a car blocked again and again pushes it further)
+          const q = trackQuery(car.x, car.z), away = q.lateral > c.lat ? -1 : 1;
+          c.blockT += 1; c.lat = Math.max(-HW + c.R, Math.min(HW - c.R, c.lat + away * (1.2 + c.blockT * 0.8)));
+          { const sd = Math.sign(c.lat) || away, lo = 1.6 + c.R * 0.4, hi = HW - c.R - 0.4; c.lat0 = sd * lo; c.lat1 = sd * hi; c.lat = sd * Math.max(lo, Math.min(hi, Math.abs(c.lat))); c.dir = away; c.pause = 1.2; }
+          spawnDrops(c.x, c.y + 1.5, c.z, c.y, 40, [[0x9dff3a, 0xffe040], [0xa01020, 0xff4a20], [0xe8e050, 0xd0ff60], [0x30ff90, 0xc01020]][c.kind], 6, 5);
+          spawnGas(c.x, c.y + 1.2, c.z, 2, [0x60ff30, 0xff3020, 0xd8ff40, 0x30ff90][c.kind]);
+          if (near) fx.cue('alnBlock' + c.kind);
+        }
+        car.speed = car.vx * Math.sin(car.angle) + car.vz * Math.cos(car.angle);
+        if (car.isPlayer && toastT <= 0) { toastT = 2.5; fx.toast(car, 'BLOCKED BY ' + (c.kind === 3 ? 'AN ' : 'A ') + scAln_KIND[c.kind] + ' - use nitro to crush it!', '#b8ff5a'); }
+      }
+    }
+  };
+
+  // ===== creature animation (every frame) =====
+  const critDraw = (dt, time) => {
+    for (const c of crit) {
+      const im = ims[c.kind], a = agi[c.kind];
+      if (!c.active) {
+        c.respawn -= dt;
+        if (c.respawn <= 0 && c.respawn > -100) place(c, false, null);
+        if (!c.active) { im.setMatrixAt(c.idx, scAln_M4.makeScale(0, 0, 0)); continue; }
+      }
+      c.agit = Math.max(0, c.agit - dt * 0.7); c.recoil = Math.max(0, c.recoil - dt * 1.4); c.rise = Math.min(1, c.rise + dt * 0.8);
+      c.blockT = Math.max(0, c.blockT - dt * 0.25);
+      const lo = Math.min(c.lat0, c.lat1), hi = Math.max(c.lat0, c.lat1);
+      let speed = 0;
+      if (c.kind === 0) speed = 0.9;       // bloater crawls across its half of the road
+      else if (c.kind === 1) speed = 0.55; // slug creeps
+      else if (c.kind === 3) speed = 4.5;  // spider darts
+      if (c.pause > 0) c.pause -= dt;
+      else if (speed > 0) {
+        c.lat += c.dir * speed * dt * (c.kind === 3 ? (Math.sin(time * 5 + c.ph) > -0.2 ? 1 : 0.1) : 1);
+        if (c.lat < lo || c.lat > hi) { c.lat = Math.max(lo, Math.min(hi, c.lat)); c.dir = -c.dir; c.pause = c.kind === 3 ? 0.4 + rnd() * 0.8 : 1 + rnd() * 2; }
+      }
+      if (c.lat < -HW + c.R || c.lat > HW - c.R) c.lat = Math.max(-HW + c.R, Math.min(HW - c.R, c.lat));
+      const p = F(c.t, c.lat);
+      let yawT = p.a - c.dir * Math.PI / 2 * (c.kind === 1 ? 0.65 : 1); // facing the way it crawls (lateral + = right)
+      if (c.kind === 2) yawT = p.a + Math.PI + c.ph;
+      if (c.kind === 3 && focus) { const dfx = focus.x - p.x, dfz = focus.z - p.z; if (dfx * dfx + dfz * dfz < 70 * 70 && (c.pause > 0 || Math.sin(time * 5 + c.ph) <= -0.2)) yawT = Math.atan2(dfx, dfz); } // it stares at you
+      let dy = yawT - c.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); c.yaw += dy * Math.min(1, dt * (c.kind === 3 ? 10 : 2.5));
+      // twitches (brood sac jerks, everything jerks when agitated)
+      c.twitch -= dt; if (c.twitch < 0) c.twitch = (c.kind === 2 ? 0.6 : 2) + rnd() * 2.5;
+      const jerk = c.twitch < 0.12 ? Math.sin(c.twitch * 80) * (c.kind === 2 ? 0.12 : 0.05) : 0;
+      const rec = Math.sin(c.recoil * Math.PI) * c.recoil;
+      c.x = p.x; c.z = p.z; c.y = p.y + 0.03;
+      const s = 1 + 0.04 * Math.sin(time * 2 + c.ph) + jerk + rec * 0.12, rise = c.rise < 1 ? (1 - c.rise) * -2.6 : 0;
+      scAln_E.set(-rec * 0.6 + (c.kind === 0 ? 0.04 * Math.sin(time * 9 + c.ph) * (speed && c.pause <= 0 ? 1 : 0) : 0), c.yaw + jerk * 2, jerk * 1.5 + (c.kind === 3 && c.pause <= 0 ? 0.06 * Math.sin(time * 18) : 0), 'YXZ'); scAln_Q.setFromEuler(scAln_E);
+      im.setMatrixAt(c.idx, scAln_M4.compose(scAln_P.set(p.x, c.y + rise + (c.kind === 3 ? 0.08 * Math.abs(Math.sin(time * 12 + c.ph)) : 0), p.z), scAln_Q, scAln_S.set(s * (1 - rec * 0.2), s * (1 + rec * 0.35), s * (1 - rec * 0.1))));
+      a.setX(c.idx, Math.min(1.5, c.agit + (c.kind === 3 && c.pause <= 0 ? 0.4 : 0)));
+    }
+    for (let k = 0; k < KN; k++) { ims[k].instanceMatrix.needsUpdate = true; agi[k].needsUpdate = true; }
+  };
+  const fxDraw = (dt) => {
+    let any = false;
+    for (let i = 0; i < CH_N; i++) {
+      const c = chunks[i]; if (c.life <= 0) continue; any = true;
+      c.life -= dt;
+      if (c.y > c.gy + 0.15 * c.sy || c.vy > 0) { c.vy -= 22 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; c.rx += c.wx * dt; c.rz += c.wz * dt; }
+      else { c.y = c.gy + 0.12 * c.sy; if (c.vy < -3) { c.vy = -c.vy * 0.25; c.vx *= 0.5; c.vz *= 0.5; } else { c.vy = 0; c.vx *= 0.9; c.vz *= 0.9; c.x += c.vx * dt; c.z += c.vz * dt; c.wx *= 0.85; c.wz *= 0.85; } }
+      const k = Math.min(1, c.life / 0.6), wig = c.worm ? Math.sin(clock * 14 + i) * 0.35 : 0;
+      scAln_E.set(c.rx, c.ry + wig, c.rz, 'YXZ'); scAln_Q.setFromEuler(scAln_E);
+      chIM.setMatrixAt(i, scAln_M4.compose(scAln_P.set(c.x, c.y, c.z), scAln_Q, scAln_S.set(c.sx * k, c.sy * k, c.sz * k * (1 + wig * 0.3))));
+      chA.setY(i, c.glow);
+      if (c.life <= 0) chIM.setMatrixAt(i, scAln_M4.makeScale(0, 0, 0));
+    }
+    if (any) { chIM.instanceMatrix.needsUpdate = true; chA.needsUpdate = true; }
+    let anyE = false;
+    for (let i = 0; i < EY_N; i++) {
+      const e = eyes[i]; if (e.life <= 0) continue; anyE = true;
+      e.life -= dt;
+      e.vy -= 22 * dt; e.x += e.vx * dt; e.y += e.vy * dt; e.z += e.vz * dt;
+      const r = 0.32 * e.s;
+      if (e.y < e.gy + r) { e.y = e.gy + r; if (e.vy < -2) e.vy = -e.vy * 0.45; else e.vy = 0; e.vx *= 0.985; e.vz *= 0.985; }
+      const sp = Math.hypot(e.vx, e.vz); e.spin += sp / Math.max(0.1, r) * dt; // rolls
+      const k = Math.min(1, e.life / 0.5);
+      scAln_E.set(e.spin, Math.atan2(e.vx, e.vz) + e.ax, 0, 'YXZ'); scAln_Q.setFromEuler(scAln_E);
+      eyIM.setMatrixAt(i, scAln_M4.compose(scAln_P.set(e.x, e.y, e.z), scAln_Q, scAln_S.set(e.s * k, e.s * k, e.s * k)));
+      if (e.life <= 0) eyIM.setMatrixAt(i, scAln_M4.makeScale(0, 0, 0));
+    }
+    if (anyE) eyIM.instanceMatrix.needsUpdate = true;
+    let anyD = false;
+    for (let i = 0; i < DR_N; i++) {
+      const d = drops[i]; if (d.life <= 0) continue; anyD = true;
+      d.life -= dt; d.vy -= 20 * dt;
+      drPos[i * 3] += d.vx * dt; drPos[i * 3 + 1] += d.vy * dt; drPos[i * 3 + 2] += d.vz * dt;
+      if (drPos[i * 3 + 1] < d.gy + 0.08) { drPos[i * 3 + 1] = d.gy + 0.08; d.vx *= 0.6; d.vz *= 0.6; d.vy = 0; }
+      if (d.life <= 0) drPos[i * 3 + 1] = -9999;
+    }
+    if (anyD) drG.attributes.position.needsUpdate = true;
+    let anyG = false;
+    for (let i = 0; i < GS_N; i++) { const g = gas[i]; if (g.life <= 0) continue; anyG = true; g.life -= dt; gsPos[i * 3 + 1] += g.vy * dt; if (g.life <= 0) gsPos[i * 3 + 1] = -9999; }
+    if (anyG) gsG.attributes.position.needsUpdate = true;
+    let anyC = false;
+    for (let i = 0; i < DC_N; i++) { const d = decals[i]; if (d.life <= 0) continue; anyC = true; d.life -= dt; dcA.setXY(i, Math.max(0, Math.min(1, d.life / 3)) * 0.92, d.glow * Math.min(1, d.life / 3)); if (d.life <= 0) dcIM.setMatrixAt(i, scAln_M4.makeScale(0, 0, 0)), dcIM.instanceMatrix.needsUpdate = true; }
+    if (anyC) dcA.needsUpdate = true;
+  };
+  const fxReset = () => {
+    for (let i = 0; i < CH_N; i++) { chunks[i].life = 0; chIM.setMatrixAt(i, scAln_M4.makeScale(0, 0, 0)); }
+    for (let i = 0; i < EY_N; i++) { eyes[i].life = 0; eyIM.setMatrixAt(i, scAln_M4.makeScale(0, 0, 0)); }
+    for (let i = 0; i < DR_N; i++) { drops[i].life = 0; drPos[i * 3 + 1] = -9999; }
+    for (let i = 0; i < GS_N; i++) { gas[i].life = 0; gsPos[i * 3 + 1] = -9999; }
+    for (let i = 0; i < DC_N; i++) { decals[i].life = 0; dcIM.setMatrixAt(i, scAln_M4.makeScale(0, 0, 0)); }
+    chIM.instanceMatrix.needsUpdate = eyIM.instanceMatrix.needsUpdate = dcIM.instanceMatrix.needsUpdate = true; drG.attributes.position.needsUpdate = gsG.attributes.position.needsUpdate = true;
+  };
+
+  // ===== background horrors =====
+  const bgMat = (key, opts) => scAln_hook(new THREE.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.35, metalness: 0.05 }, opts || {})), key, 'static');
+  // --- the colossal rotting carcass: spine + skull off-road, ribs arching over the road ---
+  {
+    const t0 = scAln_RIBS[0], t1 = scAln_RIBS[1], tm = (t0 + t1) / 2;
+    let side = -1, best = 1e9;
+    for (const sd of [-1, 1]) { let s = 0; for (let k = 0; k <= 6; k++) { const t = t0 + (t1 - t0) * k / 6, f = F(t, sd * 46); s += Math.abs(groundHeight(f.x, f.z) - f.y); } if (s < best) { best = s; side = sd; } }
+    const L = [], boneC = (x, y, z) => { const n = scAln_noise(x * 0.35, y * 0.35, z * 0.35); return n > 0.66 ? 0x4a5a2a : (n < 0.3 ? 0x6a3a4a : 0xd8cbb0); };
+    const NR = 8;
+    for (let k = 0; k < NR; k++) {
+      const t = t0 + (t1 - t0) * k / (NR - 1), s = trackSample(t), ry = s.y;
+      const sp = F(t, side * 44), fo = F(t, -side * 17.5);
+      const gs = groundHeight(sp.x, sp.z), gf = groundHeight(fo.x, fo.z);
+      const lift = 17 + 4 * Math.sin(k / (NR - 1) * Math.PI);
+      const pt = (lat, y) => { const f = F(t, lat); return [f.x, y, f.z]; };
+      const pts = [pt(side * 44, gs + 9), pt(side * 30, ry + lift + 4), pt(side * 10, ry + lift + 3), pt(-side * 6, ry + lift - 2), pt(-side * 14, ry + 9), pt(-side * 17.5, gf - 1.5)];
+      L.push({ g: scAln_tube(pts, (u) => 1.35 - u * 0.75, 30, 8), c: boneC, gl: 0, f: 0.5 });
+      // rotting flesh strands dangling from the ribs, swaying (kept high above the road: > 9 m clearance)
+      for (let j = 0; j < 5; j++) {
+        const u = 0.25 + j * 0.12, lat = side * 30 + (-side * 14 - side * 30) * ((u - 0.17) / 0.66), f = F(t, lat);
+        const ytop = ry + lift + 1 - Math.abs(lat) * 0.05, len = Math.abs(lat) < HW + 2 ? 4 + (j % 2) * 2 : 8 + (j % 3) * 3;
+        L.push({ g: scAln_tube([[f.x, ytop, f.z], [f.x + 0.4, ytop - len * 0.5, f.z], [f.x, ytop - len, f.z + 0.3]], (uu) => 0.35 * (1 - uu) + 0.06, 6, 5), c: (x, y) => (y < ytop - len * 0.8 ? 0x9dff3a : 0x5a1a2a), gl: (x, y) => (y < ytop - len * 0.8 ? 1.2 : 0.05), f: 0.9 + j * 0.13, w: (x, y) => { const d = Math.max(0, ytop - y) / len; return [d * 1.4, 0, d * 1.0, j + k]; } });
+      }
+      // pustule clusters clinging to the ribs
+      for (let j = 0; j < 3; j++) { const p = pts[1 + j]; L.push({ g: new THREE.SphereGeometry(1, 8, 6), m: scAln_mat(p[0], p[1] + 1.1, p[2], 0, 0, 0, 1.2, 0.8, 1.2), c: 0xd8e050, gl: 0.9, f: 1.6, w: (x, y, z, nx, ny, nz) => [nx * 0.25, ny * 0.25, nz * 0.25, k + j] }); }
+      colliders.push({ kind: 'circle', x: fo.x, z: fo.z, r: 1.2, top: gf + 12 });
+    }
+    // spine along the off-road side + rotting flesh mass + skull at the front with a gaping jaw
+    const spine = []; for (let k = -2; k <= NR + 3; k++) { const t = t0 + (t1 - t0) * k / (NR - 1), f = F(t, side * 45); spine.push([f.x, groundHeight(f.x, f.z) + 8.5, f.z]); }
+    L.push({ g: scAln_tube(spine, () => 2.4, 60, 10), c: boneC, f: 0.5 });
+    for (let k = 0; k < 14; k++) {
+      const t = t0 + (t1 - t0) * (k / 13), f = F(t, side * (42 + (k % 3) * 4)), gy = groundHeight(f.x, f.z);
+      L.push({ g: new THREE.SphereGeometry(1, 12, 9), m: scAln_mat(f.x, gy + 3, f.z, 0, k, 0, 7 + (k % 4), 5 + (k % 3), 6), c: scAln_veinC((x, y, z, n) => (n > 0.55 ? 0x3a1a30 : 0x6a2a3a), 0xff4a8a, 0.45), gl: scAln_veinG(0.45, 0.9), bump: 0.25, bf: 1.5, f: 0.8, w: (x, y, z, nx, ny, nz) => [nx * 0.35, ny * 0.35, nz * 0.35, k] });
+    }
+    { // skull
+      const f = F(t1 + 0.022, side * 40), gy = groundHeight(f.x, f.z), a = f.a;
+      L.push({ g: new THREE.SphereGeometry(1, 16, 12), m: scAln_mat(f.x, gy + 9, f.z, 0.15, a, 0, 9, 7, 13), c: boneC, bump: 0.08, bf: 0.6, f: 0.4 });
+      for (const sd of [-1, 1]) {
+        const ex = f.x + Math.cos(a) * sd * 5.5 + Math.sin(a) * 7, ez = f.z - Math.sin(a) * sd * 5.5 + Math.cos(a) * 7;
+        L.push({ g: new THREE.SphereGeometry(2.4, 12, 8), m: scAln_mat(ex, gy + 11, ez), c: 0x050208, gl: 0, f: 0.4 });
+        L.push({ g: new THREE.SphereGeometry(0.9, 8, 6), m: scAln_mat(ex + Math.sin(a) * 1.2, gy + 11, ez + Math.cos(a) * 1.2), c: 0xff2a10, gl: 2.4, f: 0.4 }); // something still glows inside
+      }
+      const jaw = new THREE.SphereGeometry(1, 12, 8); L.push({ g: jaw, m: scAln_mat(f.x + Math.sin(a) * 6, gy + 2.2, f.z + Math.cos(a) * 6, 0.5, a, 0, 6, 2, 10), c: boneC, f: 0.4 });
+      for (let k = 0; k < 10; k++) { const zz = 4 + k * 1.2, sd = k % 2 ? 1 : -1, tx = f.x + Math.sin(a) * zz + Math.cos(a) * sd * 4, tz = f.z + Math.cos(a) * zz - Math.sin(a) * sd * 4; L.push({ g: new THREE.ConeGeometry(0.7, 4.5, 5), m: scAln_mat(tx, gy + 5.5, tz, Math.PI, 0, 0), c: 0xe8dcc0, f: 0.4 }); }
+      colliders.push({ kind: 'circle', x: f.x, z: f.z, r: 10, top: gy + 16 });
+    }
+    const carc = new THREE.Mesh(scAln_merge(L), bgMat('carcass')); carc.castShadow = true; carc.receiveShadow = true; root.add(carc);
+    // maggot swarm crawling over the flesh (points)
+    const MN = 160, mp = new Float32Array(MN * 3), base = [];
+    for (let i = 0; i < MN; i++) { const t = t0 + (t1 - t0) * rnd(), f = F(t, side * (38 + rnd() * 12)); base.push([f.x, groundHeight(f.x, f.z) + 3 + rnd() * 7, f.z, rnd() * 6]); }
+    const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(mp, 3));
+    const mpt = new THREE.Points(mg, new THREE.PointsMaterial({ map: dotTex, color: 0xe8ff9a, size: 0.9, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); mpt.frustumCulled = false; root.add(mpt);
+    updates.push((dt, time) => { for (let i = 0; i < MN; i++) { const b = base[i]; mp[i * 3] = b[0] + Math.sin(time * 0.7 + b[3]) * 1.5; mp[i * 3 + 1] = b[1] + Math.sin(time * 1.3 + b[3] * 2) * 0.6; mp[i * 3 + 2] = b[2] + Math.cos(time * 0.6 + b[3]) * 1.5; } mg.attributes.position.needsUpdate = true; });
+  }
+  // --- hive wall of eggs beside the start straight ---
+  {
+    const t0 = scAln_HIVE[0], t1 = scAln_HIVE[1];
+    let side = -1, best = 1e9;
+    for (const sd of [-1, 1]) { let s = 0; for (let k = 0; k <= 6; k++) { const t = t0 + (t1 - t0) * k / 6, f = F(t, sd * 52); s += Math.abs(groundHeight(f.x, f.z) - f.y); } if (s < best) { best = s; side = sd; } }
+    const L = [], eggs = [];
+    const NB = 26;
+    for (let k = 0; k < NB; k++) {
+      const u = k / (NB - 1), t = t0 + (t1 - t0) * u, lat = side * (50 + 6 * Math.sin(u * 9)), f = F(t, lat), gy = groundHeight(f.x, f.z);
+      const h = 14 + 9 * Math.sin(u * Math.PI) + 4 * Math.sin(u * 17);
+      L.push({ g: new THREE.SphereGeometry(1, 12, 9), m: scAln_mat(f.x, gy + h * 0.35, f.z, 0, f.a + k, 0, 9, h * 0.75, 7), c: scAln_veinC((x, y, z, n) => (n > 0.55 ? 0x2a0e2e : 0x461a44), 0xc040ff, 0.35), gl: scAln_veinG(0.35, 1.0), bump: 0.3, bf: 0.5, f: 0.6, w: (x, y, z, nx, ny, nz) => [nx * 0.2, ny * 0.1, nz * 0.2, k] });
+      // eggs studding the road-facing side
+      for (let j = 0; j < 7; j++) {
+        const lat2 = lat - side * (5 + rnd() * 3), along = (rnd() - 0.5) * 9, f2 = F(t + along / LEN, lat2), yy = gy + 1 + rnd() * h * 1.05;
+        eggs.push([f2.x, yy, f2.z, 0.9 + rnd() * 0.9, f2.a + side * Math.PI / 2 + (rnd() - 0.5) * 0.8, (rnd() - 0.5) * 0.5]);
+      }
+      if (k % 2 === 0) colliders.push({ kind: 'circle', x: f.x, z: f.z, r: 7, top: gy + h });
+    }
+    // resin strands hanging across the wall
+    for (let k = 0; k < 18; k++) { const t = t0 + (t1 - t0) * rnd(), f = F(t, side * 45), gy = groundHeight(f.x, f.z), ytop = gy + 18 + rnd() * 6; L.push({ g: scAln_tube([[f.x, ytop, f.z], [f.x + 0.5, ytop - 6, f.z], [f.x, ytop - 13, f.z]], (u) => 0.4 * (1 - u) + 0.08, 6, 5), c: 0x7a3a8a, gl: 0.3, f: 0.8, w: (x, y) => [Math.max(0, ytop - y) * 0.06, 0, 0, k] }); }
+    const wall = new THREE.Mesh(scAln_merge(L), bgMat('hive')); wall.receiveShadow = true; root.add(wall);
+    const eggG = scAln_eggGeo(), embG = scAln_embryoGeo();
+    const eggIM = new THREE.InstancedMesh(eggG, bgMat('egg', { transparent: true, opacity: 0.62, depthWrite: false, roughness: 0.15 }), eggs.length);
+    const embIM = new THREE.InstancedMesh(embG, bgMat('emb'), eggs.length);
+    eggs.forEach((e, i) => { const m = scAln_mat(e[0], e[1], e[2], e[5], e[4], 0, e[3], e[3], e[3]); eggIM.setMatrixAt(i, m); embIM.setMatrixAt(i, m); });
+    eggIM.renderOrder = 2; root.add(embIM, eggIM);
+  }
+  // --- writhing eye-stalks on the horizon (fog-free silhouettes with glowing eyes) ---
+  {
+    const sg = scAln_stalkGeo(), S = [];
+    for (let k = 0; k < 400 && S.length < 9; k++) {
+      const a = rnd() * 6.283, d = 300 + rnd() * 90, x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (trackQuery(x, z).dist < 140) continue;
+      if (S.some((o) => Math.hypot(o[0] - x, o[2] - z) < 110)) continue;
+      S.push([x, groundHeight(x, z) - 6, z, 0.7 + rnd() * 0.7, rnd() * 6.283]);
+    }
+    const mat = bgMat('stalk', { fog: false, roughness: 0.6 });
+    const im = new THREE.InstancedMesh(sg, mat, S.length);
+    S.forEach((o, i) => im.setMatrixAt(i, scAln_mat(o[0], o[1], o[2], 0, Math.atan2(-o[0], -o[2]), 0, o[3], o[3], o[3]))); // eyes face the circuit
+    root.add(im);
+  }
+
+  critReset();
+  updates.push((dt, time, f) => { if (f) focus = f; clock += dt; scAln_U.value = time; critDraw(dt, time); fxDraw(dt); });
+
+  return {
+    colliders,
+    update(dt, time, f) { for (const u of updates) u(dt, time, f); },
+    step(dt, cars, fx) { critStep(dt, cars, fx); },
+    reset() { critReset(); fxReset(); blk.clear(); toastT = 0; },
+    crit, validList, dbg: scAln_dbg, // (tests)
+  };
+}
+
+worldExtendScene('alien', { build: scAln_build });
+
 // ======================= parts/vehicles.js =======================
 // ---- vehicles.js ---- cars, drift physics, input, AI
 const VEH_MAX_ROAD = 50;
@@ -11571,6 +12377,10 @@ function audRegisterStyle(prefix, def) {
   for (const mode of ['menu', 'race', 'finish']) if (!AUD_MODES.includes(prefix + mode)) AUD_MODES.push(prefix + mode);
   for (const id of def.scenes || []) AUD_STYLE[id] = prefix;
 }
+// v6.6: extra cues for a map that keeps its existing music (e.g. the alien map's creature crunches): fn(m, name, t, bus) -> true
+// if it handled the cue. Keyed by the map's music theme ('default' for the alien map).
+const AUD_XCUE = {};
+function audRegisterCues(sceneId, fn) { AUD_XCUE[AUD_STYLE[sceneId] ? sceneId : 'default'] = fn; }
 function aud_regOf(key) { const i = key.indexOf('_'); return i > 0 ? AUD_REG[key.slice(0, i + 1)] : null; }
 const AUD_RACE_STEP = 60 / 128 / 4;
 const AUD_MENU_STEP = 60 / 96 / 4;
@@ -11971,6 +12781,7 @@ function musicCue(m, name) {
     if (m.theme === 'desert' && aud_arCue(m, name, t, bus)) return;
     if (m.theme === 'moscow_winter' && aud_ruCue(m, name, t, bus)) return;
     { const rg = AUD_REG[AUD_STYLE[m.theme]]; if (rg && rg.cue && rg.cue(m, name, t, bus)) return; } // v6
+    { const xc = AUD_XCUE[m.theme]; if (xc && xc(m, name, t, bus)) return; } // v6.6
     if (name === 'count') {
       aud_tone(m, bus, { type: 'sine', f: 660, t, dur: 0.14, vol: 0.4, a: 0.005, r: 0.06 });
       aud_tone(m, bus, { type: 'square', f: 660, t, dur: 0.1, vol: 0.05, a: 0.005, r: 0.05, cut: 2500 });
@@ -15102,6 +15913,82 @@ audRegisterStyle('hel_', {
   cue(m, name, t, bus) { return aud_helCue(m, name, t, bus); },
   send: { race: [0.22, 3000], menu: [0.45, 2200], finish: [0.3, 3000] }
 });
+
+// ======================= parts/audio_alien.js =======================
+// audio_alien.js (v6.6): creature sounds for the Alien Pass map (the map keeps its synthwave music).
+// Cues (sent by scene_alien.js through fx.cue): 'alnCrush0'..'alnCrush3' = a nitro crush of creature type k
+// (wet crunch + squelch + a type-specific death shriek), 'alnBlock0'..'alnBlock3' = a blocked creature recoiling and
+// screeching. All private names use the aud_aln prefix; the public effect is the audRegisterCues call at the bottom.
+
+function aud_alnCrunch(m, bus, t, v) { // bones and chitin cracking: a fast burst of sharp clicks over a body thud
+  aud_tone(m, bus, { type: 'sine', f: 120, f2: 38, fd: 0.18, t, dur: 0.06, vol: v * 0.9, a: 0.002, r: 0.2 });
+  aud_noise(m, bus, { t, dur: 0.09, type: 'lowpass', f: 900, q: 0.8, vol: v * 0.6 });
+  for (let k = 0; k < 8; k++) {
+    const dt = k * 0.016 + Math.random() * 0.012;
+    aud_noise(m, bus, { t: t + dt, dur: 0.012 + Math.random() * 0.012, f: 1400 + Math.random() * 2600, q: 3 + Math.random() * 4, vol: v * (0.55 - k * 0.04) });
+  }
+}
+function aud_alnSquelch(m, bus, t, v, len) { // wet tearing: a swept narrow band of noise + gurgling bubbles
+  const L = len || 0.35;
+  aud_noise(m, bus, { t, dur: L, f: 2600, f2: 260, q: 5, vol: v * 0.7, a: 0.01 });
+  aud_noise(m, bus, { t: t + 0.03, dur: L * 0.8, type: 'lowpass', f: 700, f2: 180, q: 3, vol: v * 0.45 });
+  for (let k = 0; k < 6; k++) {
+    const tt = t + 0.04 + k * L / 7 + Math.random() * 0.02, f = 180 + Math.random() * 260;
+    aud_tone(m, bus, { type: 'sine', f: f * 1.8, f2: f, fd: 0.04, t: tt, dur: 0.03, vol: v * 0.35, a: 0.003, r: 0.04 });
+  }
+}
+function aud_alnShriek(m, bus, t, v, f0, f1, f2, dur, q) { // a throat shriek: buzzy source through a moving formant, vibrato
+  aud_tone(m, bus, { type: 'sawtooth', f: f0, f2: f1, fd: dur * 0.3, t, dur: dur * 0.35, vol: v, a: 0.01, r: 0.05, cut: f1 * 2, cut2: f1 * 1.2, q: q || 4, vib: 60, vf: 23 });
+  aud_tone(m, bus, { type: 'sawtooth', f: f1, f2: f2, fd: dur * 0.65, t: t + dur * 0.33, dur: dur * 0.62, vol: v * 0.9, a: 0.02, r: 0.12, cut: f1 * 1.8, cut2: f2 * 1.5, q: q || 4, vib: 90, vf: 17 });
+  aud_tone(m, bus, { type: 'square', f: f1 * 1.02, f2: f2 * 1.03, fd: dur, t: t + 0.02, dur: dur * 0.9, vol: v * 0.18, a: 0.02, r: 0.1, cut: 3000, q: 1, vib: 70, vf: 29 });
+  aud_noise(m, bus, { t, dur: dur * 0.8, type: 'highpass', f: 3500, q: 0.7, vol: v * 0.35, a: 0.02 });
+}
+function aud_alnPop(m, bus, t, v) { // a sac bursting
+  aud_tone(m, bus, { type: 'sine', f: 700, f2: 70, fd: 0.07, t, dur: 0.05, vol: v, a: 0.001, r: 0.08 });
+  aud_noise(m, bus, { t, dur: 0.05, f: 1200, q: 1, vol: v * 0.7 });
+}
+function aud_alnChitter(m, bus, t, v, n, f) { // rapid mandible clicks
+  for (let k = 0; k < n; k++) aud_noise(m, bus, { t: t + k * 0.028, dur: 0.01, f: f * (0.85 + Math.random() * 0.3), q: 8, vol: v * (1 - k / n * 0.5) });
+}
+function aud_alnHiss(m, bus, t, v, dur) { aud_noise(m, bus, { t, dur, type: 'highpass', f: 2800, f2: 5000, q: 0.8, vol: v, a: dur * 0.3 }); }
+function aud_alnGrowl(m, bus, t, v, f, dur) {
+  aud_tone(m, bus, { type: 'sawtooth', f, f2: f * 0.7, fd: dur, t, dur, vol: v, a: 0.02, r: 0.1, cut: f * 5, cut2: f * 2, q: 5, vib: 120, vf: 31 });
+  aud_tone(m, bus, { type: 'sawtooth', f: f * 1.5, f2: f * 1.1, fd: dur, t, dur: dur * 0.9, vol: v * 0.5, a: 0.02, r: 0.1, cut: f * 6, q: 3, vib: 80, vf: 27 });
+}
+
+function aud_alnCues(m, name, t, bus) {
+  if (typeof name !== 'string' || name.indexOf('aln') !== 0) return false;
+  const k = +name.slice(-1) || 0;
+  if (name.indexOf('alnCrush') === 0) {
+    aud_alnCrunch(m, bus, t, 0.5);
+    if (k === 0) { // bloater: the sac pops, then a gargled death bubble
+      aud_alnPop(m, bus, t + 0.01, 0.55); aud_alnSquelch(m, bus, t + 0.05, 0.5, 0.45);
+      aud_alnShriek(m, bus, t + 0.08, 0.16, 520, 760, 210, 0.6, 6);
+    } else if (k === 1) { // slug: ribs snap, a long wet tear, a deep dying roar
+      aud_alnCrunch(m, bus, t + 0.06, 0.4); aud_alnSquelch(m, bus, t + 0.04, 0.55, 0.6);
+      aud_alnGrowl(m, bus, t + 0.05, 0.2, 110, 0.7); aud_alnShriek(m, bus, t + 0.1, 0.1, 300, 420, 120, 0.7, 5);
+    } else if (k === 2) { // brood sac: bursts, larvae squeal
+      aud_alnPop(m, bus, t, 0.6); aud_alnSquelch(m, bus, t + 0.03, 0.5, 0.4); aud_alnHiss(m, bus, t, 0.18, 0.5);
+      for (let j = 0; j < 7; j++) aud_tone(m, bus, { type: 'square', f: 2200 + Math.random() * 1600, f2: 1400 + Math.random() * 800, fd: 0.12, t: t + 0.08 + j * 0.05 + Math.random() * 0.03, dur: 0.07, vol: 0.05, a: 0.004, r: 0.05, cut: 5000, q: 2, vib: 50, vf: 40 });
+    } else { // eye spider: a piercing screech, legs snapping
+      aud_alnChitter(m, bus, t, 0.35, 7, 3200); aud_alnSquelch(m, bus, t + 0.03, 0.4, 0.3);
+      aud_alnShriek(m, bus, t + 0.02, 0.17, 1500, 2400, 700, 0.55, 7);
+    }
+    return true;
+  }
+  if (name.indexOf('alnBlock') === 0) { // recoil: a thud on the flesh and an angry screech
+    aud_tone(m, bus, { type: 'sine', f: 90, f2: 45, fd: 0.12, t, dur: 0.05, vol: 0.45, a: 0.002, r: 0.12 });
+    aud_noise(m, bus, { t, dur: 0.08, type: 'lowpass', f: 600, q: 1, vol: 0.3 });
+    if (k === 0) { aud_alnShriek(m, bus, t + 0.03, 0.13, 640, 900, 520, 0.35, 6); aud_alnSquelch(m, bus, t, 0.25, 0.2); }
+    else if (k === 1) { aud_alnGrowl(m, bus, t + 0.02, 0.18, 130, 0.45); aud_alnHiss(m, bus, t, 0.12, 0.3); }
+    else if (k === 2) { aud_alnHiss(m, bus, t, 0.2, 0.4); aud_alnSquelch(m, bus, t, 0.3, 0.25); }
+    else { aud_alnChitter(m, bus, t, 0.3, 9, 3600); aud_alnShriek(m, bus, t + 0.05, 0.12, 1800, 2600, 1500, 0.3, 7); }
+    return true;
+  }
+  return false;
+}
+
+audRegisterCues('alien', aud_alnCues);
 
 // ======================= parts/rl_core.js =======================
 // ---- rl_core.js (v5: AI LAB core: shared RL definitions, registry, classic/bandit/qlearn/sarsa/cem, lab + trainer) ----

@@ -26,6 +26,10 @@ function audRegisterStyle(prefix, def) {
   for (const mode of ['menu', 'race', 'finish']) if (!AUD_MODES.includes(prefix + mode)) AUD_MODES.push(prefix + mode);
   for (const id of def.scenes || []) AUD_STYLE[id] = prefix;
 }
+// v6.6: extra cues for a map that keeps its existing music (e.g. the alien map's creature crunches): fn(m, name, t, bus) -> true
+// if it handled the cue. Keyed by the map's music theme ('default' for the alien map).
+const AUD_XCUE = {};
+function audRegisterCues(sceneId, fn) { AUD_XCUE[AUD_STYLE[sceneId] ? sceneId : 'default'] = fn; }
 function aud_regOf(key) { const i = key.indexOf('_'); return i > 0 ? AUD_REG[key.slice(0, i + 1)] : null; }
 const AUD_RACE_STEP = 60 / 128 / 4;
 const AUD_MENU_STEP = 60 / 96 / 4;
@@ -426,6 +430,7 @@ function musicCue(m, name) {
     if (m.theme === 'desert' && aud_arCue(m, name, t, bus)) return;
     if (m.theme === 'moscow_winter' && aud_ruCue(m, name, t, bus)) return;
     { const rg = AUD_REG[AUD_STYLE[m.theme]]; if (rg && rg.cue && rg.cue(m, name, t, bus)) return; } // v6
+    { const xc = AUD_XCUE[m.theme]; if (xc && xc(m, name, t, bus)) return; } // v6.6
     if (name === 'count') {
       aud_tone(m, bus, { type: 'sine', f: 660, t, dur: 0.14, vol: 0.4, a: 0.005, r: 0.06 });
       aud_tone(m, bus, { type: 'square', f: 660, t, dur: 0.1, vol: 0.05, a: 0.005, r: 0.05, cut: 2500 });

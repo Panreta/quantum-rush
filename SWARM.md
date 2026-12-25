@@ -91,6 +91,8 @@
     the race (contract v6.4: `fx.hold/release/respawn/status/fail`) touched vehicles, main and HUD. Built and tested first, they
     let the Deep Sea and Hell builders work in parallel without editing shared files. Check scripted test drivers against
     what they actually did (log their speed) before trusting a negative result.
+23. **Re-cast experienced builders, and give old maps the same hooks as new ones.** The Savanna builder (animals, instancing)
+    took on the Alien Pass monsters; `worldExtendScene` (contract v6.6) lets any built-in map get a scene builder.
 
 ## Files
 ```

@@ -637,3 +637,12 @@ New `fx` helpers for a scene's `step(dt, cars, fx)` (main.js; `window.__game._te
   world.js: leading → 10 s respawn and none in the 400 m ahead of the player; behind → faster, more often ahead of the player,
   plus gold player-only catch-up canisters).
 - `collectNitro` returns `'bonus'` for a catch-up canister (main shows "+CATCH-UP NITRO").
+
+## v6.6 (2026-12-24): extending a built-in map (alien creatures)
+- `worldExtendScene(id, { build })` gives a BUILT-IN map (alien, moscow_winter, desert, greatwall) a scene builder with the same
+  `build(root, api)` contract and `fx` helpers as a registered scene. The map keeps its own track, layout, theme, nitro and
+  menu entry.
+- `audRegisterCues(sceneId, fn)` adds cues (`fn(m, name, t, bus)` returns true if handled) for a map that keeps its existing
+  music. The alien map's music theme is 'default'.
+- Files: `scene_alien.js` (prefix `scAln_`) and `audio_alien.js` (prefix `aud_aln`). assemble.sh includes them, and
+  `ONLY=alien` builds just them.
