@@ -679,3 +679,12 @@ New `fx` helpers for a scene's `step(dt, cars, fx)` (main.js; `window.__game._te
   - Rivals follow the same rules.
   - Broken objects re-form out of the player's sight; `reset()` restores them all.
   - Exception: the alien creatures (v6.6) still block without nitro.
+
+## v6.9 (2026-12-25): scene-owned road obstacles
+- A scene may append its own entries to `api.obstacles` (same shape as the world's: `{ mesh, x, y, z, radius }`, plus
+  the v6.7 `off` and `smash`). Car collisions, the classic AI and every RL rival then treat them like world obstacles: the
+  rivals steer around anything that isn't `off`.
+- Keep each entry at a FIXED position, because the rivals cache an obstacle's lateral position. Toggle `o.off` to make it
+  appear or disappear. Never move an entry; use several fixed entries instead.
+- Each entry's radius is at most about 3.5 m (a circle). Cover a wider block with several entries.
+- Nothing to clean up: the array belongs to the world and goes away with it.

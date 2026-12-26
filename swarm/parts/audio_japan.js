@@ -7,6 +7,7 @@
 // Round 3: in the night Tokyo district (scene cue 'jpCity' / 'jpCountry') the race adds a neon layer (four-on-the-floor
 // kick, hats, claps, synth bass, square arp). Scene cues: 'erupt' (volcano rumble), 'samurai' (whoosh + kiai + steel),
 // 'smashWood' / 'smashSoft' / 'smashDrum' / 'smashCans' / 'smashMetal' (crashables).
+// Round 4: the kaiju: 'kaijuRoar', 'kaijuStomp', 'kaijuSmash', 'kaijuCrumble', 'kaijuDebris', 'rubbleSmash' (nitro through rubble).
 const AUD_JP_STEP = 60 / 138 / 4;
 const AUD_JP_MSTEP = 60 / 66 / 4;
 const AUD_JP_IN = [0, 1, 5, 7, 8];   // miyako-bushi: D Eb G A Bb
@@ -273,6 +274,28 @@ function aud_jpRumble(m, dest, t, vol) { // volcano: low roar with mid-band body
   for (let k = 0; k < 12; k++) aud_noise(m, dest, { t: t + 0.4 + Math.random() * 2.4, dur: 0.03 + Math.random() * 0.05, f: 500 + Math.random() * 1500, q: 3, vol: vol * 0.25 });
 }
 
+// ---------- round 4: the kaiju (BASALTOR) ----------
+function aud_jpRoar(m, dest, t, vol) { // a growling roar: two detuned saws through sweeping formants + breath, with a screech on top
+  for (const [f, d] of [[62, 0], [64.5, 7]]) {
+    aud_tone(m, dest, { type: 'sawtooth', f, f2: f * 0.72, fd: 2.2, t, dur: 2.0, vol: vol * 0.5, a: 0.25, r: 0.6, cut: 380, cut2: 900, q: 6, det: d });
+    aud_tone(m, dest, { type: 'sawtooth', f: f * 2, f2: f * 1.35, fd: 2.2, t, dur: 1.9, vol: vol * 0.3, a: 0.3, r: 0.5, cut: 700, cut2: 1400, q: 7, det: d });
+  }
+  aud_tone(m, dest, { type: 'sawtooth', f: 300, f2: 190, fd: 1.6, t: t + 0.25, dur: 1.4, vol: vol * 0.16, a: 0.2, r: 0.4, cut: 1500, ft: 'bandpass', q: 5, vib: 30, vf: 9 });
+  aud_noise(m, dest, { t, dur: 2.2, f: 520, f2: 260, q: 1.2, vol: vol * 0.5, a: 0.3 });
+}
+function aud_jpQuake(m, dest, t, vol) { // earth-shaking stomp
+  aud_tone(m, dest, { type: 'sine', f: 70, f2: 26, t, dur: 0.12, vol, a: 0.004, r: 1.1, fd: 0.9 });
+  aud_tone(m, dest, { type: 'triangle', f: 140, f2: 60, t, dur: 0.06, vol: vol * 0.4, a: 0.003, r: 0.5, fd: 0.4 });
+  aud_noise(m, dest, { t, dur: 0.9, type: 'lowpass', f: 420, f2: 120, q: 0.8, vol: vol * 0.7 });
+  aud_noise(m, dest, { t: t + 0.05, dur: 0.6, f: 240, q: 2, vol: vol * 0.4 });
+}
+function aud_jpCrumble(m, dest, t, vol) { // concrete giving way: grinding noise, cracks, a few glass tinkles
+  aud_noise(m, dest, { t, dur: 2.4, f: 380, f2: 1600, q: 1.1, vol: vol * 0.5, a: 0.2 });
+  aud_noise(m, dest, { t, dur: 2.6, type: 'lowpass', f: 300, q: 0.8, vol: vol * 0.45, a: 0.3 });
+  for (let k = 0; k < 14; k++) aud_noise(m, dest, { t: t + Math.random() * 2.2, dur: 0.02 + Math.random() * 0.06, f: 700 + Math.random() * 2400, q: 3, vol: vol * (0.2 + Math.random() * 0.2) });
+  for (let k = 0; k < 8; k++) aud_jpPing(m, dest, t + 0.3 + Math.random() * 1.8, 3000 + Math.random() * 2500, vol * 0.08);
+}
+
 // ---------- cues ----------
 function aud_jpCue(m, name, t, bus) {
   if (name === 'count') { aud_jpShime(m, bus, t, 0.5); aud_jpKane(m, bus, t, 0.14, false); return true; }
@@ -304,6 +327,17 @@ function aud_jpCue(m, name, t, bus) {
     return true;
   }
   if (name === 'erupt') { aud_jpRumble(m, bus, t, 0.5); return true; }
+  if (name === 'kaijuRoar') { aud_jpRoar(m, bus, t, 0.42); return true; }
+  if (name === 'kaijuStomp') { aud_jpQuake(m, bus, t, 0.6); return true; }
+  if (name === 'kaijuSmash') { aud_jpQuake(m, bus, t, 0.55); aud_noise(m, bus, { t, dur: 0.25, f: 1100, q: 0.8, vol: 0.32 }); return true; }
+  if (name === 'kaijuCrumble') { aud_jpCrumble(m, bus, t + 0.05, 0.5); return true; }
+  if (name === 'kaijuDebris') { aud_jpThump(m, bus, t, 0.6); aud_jpQuake(m, bus, t, 0.3); for (let k = 0; k < 6; k++) aud_jpClack(m, bus, t + 0.02 + k * 0.05, 300 + Math.random() * 500, 0.12); return true; }
+  if (name === 'rubbleSmash') { // nitro through the rubble: crunch, glass, sparks
+    aud_jpThump(m, bus, t, 0.5); aud_noise(m, bus, { t, dur: 0.22, f: 900, q: 0.7, vol: 0.36 }); aud_noise(m, bus, { t: t + 0.02, dur: 0.35, type: 'highpass', f: 3500, q: 0.7, vol: 0.2 });
+    for (let k = 0; k < 10; k++) aud_jpPing(m, bus, t + 0.03 + Math.random() * 0.4, 2600 + Math.random() * 3200, 0.06);
+    for (let k = 0; k < 5; k++) aud_jpClack(m, bus, t + k * 0.04, 400 + Math.random() * 700, 0.12);
+    return true;
+  }
   if (name === 'samurai') { // whoosh + kiai + steel ring
     aud_noise(m, bus, { t, dur: 0.3, f: 500, f2: 3800, q: 2.2, vol: 0.26, a: 0.12 });
     aud_jpCall(m, bus, t, 0.15, true);

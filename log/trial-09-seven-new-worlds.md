@@ -648,3 +648,65 @@ starting new ones.
 - **One rule, repeated word for word, beats seven designs** (SWARM rule 24).
 - **Shared tools in /tmp rot.** macOS cleaned the shared headless-browser install mid-round, and every builder installed
   its own (rule 25).
+
+
+## Follow-up 8 (2026-12-25): a kaiju wrecking night Tokyo, with rubble on the road
+
+### 1. What the user asked
+"For the Tokyo part at night, I want some Godzilla to destroy the building and some part of building will fall on the
+race trail. If I have the nitro, I can crash them."
+
+**IP rule applied by the orchestrator:** Godzilla is a trademarked character, so the brief asked for an ORIGINAL giant
+kaiju of that genre, never named Godzilla and not a copy of its design. The user was told this in the reply.
+
+### 2. Plumbing first (rule 22): CONTRACT v6.9, scene-owned road obstacles
+The rubble has to be solid without nitro, and rivals must steer around it rather than pile into it. The rivals' dodging
+code only knows `api.obstacles`, so v6.9 lets a scene append its own entries there:
+- same shape as the world's, plus the v6.7 `off` and `smash`
+- FIXED positions only, because the rivals cache an obstacle's lateral position; toggle `off` to appear or disappear
+- radius about 3.5 m per entry, so several entries cover a wide block
+
+### 3. What was built (Japan builder, rounds 4 and 5 of its work)
+- **BASALTOR**, an original kaiju about 46 m tall standing 55–60 m from the road: open hinged jaw, clawed arms, legs
+  mid-stride, a long curving tail, basalt plates with pulsing magma seams, cyan crystals and four glowing eyes.
+- **Three smash stations** (t 0.535, 0.605, 0.775), triggered about 170 m ahead so the player always sees the smash. Each
+  is placed 20–35° off-centre, clear of the HUD, with the target buildings lowered to 28–32 m so the kaiju towers over them.
+- **Rubble:** slabs, a girder, a broken neon sign and an LED panel fall after a 1.4 s warning decal. They land on ONE side,
+  as 4 fixed `api.obstacles` entries of radius 3.2.
+  - With nitro: crash through at full speed, +50 'SMASHED THROUGH THE RUBBLE'.
+  - Without nitro: solid. The player steers around it; so do the rivals.
+  - Clears after 8–16 s, or crumbles when smashed. Buildings rebuild out of sight; `reset()` restores everything.
+
+### 4. Review catches (two passes)
+- **The kaiju did not read as a monster.** The first version was 66 m tall at 190–270 m, and from the road it was a dark
+  blob: no readable head, limbs or tail, and none of its eyes, magma cracks or crystals were visible at night. The
+  orchestrator sent it back with specific instructions: come closer, shrink if needed, glow in its own right, and build a
+  silhouette with separated limbs. The rework reads correctly.
+- **The rubble was too dark** to see in time on night asphalt (the builder flagged this itself). It now has hot rebar,
+  amber edge glow, flashing beacons and lit dust, and the warning decal is twice as bright.
+- **A foot clipped the elevated train viaduct** during walk-in at one station: sent back as a small fix.
+- **The builder also dropped its own compromise.** Its first version had only two kaiju smashes plus one "aftershock"
+  collapse with no kaiju, because of the camera's narrow vertical angle. After the rework all three stations show the
+  kaiju itself.
+
+### 5. Tests (Standard)
+
+| Test | Result |
+|---|---|
+| all.js | 0 errors |
+| Leak, 5 Japan ↔ Alien round trips | flat (94/15 per round; 86/14 after a city race) |
+| hotspots | 0 off-road, 0 resets, 2.15 laps in 90 s |
+| 3-lap race | all 6 cars finish |
+| Rubble with nitro | crashed through, +50 |
+| Rubble without nitro | blocked and bounced, then steered round it |
+| A rival meeting rubble | got past, closest approach 4.7 m, never stuck |
+
+City frame cost is unchanged (132/107 ms before and after the rework); city draw calls 162/100 → 185/103.
+
+### 6. Lessons
+- **"Looks right" is a test the builder cannot run alone.** Every automated check passed on a kaiju that was visually
+  unreadable. Only looking at the screenshot caught it (SWARM rule 11, again).
+- **For a night scene, readability means self-illumination.** Detail that isn't emissive doesn't exist after dark: the
+  fix for both the kaiju and the rubble was the same, make the thing glow.
+- **Interrupted work resumes cleanly.** A usage limit killed the builder mid-round; because builders own whole files and
+  never commit, resuming it lost nothing.

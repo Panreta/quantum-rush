@@ -26,7 +26,7 @@ const SCJP_TRAIN_X = 290;               // elevated train runs north-south along
 const SCJP_TOWER = [455, 205];          // lattice tower site
 // crashables: one per world obstacle (layout.obst, same order). Type ids index SCJP_CR_NAME.
 const SCJP_OBST = [[0.020, 7, 1], [0.080, -7, 2], [0.105, 7, 1], [0.150, -6.5, 0], [0.336, 7, 2], [0.372, -7, 1], [0.396, 7, 1],
-  [0.470, 7, 1], [0.512, -7, 2], [0.540, 7, 2], [0.600, -7, 0], [0.690, 7, 1], [0.755, -7, 2], [0.785, 7, 2], [0.920, -7, 1], [0.978, 7, 0]];
+  [0.470, 7, 1], [0.655, 7, 2], [0.560, 7, 2], [0.645, -7, 0], [0.690, 7, 1], [0.745, -7, 2], [0.705, -7, 2], [0.920, -7, 1], [0.978, 7, 0]];
 const SCJP_CR_TYPE = [0, 1, 2, 3, 1, 2, 0, 4, 5, 6, 7, 4, 5, 6, 2, 3];
 const SCJP_CR_NAME = ['SAKE BARRELS', 'A LANTERN RACK', 'STRAW BALES', 'A TAIKO DRUM', 'A VENDING MACHINE', 'A TRAFFIC BARRIER', 'A RAMEN CART', 'A SIGNBOARD'];
 const SCJP_CR_CUE = ['smashWood', 'smashWood', 'smashSoft', 'smashDrum', 'smashCans', 'smashMetal', 'smashWood', 'smashMetal'];
@@ -743,8 +743,8 @@ worldRegisterScene({
       { type: 'water', t0: 0.315, t1: 0.325, l0: -SCJP_HW, l1: 2 }
     ],
     obst: SCJP_OBST,
-    cans: [[0.030, 0], [0.075, 3], [0.115, 0], [0.198, 0], [0.276, 0], [0.332, -3], [0.380, 0], [0.462, -3], [0.528, 3], [0.575, 0],
-      [0.650, 0], [0.728, -3], [0.770, 3], [0.862, 0], [0.935, 0], [0.990, -3]],
+    cans: [[0.030, 0], [0.075, 3], [0.115, 0], [0.198, 0], [0.276, 0], [0.332, -3], [0.380, 0], [0.462, -3], [0.528, 3], [0.556, 0],
+      [0.650, 0], [0.728, -3], [0.748, 3], [0.862, 0], [0.935, 0], [0.990, -3]],
     peaks: null, hs: 0.6, baseK: 0.8
   },
   theme: {
@@ -1211,6 +1211,7 @@ function scJp_build(root, api) {
   scJp_reflect(K);
   scJp_samurai(K);
   scJp_crash(K);
+  scJp_kaiju(K);
   K.stats.colliders = K.colliders.length;
   return {
     colliders: K.colliders,
@@ -1460,6 +1461,7 @@ function scJp_city(K) {
   K.reserveSeg(140, EZ, 500, EZ, 11); K.reserveSeg(TX, -215, TX, 352, 7);
   for (const sd of [-1, 1]) { const a = P(SC, sd * (HW + 2)), b = P(SC, sd * (HW + 90)); K.reserveSeg(a.x, a.z, b.x, b.z, 11); }
   K.reserve(SCJP_TOWER[0], SCJP_TOWER[1], 27);
+  K.kj = scJp_kaijuPlan(K); // round 4: kaiju stations reserve their target buildings and the giant's ground first
 
   // ---- 2. sidewalks + side streets ----
   const segs = Math.ceil((C1 - C0) * L / 2.5);
@@ -1523,21 +1525,24 @@ function scJp_city(K) {
   for (const sd of [-1, 1]) { // street wall
     let t = C0 + 0.002;
     while (t < C1 - 0.002) {
-      const w = 13 + rnd() * 13, d = 14 + rnd() * 10, h = rnd() < 0.15 ? 60 + rnd() * 40 : 16 + rnd() * 44;
+      const w = 13 + rnd() * 13, d = 14 + rnd() * 10; let h = rnd() < 0.15 ? 60 + rnd() * 40 : 16 + rnd() * 44;
       const q = P(t + w / 2 / L, sd * (HW + 9.2 + d / 2)), yaw = Math.atan2(-sd * q.rx, -sd * q.rz);
+      h = Math.min(h, K.kjCap(q.x, q.z) + rnd() * 4);
       if (okSpot(q.x, q.z, w, d, yaw, HW + 7.6)) addBuilding(q.x, q.z, w, d, h, yaw, true);
       t += (w + 1 + rnd() * 3) / L;
     }
   }
   for (let gx = 150; gx <= 486; gx += 30) for (let gz = -208; gz <= 342; gz += 30) { // blocks
     const x = gx + (rnd() - 0.5) * 10, z = gz + (rnd() - 0.5) * 10, w = 15 + rnd() * 15, d = 15 + rnd() * 15;
-    const cdist = Math.hypot(x - 300, z - 60), h = Math.max(30, (40 + rnd() * 110) * (1.15 - Math.min(0.5, cdist / 600)));
+    const cdist = Math.hypot(x - 300, z - 60); let h = Math.max(30, (40 + rnd() * 110) * (1.15 - Math.min(0.5, cdist / 600)));
+    h = Math.min(h, K.kjCap(x, z) + rnd() * 4); // keep the kaiju readable over the rooftops
     const yaw = (rnd() < 0.7 ? 0 : 0.35) * (rnd() < 0.5 ? 1 : -1);
     if (okSpot(x, z, w, d, yaw, HW + 10)) addBuilding(x, z, w, d, h, yaw, false);
   }
   const bMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: fac.map, emissiveMap: fac.emi, emissive: 0xffffff, emissiveIntensity: 0.05 });
   const bMesh = lay(new THREE.Mesh(scJp_mergeUV(bParts), bMat)); bMesh.castShadow = true; bMesh.receiveShadow = true; root.add(bMesh);
-  K.stats.buildings = BLD.length;
+  scJp_kaijuTargets(K, K.kj, fac);
+  K.stats.buildings = BLD.length; K.bld = BLD; // test hook (kaiju clearance checks)
 
   // ---- 5. vertical neon signs + horizontal shop bands (one merged mesh, atlas of fictional glyph signs) ----
   const signPos = [], signUv = [];
@@ -2079,4 +2084,443 @@ function scJp_crash(K) {
   });
   K.crashItems = items; // test hook
   K.stats.crashables = items.length;
+}
+
+// ======================= round 4: BASALTOR, a kaiju wrecking night Tokyo; rubble falls on the road =======================
+// An original giant: a hunched basalt-armoured reptile-beast (~70 m), four burning eyes under a crown of swept horns,
+// magma light seeping through cracked plates, cyan crystal clusters along its spine and tail, huge clawed forearms.
+// It stands at one of four "stations" beside the city road, ahead of the player. As the player approaches it roars and
+// punches, stomps or tail-swipes a building next to the road; the building cracks and collapses, and chunks (concrete
+// slabs, a girder, a neon sign, an LED panel) fly onto ONE half of the road after a 1.4 s warning decal. A car under a
+// landing chunk is knocked aside (fx.hit). The rubble then lies there (~9 s) as fixed world obstacles (contract v6.9):
+// without nitro it is solid (steer round it; rivals dodge it), with nitro you crash through it (+50).
+// stations: t, smash, side, along-road offset of the giant (m), its distance from the road (m), trigger distance (m).
+// Chosen so the ~46 m giant stands 55-65 m from the road at ~25-35 deg off the chase view (side-on / three-quarters),
+// clear of the HUD panels, while it smashes. Debris always lands on the station's side of the road.
+const SCJP_KJ = [[0.535, 'tail', 1, -20, 51, 170, 'along'], [0.605, 'tail', -1, -20, 55, 170], [0.775, 'punch', -1, 20, 55, 170]]; // all three face the approaching player (three-quarter front)
+const scJp_E = new THREE.Euler(0, 0, 0, 'YXZ'), scJp_Q = new THREE.Quaternion(), scJp_V = new THREE.Vector3(), scJp_S1 = new THREE.Vector3(1, 1, 1);
+function scJp_trs(out, x, y, z, rx, ry, rz, s) { // non-allocating compose (Euler order YXZ)
+  scJp_E.set(rx || 0, ry || 0, rz || 0); scJp_Q.setFromEuler(scJp_E);
+  return out.compose(scJp_V.set(x, y, z), scJp_Q, s ? scJp_S1.set(s, s, s) : scJp_S1.set(1, 1, 1));
+}
+// merge [geometry, colour, matrix, glow] parts with a per-vertex glow attribute (aGlow)
+function scJp_mergeG(parts) {
+  const g = scJp_merge(parts.map((p) => [p[0], p[1], p[2]]));
+  const n = g.attributes.position.count, gl = new Float32Array(n);
+  let o = 0;
+  for (const p of parts) { const c = p[3] || 0; const cnt = p[4]; for (let i = 0; i < cnt; i++) gl[o + i] = c; o += cnt; }
+  g.setAttribute('aGlow', new THREE.BufferAttribute(gl, 1));
+  return g;
+}
+function scJp_kaijuMat(uni) { // Lambert + per-vertex glow (magma seams, crystals, eyes) + a cool rim light for the night sky
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uGlow = uni.glow; sh.uniforms.uRim = uni.rim; sh.uniforms.uSpill = uni.spill;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGlow; varying float vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlow; uniform float uGlow; uniform float uRim; uniform float uSpill;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow * uGlow;\nfloat rimK = 1.0 - abs(dot(normalize(vViewPosition), normal)); totalEmissiveRadiance += vec3(0.3, 0.7, 1.0) * pow(rimK, 3.2) * uRim + mix(vec3(0.55, 0.12, 0.45), vec3(0.12, 0.45, 0.65), clamp(normal.y * 0.5 + 0.5, 0.0, 1.0)) * uSpill;');
+  };
+  m.customProgramCacheKey = () => 'scJpKaiju';
+  return m;
+}
+// kaiju body groups, built in metres (~46 m tall standing hunched). Group-local frames: pivot at the origin.
+function scJp_kaijuGeo() {
+  const A = 0x4a423c, A2 = 0x352f2a, PL = 0x6c6056, MAG = 0xff6a1a, CY = 0x58f0ff, EYE = 0xffd24a, HORN = 0x75685a, TOOTH = 0xf2ecdc, RED = 0xa01a14;
+  const cnt = (g) => (g.index ? g.index.count : g.attributes.position.count);
+  const P = (geo, col, m, glow) => [geo, col, m, glow || 0, cnt(geo)];
+  const Y = new THREE.Vector3(0, 1, 0);
+  const limb = (L, a, b, r0, r1, col, glow) => { // tapered cylinder from a to b
+    const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b), d = vb.clone().sub(va), len = d.length();
+    const m = new THREE.Matrix4().compose(va.clone().add(vb).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(Y, d.normalize()), new THREE.Vector3(1, 1, 1));
+    L.push(P(new THREE.CylinderGeometry(r1, r0, len, 10), col, m, glow));
+    return m;
+  };
+  const ring = (L, at, dir, r) => { const v = new THREE.Vector3(...dir).normalize(); const m = new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), v), new THREE.Vector3(1, 1, 1)); L.push(P(new THREE.TorusGeometry(r, Math.max(0.3, r * 0.14), 5, 14), MAG, m, 2.2)); };
+  const crystal = (L, x, y, z, s, rx, rz) => { L.push(P(new THREE.CylinderGeometry(0.45 * s, 0.85 * s, 3.4 * s, 6), CY, scJp_mat4(x, y, z, 0, 1, 1, 1, rx, rz), 1.6)); L.push(P(new THREE.ConeGeometry(0.45 * s, 1.6 * s, 6), 0xd8fdff, scJp_mat4(x - Math.sin(rz) * 2.5 * s, y + Math.cos(rx) * 2.5 * s, z + Math.sin(rx) * 2.5 * s, 0, 1, 1, 1, rx, rz), 2.0)); };
+  const crack = (L, x, y, z, len, ry, rx, rz) => L.push(P(new THREE.BoxGeometry(0.55, 0.55, len), MAG, scJp_mat4(x, y, z, ry, 1, 1, 1, rx, rz), 2.4));
+  // ---- torso (origin = hips) ----
+  const T = [];
+  T.push(P(new THREE.SphereGeometry(5.2, 12, 9), A, scJp_mat4(0, 0, -0.5, 0, 1, 0.85, 1.1)));
+  T.push(P(new THREE.SphereGeometry(1, 14, 10), A, scJp_mat4(0, 6.5, 3.5, 0, 6.8, 8.5, 7.8, 0.45)));
+  T.push(P(new THREE.SphereGeometry(1, 12, 9), A2, scJp_mat4(0, 11.5, 6.5, 0, 8, 5, 6.5, 0.3)));
+  for (let i = 0; i < 5; i++) { // belly plates with glowing seams between them
+    const y = 1.5 + i * 2.3, z = 6.8 + i * 1.05, w = 9.5 - i * 0.6;
+    T.push(P(new THREE.BoxGeometry(w, 1.7, 2), PL, scJp_mat4(0, y, z, 0, 1, 1, 1, 0.45)));
+    T.push(P(new THREE.BoxGeometry(w * 0.92, 0.5, 2.1), MAG, scJp_mat4(0, y - 1.1, z - 0.4, 0, 1, 1, 1, 0.45), 2.3));
+  }
+  for (let r = 0; r < 4; r++) for (const sx of [-1, 1]) { // back plates + cracks
+    T.push(P(new THREE.BoxGeometry(4.2, 3.2, 1.4), PL, scJp_mat4(sx * 3.6, 3 + r * 3.1, -3.5 + r * 2.2, sx * 0.4, 1, 1, 1, -0.5, sx * 0.3)));
+    crack(T, sx * 6.2, 4 + r * 2.8, 1 + r * 1.6, 3.6, sx * 0.3, -0.6, 0);
+  }
+  for (let r = 0; r < 6; r++) crystal(T, 0, 2.5 + r * 2.4, -4.5 + r * 2.1, 1.7 - r * 0.12, -0.55, 0);
+  for (const sx of [-1, 1]) { crystal(T, sx * 5.5, 13, 5, 1.1, -0.4, -sx * 0.7); crystal(T, sx * 3.2, 9, -1.5, 1.2, -0.7, -sx * 0.45); }
+  limb(T, [0, 11.5, 9], [0, 16.8, 14.6], 4.0, 3.1, A); // thick neck
+  crack(T, 0, 14.6, 12.6, 4, 0, -0.85, 0);
+  // ---- head (origin = top of the neck) ----
+  const H = [];
+  H.push(P(new THREE.BoxGeometry(5.2, 4.6, 6.6), A, scJp_mat4(0, 1.3, 3)));
+  H.push(P(new THREE.BoxGeometry(3.9, 2.4, 4.8), A2, scJp_mat4(0, 0.9, 7.9)));
+  H.push(P(new THREE.BoxGeometry(6, 1.2, 2.6), PL, scJp_mat4(0, 3.4, 4.7)));
+  H.push(P(new THREE.BoxGeometry(3.5, 0.5, 5.4), MAG, scJp_mat4(0, -0.35, 7.2), 3.0)); // glowing throat/mouth
+  for (const sx of [-1, 1]) {
+    H.push(P(new THREE.ConeGeometry(0.95, 7.5, 6), HORN, scJp_mat4(sx * 1.9, 3.8, 1.3, 0, 1, 1, 1, -1.15, -sx * 0.45)));
+    H.push(P(new THREE.ConeGeometry(0.6, 4.6, 6), HORN, scJp_mat4(sx * 2.7, 2.9, -0.2, 0, 1, 1, 1, -1.4, -sx * 0.7)));
+    for (const [ey, ez, ex] of [[2.3, 6.1, 1.95], [1.35, 5.3, 2.35]]) H.push(P(new THREE.SphereGeometry(0.62, 8, 6), EYE, scJp_mat4(sx * ex, ey, ez), 4.0));
+    for (let k = 0; k < 5; k++) H.push(P(new THREE.ConeGeometry(0.26, 1.1, 4), TOOTH, scJp_mat4(sx * 1.55, -0.55, 6.1 + k * 0.85, 0, 1, 1, 1, Math.PI)));
+  }
+  H.push(P(new THREE.ConeGeometry(0.7, 2.6, 6), HORN, scJp_mat4(0, 2.4, 9.8, 0, 1, 1, 1, 0.8)));
+  // ---- jaw (origin = hinge) ----
+  const J = [];
+  J.push(P(new THREE.BoxGeometry(4, 1.4, 7.2), A2, scJp_mat4(0, -0.7, 3.6)));
+  J.push(P(new THREE.BoxGeometry(2.8, 0.4, 5.4), RED, scJp_mat4(0, 0.05, 3.8), 0.6));
+  for (const sx of [-1, 1]) for (let k = 0; k < 5; k++) J.push(P(new THREE.ConeGeometry(0.24, 1.0, 4), TOOTH, scJp_mat4(sx * 1.5, 0.45, 2.6 + k * 0.9)));
+  // ---- arm (origin = shoulder), sx = side for the out-turned claws ----
+  const arm = (sx) => {
+    const R = [];
+    R.push(P(new THREE.SphereGeometry(2.8, 10, 8), PL, scJp_mat4(0, 0, 0)));
+    limb(R, [0, 0, 0], [sx * 1.4, -6, 3.4], 2.5, 2.1, A);
+    ring(R, [sx * 1.4, -6, 3.4], [0, 1, 0], 2.2);
+    limb(R, [sx * 1.4, -6, 3.4], [sx * 0.9, -8.2, 11], 2.6, 2.0, A2);
+    crack(R, sx * 2.4, -7.2, 7.4, 4.5, 0, -0.25, 0);
+    R.push(P(new THREE.SphereGeometry(2.1, 9, 7), A, scJp_mat4(sx * 0.9, -8.3, 12)));
+    for (let k = 0; k < 3; k++) R.push(P(new THREE.ConeGeometry(0.5, 3.4, 5), TOOTH, scJp_mat4(sx * 0.9 + (k - 1) * 1.3, -8.6 - Math.abs(k - 1) * 0.4, 14.4, (k - 1) * 0.25, 1, 1, 1, Math.PI / 2 + 0.2)));
+    crystal(R, sx * 0.2, -3.5, -1.8, 0.8, -1.3, 0);
+    return scJp_mergeG(R);
+  };
+  // ---- leg (origin = hip joint), digitigrade, sx = side ----
+  const leg = (sx) => {
+    const G2 = [];
+    limb(G2, [0, 0, 0], [sx * 1.0, -7.6, 3.6], 3.8, 2.9, A);
+    G2.push(P(new THREE.BoxGeometry(3.6, 4.6, 1.2), PL, scJp_mat4(sx * 0.6, -3.6, 3.4, 0, 1, 1, 1, -0.4)));
+    crack(G2, sx * 3.4, -3.8, 1.6, 4.2, 0, -0.45, 0);
+    ring(G2, [sx * 1.0, -7.6, 3.6], [0, 0, 1], 2.6);
+    limb(G2, [sx * 1.0, -7.6, 3.6], [sx * 1.0, -14.6, 0.4], 2.7, 2.0, A2);
+    ring(G2, [sx * 1.0, -14.6, 0.4], [0, 1, 0], 1.9);
+    G2.push(P(new THREE.BoxGeometry(3.8, 2.1, 6.2), A, scJp_mat4(sx * 1.0, -15.9, 2.4)));
+    for (let k = 0; k < 3; k++) G2.push(P(new THREE.ConeGeometry(0.55, 2.6, 5), TOOTH, scJp_mat4(sx * 1.0 + (k - 1) * 1.2, -16.2, 6.2, 0, 1, 1, 1, Math.PI / 2)));
+    return scJp_mergeG(G2);
+  };
+  // ---- tail (origin = tail root): curves down, sideways and up at the end ----
+  const TL = [];
+  let pos = new THREE.Vector3(0, 0, 0), pitch = -0.32, yawT = 0;
+  for (let i = 0; i < 8; i++) {
+    const r0 = 4.3 - i * 0.45, r1 = 4.3 - (i + 1) * 0.45, len = 4.8;
+    const dir = new THREE.Vector3(Math.sin(yawT) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yawT) * Math.cos(pitch)), nxt = pos.clone().addScaledVector(dir, len);
+    limb(TL, pos.toArray(), nxt.toArray(), r0, Math.max(0.7, r1), i % 2 ? A2 : A);
+    if (i > 0 && i < 8) ring(TL, pos.toArray(), dir.toArray(), r0 * 0.95);
+    if (i < 6) crystal(TL, pos.x + dir.x * 2.4, pos.y + dir.y * 2.4 + r0 * 0.8, pos.z + dir.z * 2.4, 1.25 - i * 0.12, -1.0, 0);
+    pos = nxt; pitch += 0.13; yawT += 0.11;
+  }
+  TL.push(P(new THREE.ConeGeometry(0.9, 4, 6), HORN, new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromUnitVectors(Y, new THREE.Vector3(Math.sin(yawT), Math.sin(pitch), -Math.cos(yawT)).normalize()), new THREE.Vector3(1, 1, 1))));
+  return { torso: scJp_mergeG(T), head: scJp_mergeG(H), jaw: scJp_mergeG(J), armL: arm(-1), armR: arm(1), legL: leg(-1), legR: leg(1), tail: scJp_mergeG(TL),
+    eyes: [[-1.95, 2.3, 6.7], [1.95, 2.3, 6.7], [-2.35, 1.35, 5.9], [2.35, 1.35, 5.9]] };
+}
+function scJp_hazardTex() { // landing warning: glowing red fill, thick amber rings, cross
+  const c = world_canvas(128, 128), g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(255,60,20,0.9)'); gr.addColorStop(1, 'rgba(120,10,0,0.35)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  g.shadowColor = '#ff8030'; g.shadowBlur = 8; g.strokeStyle = '#ffb040'; g.lineWidth = 9;
+  for (const r of [54, 34]) { g.beginPath(); g.arc(64, 64, r, 0, 6.3); g.stroke(); }
+  g.lineWidth = 7; g.beginPath(); g.moveTo(64, 4); g.lineTo(64, 124); g.moveTo(4, 64); g.lineTo(124, 64); g.stroke();
+  g.strokeStyle = '#ffe080'; g.lineWidth = 6; g.strokeRect(3, 3, 122, 122);
+  return new THREE.CanvasTexture(c);
+}
+
+// ---- planning (called from scJp_city BEFORE the buildings, so the target buildings and the kaiju's ground are reserved) ----
+function scJp_kaijuPlan(K) {
+  const { P, HW } = K, out = [];
+  const okGround = (x, z, r) => scJp_inDistrict(x, z, -4) && !K.isRes(x, z, r);
+  // the giant may stand in open streets, but not in the expressway, the train viaduct or the tower
+  const okKaiju = (x, z) => scJp_inDistrict(x, z, -6) && Math.abs(z - SCJP_EXPRESS_Z) > 22 && Math.abs(x - SCJP_TRAIN_X) > 12 && Math.hypot(x - SCJP_TOWER[0], z - SCJP_TOWER[1]) > 40;
+  SCJP_KJ.forEach(([t, type, sd, A, Lk, trig, walk]) => {
+    const i = out.length, h = type === 'tail' ? 28 : 32, d = 18, w = 20; // lower than the ~46 m giant so it towers over its target
+    const b = P(t, sd * (HW + 9.6 + d / 2)), yawB = Math.atan2(-sd * b.rx, -sd * b.rz); // the target building faces the road
+    if (!okGround(b.x, b.z, 12)) return;
+    if (type === 'quake') { out.push({ i, t, type, sd, trig, b: { x: b.x, z: b.z, w, d, h: 50, yaw: yawB }, k: null, w0: null }); K.reserve(b.x, b.z, 15); return; }
+    // walk-in: from behind the blocks, or ('along') up the strip between the road and the train viaduct so it never crosses it
+    const k = P(t + A / K.L, sd * Lk), w0 = walk === 'along' ? P(t + (A - 50) / K.L, sd * Lk) : P(t + (A + 30) / K.L, sd * (Lk + 30));
+    if (!okKaiju(k.x, k.z)) return;
+    const face = Math.atan2(b.x - k.x, b.z - k.z); // the giant faces its building (tail: turns its back on it)
+    out.push({ i, t, type, sd, trig, b: { x: b.x, z: b.z, w, d, h, yaw: yawB }, k: { x: k.x, z: k.z, yaw: type === 'tail' ? face + Math.PI : face }, w0: { x: w0.x, z: w0.z } });
+    K.reserve(b.x, b.z, 15); K.reserve(k.x, k.z, 22); K.reserveSeg(k.x, k.z, w0.x, w0.z, 16); K.reserveSeg(k.x, k.z, b.x, b.z, 10);
+    // the sightline from the approach is a block the giant has already flattened: no buildings, only smouldering rubble
+    const a = P(t - 230 / K.L, sd * (HW + 6)); out[out.length - 1].los = [a.x, a.z, k.x, k.z]; K.reserveSeg(a.x, a.z, k.x, k.z, 17);
+  });
+  // sightlines: low-rise along the approach to each station so the whole giant reads over the rooftops
+  K.kjCap = (x, z) => {
+    let cap = 1e9;
+    for (const st of out) {
+      if (!st.k) continue;
+      const a = P(st.t - 240 / K.L, st.sd * 6);
+      const dl = scJp_segDist(x, z, [a.x, a.z, st.k.x, st.k.z]); if (dl < 30) cap = Math.min(cap, 8); else if (dl < 45) cap = Math.min(cap, 16);
+      else if (Math.hypot(x - st.k.x, z - st.k.z) < 80) cap = Math.min(cap, 28);
+    }
+    return cap;
+  };
+  return out;
+}
+// ---- the target buildings: own meshes (+ own material) so they can crack and collapse ----
+function scJp_kaijuTargets(K, KJ, fac) {
+  for (const st of KJ) {
+    const b = st.b, g = scJp_mergeUV([[scJp_boxUV(b.w, b.h, b.d, 44, 40, 0.25 * st.i, 0.5), 0xd8dfe8, null],
+      [scJp_cuv(new THREE.BoxGeometry(3, 2, 3)), 0x9aa0a8, scJp_mat4(3, b.h + 1, -2)], [scJp_cuv(new THREE.BoxGeometry(2, 3, 2)), 0x9aa0a8, scJp_mat4(-4, b.h + 1.5, 3)]]);
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: fac.map, emissiveMap: fac.emi, emissive: 0xffffff, emissiveIntensity: 0.05 });
+    const m = K.layer1(new THREE.Mesh(g, mat)); m.matrixAutoUpdate = false; m.castShadow = true;
+    scJp_trs(m.matrix, b.x, SCJP_CY - 0.4, b.z, 0, b.yaw, 0); K.root.add(m);
+    st.bm = m; st.bmat = mat;
+  }
+}
+
+// ---- the kaiju itself, the falling rubble and the road obstacles ----
+function scJp_kaiju(K) {
+  const KJ = K.kj; if (!KJ || !KJ.length) return;
+  const { root, api, TQ, L, HW, P, rnd } = K, CY = SCJP_CY;
+  const uni = { glow: { value: 1 }, rim: { value: 0.3 }, spill: { value: 0 } }, mat = scJp_kaijuMat(uni), G = scJp_kaijuGeo(), KS = 1;
+  for (const st of KJ) if (st.k) st.lunge = Math.max(0, Math.hypot(st.k.x - st.b.x, st.k.z - st.b.z) - 7 - 21); // step in far enough for the fist to land on the building
+  const mk = (geo) => { const m = new THREE.Mesh(geo, mat); m.matrixAutoUpdate = false; root.add(m); return m; };
+  const parts = { torso: mk(G.torso), head: mk(G.head), jaw: mk(G.jaw), armL: mk(G.armL), armR: mk(G.armR), legL: mk(G.legL), legR: mk(G.legR), tail: mk(G.tail) };
+  for (const k in parts) K.layer1(parts[k]);
+  const eyeTex = scJp_softTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), eyes = G.eyes.map((e) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: eyeTex, color: 0xffc23a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); sp.scale.set(4.5, 4.5, 1); root.add(K.layer1(sp)); return { sp, l: new THREE.Vector3(e[0], e[1], e[2]) }; });
+  const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: eyeTex, color: 0xffc080, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })); flash.visible = false; root.add(K.layer1(flash));
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: scJp_softTex('rgba(255,255,255,0.9)', 'rgba(255,255,255,0)'), color: 0xff7a5a, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }));
+  halo.scale.set(95, 85, 1); root.add(halo); // city glow and dust behind the giant: its silhouette reads against the night sky
+  const M = { root: new THREE.Matrix4(), torso: new THREE.Matrix4(), tmp: new THREE.Matrix4() };
+  // pose: [lean, twist, bob, headPitch, headYaw, armLp, armLr, armRp, armRr, legL, legR, tailYaw, tailPitch, jaw]
+  const pose = new Float32Array(14), KZ = { x: 0, z: 0, yaw: 0, walk: 0, fwd: 0 };
+  M.head = new THREE.Matrix4();
+  const draw = () => {
+    const [lean, twist, bob, hp, hy, alp, alr, arp, arr, ll, lr, ty, tp, jw] = pose;
+    scJp_trs(M.root, KZ.x, CY - 0.4, KZ.z, 0, KZ.yaw, 0, KS);
+    M.root.multiply(scJp_trs(M.tmp, 0, 0, KZ.fwd, 0, 0, 0));
+    const set = (mesh, parent, x, y, z, rx, ry, rz, sc) => { mesh.matrix.multiplyMatrices(parent, scJp_trs(M.tmp, x, y, z, rx, ry, rz, sc)); mesh.matrixWorldNeedsUpdate = true; };
+    M.torso.multiplyMatrices(M.root, scJp_trs(M.tmp, 0, 17 + bob, 0, lean, twist, 0));
+    parts.torso.matrix.copy(M.torso); parts.torso.matrixWorldNeedsUpdate = true;
+    set(parts.head, M.torso, 0, 16.8, 14.6, hp - lean * 0.7, hy, 0, 1.35); M.head.copy(parts.head.matrix); // a big readable head
+    set(parts.jaw, M.head, 0, -0.75, 1.7, 0.18 + jw, 0, 0);
+    set(parts.armL, M.torso, -6.8, 10.5, 7.5, alp - lean, 0, alr);
+    set(parts.armR, M.torso, 6.8, 10.5, 7.5, arp - lean, 0, -arr);
+    set(parts.legL, M.root, -4.6, 17 + bob * 0.3, -0.5, ll, 0, 0);
+    set(parts.legR, M.root, 4.6, 17 + bob * 0.3, -0.5, lr, 0, 0);
+    set(parts.tail, M.torso, 0, 0.5, -5, tp - lean * 0.8, ty, 0);
+    for (const e of eyes) { scJp_V.copy(e.l).applyMatrix4(M.head); e.sp.position.copy(scJp_V); }
+  };
+  // debris: 5 lit pieces + 1 glowing piece per station (slab, slab, girder, rubble, slab | neon sign or LED panel)
+  const pieceG = [new THREE.BoxGeometry(6.5, 1.8, 5), new THREE.BoxGeometry(5, 1.6, 4.2), scJp_merge([[new THREE.BoxGeometry(11, 0.5, 1.4), 0xffffff, null], [new THREE.BoxGeometry(11, 1.6, 0.4), 0xffffff, null]]), new THREE.DodecahedronGeometry(2.4, 0), new THREE.BoxGeometry(4, 2.4, 3.5), new THREE.DodecahedronGeometry(1.9, 0), new THREE.BoxGeometry(3.6, 2.8, 3.2)];
+  const pieceC = [0xc8c4bc, 0xb4b0a8, 0xe0602e, 0xa09c96, 0xd2ccc2, 0x9a948c, 0xbab4aa];
+  const solidIM = [], glowIM = [];
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (let k = 0; k < pieceG.length; k++) { const ms = KJ.map(() => zero.clone()); const im = scJp_inst(root, pieceG[k], new THREE.MeshLambertMaterial({ color: pieceC[k], emissive: 0x3a2414 }), ms, null, false); im.frustumCulled = false; solidIM.push(im); }
+  const signG = new THREE.PlaneGeometry(2.6, 11); const sg = signG.attributes.uv; for (let i = 0; i < sg.count; i++) sg.setXY(i, 0.254 + sg.getX(i) * 0.117, 0.05 + sg.getY(i) * 0.9);
+  const glowA = scJp_inst(root, signG, new THREE.MeshBasicMaterial({ map: scJp_neonAtlas(scJp_rng(9)), side: THREE.DoubleSide }), KJ.map(() => zero.clone()), null, false);
+  const glowB = scJp_inst(root, new THREE.BoxGeometry(7.5, 4.2, 0.5), new THREE.MeshBasicMaterial({ color: 0x4ad0ff }), KJ.map(() => zero.clone()), null, false);
+  glowA.frustumCulled = glowB.frustumCulled = false; K.layer1(glowA); K.layer1(glowB);
+  const moundG = scJp_merge([[new THREE.BoxGeometry(16, 5, 12), 0x5c5a56, scJp_mat4(0, 1.5, 0, 0.2)], [new THREE.BoxGeometry(9, 4, 9), 0x6e6a64, scJp_mat4(4, 4, 2, 0.6, 1, 1, 1, 0.3)], [new THREE.BoxGeometry(10, 0.8, 1.2), 0xb0462a, scJp_mat4(-3, 6, -1, 0.4, 1, 1, 1, 0.5)], [new THREE.DodecahedronGeometry(4, 0), 0x55524e, scJp_mat4(-5, 2, 3)]]);
+  const mound = scJp_inst(root, moundG, K.lam(), KJ.map(() => zero.clone()), null, false); mound.frustumCulled = false;
+  const fieldM = [], fieldFires = [];
+  for (const st of KJ) if (st.los) { const [ax, az, bx, bz] = st.los; for (let u = 0.12; u < 0.86; u += 0.13) { const x = ax + (bx - ax) * u + (rnd() - 0.5) * 12, z = az + (bz - az) * u + (rnd() - 0.5) * 12; if (K.TQ(x, z).dist < HW + 9) continue; fieldM.push(scJp_mat4(x, CY - 0.6, z, rnd() * 6, 0.55 + rnd() * 0.45, 0.5 + rnd() * 0.4, 0.55 + rnd() * 0.45)); if (rnd() < 0.45) fieldFires.push([x, z]); } }
+  scJp_inst(root, moundG, K.lam(), fieldM, null, false);
+  const fieldFire = scJp_softTex('rgba(255,190,110,1)', 'rgba(255,70,10,0)'), fires = fieldFires.map(([x, z], i) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: fieldFire, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); sp.position.set(x, CY + 3, z); sp.scale.set(9, 9, 1); root.add(K.layer1(sp)); return { sp, ph: i * 1.7 }; });
+  const hzTex = scJp_hazardTex(); hzTex.wrapS = hzTex.wrapT = THREE.RepeatWrapping; hzTex.minFilter = THREE.LinearFilter; hzTex.generateMipmaps = false;
+  // per-station layout, decal and obstacle entries
+  const LAT = [5.0, 9.6], FD = [-3.4, 3.4];
+  for (const st of KJ) {
+    const sd = st.sd, l0 = sd < 0 ? -(HW - 0.4) : 0.8, l1 = sd < 0 ? -0.8 : HW - 0.4;
+    st.decal = new THREE.Mesh(api.strip(st.t - 7.5 / L, st.t + 7.5 / L, l0, l1, 0.16, 6, 7.5), api.polyOff(new THREE.MeshBasicMaterial({ map: hzTex, color: new THREE.Color(4.5, 3.0, 2.2), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), 7));
+    st.decal.visible = false; root.add(st.decal);
+    const land = (fd, lat, ry, rx, rz) => { const q = P(st.t + fd / L, sd * lat); return { x: q.x, y: q.y, z: q.z, ry: q.yaw + ry, rx, rz }; };
+    st.pieces = [land(-3.5, 5.2, 0.3, 0.05, 0.06), land(3.8, 9.2, -0.5, 0.1, -0.04), land(0.5, 7.2, 1.2, 0, 0.08), land(-4.5, 10.2, 0, 0.3, 0.2), land(4.2, 4.6, 0.8, -0.06, 0), land(-1.5, 3.6, 0.5, 0.4, 0.3), land(1.0, 11.0, -0.9, 0.1, 0.2)];
+    st.pieces.forEach((p, k) => { p.y += [0.9, 0.8, 1.1, 1.7, 1.2, 1.4, 1.4][k]; });
+    st.sign = land(-1.2, 10.4, 0.2, -Math.PI / 2 + 0.25, 0.1); st.sign.y += 0.6;
+    st.led = land(2.0, 7.0, -0.3, -1.2, 0); st.led.y += 1.4;
+    const bq = st.b, fx0 = bq.x + Math.sin(bq.yaw) * (bq.d / 2 + 1), fz0 = bq.z + Math.cos(bq.yaw) * (bq.d / 2 + 1); // launch: the road-facing face, upper part
+    st.launch = st.pieces.map((p, k) => ({ x: fx0 + (p.x - fx0) * 0.12, y: CY + bq.h * (0.5 + 0.08 * k), z: fz0 + (p.z - fz0) * 0.12 }));
+    st.obs = [];
+    for (const lat of LAT) for (const fd of FD) {
+      const q = P(st.t + fd / L, sd * lat);
+      const o = { mesh: new THREE.Object3D(), x: q.x, y: q.y, z: q.z, radius: 3.2, off: true, kaiju: st };
+      o.smash = (car) => { if (st.deb !== 'lying') return true; if (!(car.nitroT > 0)) return false; st.deb = 'gone'; K.kjQ.push({ st, car, vx: car.vx, vz: car.vz }); for (const e of st.obs) e.off = true; return true; };
+      api.obstacles.push(o); st.obs.push(o);
+    }
+  }
+  K.kjQ = []; K.kjCue = [];
+  // the parked rubble carries its own light (readable from 120+ m at night): glowing hot rebar, an amber outline, beacons
+  const rr = scJp_rng(33), rods = [];
+  for (let k = 0; k < 11; k++) { const x = 2.6 + rr() * 8.4, z = (rr() - 0.5) * 11, len = 2.5 + rr() * 3; rods.push([new THREE.CylinderGeometry(0.13, 0.13, len, 5), 0xffffff, scJp_mat4(x, 0.8 + rr() * 1.4, z, rr() * 6, 1, 1, 1, (rr() - 0.5) * 1.6, (rr() - 0.5) * 1.6)]); }
+  const rebar = scJp_inst(root, scJp_merge(rods), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.0, 1.25, 0.35), side: THREE.DoubleSide }), KJ.map(() => zero.clone()), null, false);
+  rebar.frustumCulled = false; K.layer1(rebar);
+  const oc = world_canvas(64, 64), og = oc.getContext('2d'); og.clearRect(0, 0, 64, 64); og.strokeStyle = 'rgba(255,190,60,1)'; og.lineWidth = 7; og.shadowColor = '#ff9a20'; og.shadowBlur = 6; og.strokeRect(4, 4, 56, 56);
+  const outTex = new THREE.CanvasTexture(oc); outTex.minFilter = THREE.LinearFilter; outTex.generateMipmaps = false;
+  const beaconTex = scJp_softTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), RB = new THREE.Quaternion(), RS = new THREE.Vector3();
+  for (const st of KJ) {
+    const sd = st.sd, l0 = sd < 0 ? -(HW - 0.6) : 1.2, l1 = sd < 0 ? -1.2 : HW - 0.6, c = P(st.t, 0);
+    st.outline = new THREE.Mesh(api.strip(st.t - 8 / L, st.t + 8 / L, l0, l1, 0.15, 6, 16), api.polyOff(new THREE.MeshBasicMaterial({ map: outTex, color: new THREE.Color(3.2, 2.1, 0.7), transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), 6));
+    st.outline.visible = false; root.add(K.layer1(st.outline));
+    st.beacons = [[-6, 2.6], [6, 11], [-6, 11], [6, 2.6]].map(([fd, lt]) => { const q = P(st.t + fd / L, sd * lt); const b = new THREE.Sprite(new THREE.SpriteMaterial({ map: beaconTex, color: 0xffa020, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); b.position.set(q.x, q.y + 3.6, q.z); b.scale.set(12, 12, 1); b.visible = false; root.add(K.layer1(b)); return b; });
+    { const q = P(st.t, sd * 6.8); const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: beaconTex, color: 0xff7a20, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); gl.position.set(q.x, q.y + 4, q.z); gl.scale.set(26, 14, 1); gl.visible = false; root.add(K.layer1(gl)); st.beacons.push(gl); } // lit dust over the pile
+    st.rebarM = new THREE.Matrix4().compose(new THREE.Vector3(c.x, c.y, c.z), RB.setFromAxisAngle(new THREE.Vector3(0, 1, 0), c.yaw), RS.set(-sd, 1, 1));
+  }
+  const setLights = (st, on) => { st.outline.visible = on; for (const b of st.beacons) b.visible = on; rebar.setMatrixAt(st.i, on ? st.rebarM : zero); rebar.instanceMatrix.needsUpdate = true; };
+  const fireTex = scJp_softTex('rgba(255,200,120,1)', 'rgba(255,80,20,0)');
+  for (const st of KJ) if (!st.k) { // the wrecked building burns before it gives way
+    st.fire = [0, 1].map((j) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: fireTex, color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
+      sp.position.set(st.b.x + Math.sin(st.b.yaw) * (st.b.d / 2 + 0.5) + (j ? 4 : -3), CY + st.b.h * (j ? 0.62 : 0.8), st.b.z + Math.cos(st.b.yaw) * (st.b.d / 2 + 0.5)); sp.scale.set(14, 14, 1); root.add(K.layer1(sp)); return sp; });
+  }
+  // dust (sprites) + sparks (points)
+  const dustTex = scJp_softTex('rgba(255,255,255,0.85)', 'rgba(255,255,255,0)', 8, rnd), dust = [];
+  for (let i = 0; i < 14; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustTex, color: 0x9a8e84, transparent: true, opacity: 0, depthWrite: false })); s.visible = false; root.add(s); dust.push({ s, age: 99, life: 4, x: 0, y: 0, z: 0, vy: 0, s0: 10, s1: 40 }); }
+  let dNext = 0;
+  const puff = (x, y, z, s0, s1, life, vy) => { const d = dust[dNext]; dNext = (dNext + 1) % dust.length; Object.assign(d, { age: 0, x, y, z, s0, s1, life, vy }); d.s.visible = true; d.s.material.rotation = rnd() * 6; };
+  const NP = 300, sp = new Float32Array(NP * 3), sv = new Float32Array(NP * 3), sl = new Float32Array(NP), sc = new Float32Array(NP * 3);
+  for (let i = 0; i < NP; i++) sp[i * 3 + 1] = -9999;
+  const spg = new THREE.BufferGeometry(); spg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); spg.setAttribute('color', new THREE.BufferAttribute(sc, 3));
+  const sparks = K.layer1(new THREE.Points(spg, new THREE.PointsMaterial({ size: 1.4, map: scJp_softTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
+  sparks.frustumCulled = false; root.add(sparks);
+  let sNext = 0; const tc = new THREE.Color();
+  const sparkle = (x, y, z, n, spread, up, cols) => { for (let k = 0; k < n; k++) { const i = sNext; sNext = (sNext + 1) % NP; sp[i * 3] = x; sp[i * 3 + 1] = y; sp[i * 3 + 2] = z; sv[i * 3] = (rnd() - 0.5) * spread; sv[i * 3 + 1] = up * (0.3 + rnd()); sv[i * 3 + 2] = (rnd() - 0.5) * spread; sl[i] = 0.6 + rnd() * 0.9; tc.set(cols[(rnd() * cols.length) | 0]); sc[i * 3] = tc.r; sc[i * 3 + 1] = tc.g; sc[i * 3 + 2] = tc.b; } };
+
+  // ---- state ----
+  const S = { cur: null, mode: 'idle', tw: 0, from: null };
+  const setPiece = (st, show, k01) => { // k01: flight progress (1 = landed), null = hide
+    for (let k = 0; k < solidIM.length; k++) {
+      if (!show) { solidIM[k].setMatrixAt(st.i, zero); continue; }
+      const p = st.pieces[k], a = st.launch[k], u = Math.min(1, k01), y = a.y + (p.y - a.y) * u + Math.sin(Math.PI * u) * 9;
+      const spin = (1 - u) * 5;
+      solidIM[k].setMatrixAt(st.i, scJp_trs(M.tmp, a.x + (p.x - a.x) * u, y, a.z + (p.z - a.z) * u, p.rx + spin * 0.9, p.ry + spin, p.rz + spin * 0.6));
+    }
+    for (const [im, p] of [[glowA, st.sign], [glowB, st.led]]) {
+      if (!show) { im.setMatrixAt(st.i, zero); continue; }
+      const u = Math.min(1, k01), a = st.launch[2], spin = (1 - u) * 4;
+      im.setMatrixAt(st.i, scJp_trs(M.tmp, a.x + (p.x - a.x) * u, a.y + (p.y - a.y) * u + Math.sin(Math.PI * u) * 8, a.z + (p.z - a.z) * u, p.rx + spin, p.ry + spin * 0.7, p.rz));
+    }
+    for (const im of solidIM) im.instanceMatrix.needsUpdate = true; glowA.instanceMatrix.needsUpdate = true; glowB.instanceMatrix.needsUpdate = true;
+  };
+  const showBuilding = (st, on) => { st.bm.visible = on; scJp_trs(st.bm.matrix, st.b.x, CY - 0.4, st.b.z, 0, st.b.yaw, 0); st.bm.matrixWorldNeedsUpdate = true; st.bmat.emissiveIntensity = 0.05 + 1.15 * K.night; };
+  const showMound = (st, on) => { mound.setMatrixAt(st.i, on ? scJp_trs(M.tmp, st.b.x, CY - 0.5, st.b.z, 0, st.b.yaw, 0) : zero); mound.instanceMatrix.needsUpdate = true; };
+  const crumble = (st, big) => { // rubble crumbles away (time out or nitro)
+    setPiece(st, false); setLights(st, false); for (const o of st.obs) o.off = true; st.decal.visible = false;
+    const c = P(st.t, st.sd * 6.7); puff(c.x, c.y + 2, c.z, 6, big ? 26 : 16, big ? 2.2 : 1.6, 2);
+    sparkle(c.x, c.y + 1.5, c.z, big ? 110 : 30, big ? 26 : 10, big ? 12 : 4, big ? [0xffd080, 0xffffff, 0x9fe8ff, 0xff8a30] : [0xb0a8a0]);
+  };
+  const rearm = (st) => { st.active = false; st.deb = 'none'; st.T = 0; st.impacted = st.needHit = false; showBuilding(st, true); showMound(st, false); setPiece(st, false); setLights(st, false); for (const o of st.obs) o.off = true; st.decal.visible = false; };
+  const K0 = KJ.find((q) => q.k) || null;
+  const resetAll = () => { for (const st of KJ) rearm(st); S.cur = null; S.mode = 'idle'; if (K0) { KZ.x = K0.w0.x; KZ.z = K0.w0.z; KZ.yaw = K0.k.yaw; } KZ.fwd = 0; K.kjQ.length = 0; K.kjCue.length = 0; };
+  resetAll();
+  K.resets.push(resetAll);
+  K.kjStations = KJ; K.kjState = S;
+
+  const along = (st, ft) => { let d = (st.t - ft) - Math.floor(st.t - ft); return d * L; }; // metres ahead of the player
+  const IMPACT = 0.65, LAND = 1.4, LIE = 9.5;
+  K.upd.push((dt, time, f) => {
+    const night = K.night;
+    uni.rim.value = 0.3 + 1.0 * night; uni.spill.value = 0.1 * night; uni.glow.value = (1.4 + 0.7 * night) * (0.85 + 0.15 * Math.sin(time * 3.1));
+    const ft = f ? TQ(f.x, f.z).t : 0, fv = f ? Math.max(8, Math.abs(f.speed || 0)) : 20;
+    // choose / switch the active station: the next ready one ahead (only once the kaiju is free)
+    const fwx = f ? Math.sin(f.angle || 0) : 0, fwz = f ? Math.cos(f.angle || 0) : 1;
+    const kdx = f ? KZ.x - f.x : 0, kdz = f ? KZ.z - f.z : 0, kd = Math.hypot(kdx, kdz) || 1;
+    const hidden = !f || (kdx * fwx + kdz * fwz) / kd < 0.55 || kd > 420; // out of the chase view (> ~57 deg off the heading) or far
+    if ((S.mode === 'idle' || (S.mode === 'wait' && S.cur && along(S.cur, ft) > L * 0.6)) && (hidden || !S.cur)) {
+      let best = null, bd = 1e9;
+      for (const st of KJ) { if (st.active || !st.k) continue; const d = along(st, ft); if (d < 660 && d > 120 && d < bd) { bd = d; best = st; } }
+      if (best && best !== S.cur) { S.cur = best; S.mode = 'walk'; S.tw = 0; KZ.x = best.w0.x; KZ.z = best.w0.z; KZ.fwd = 0; }
+    }
+    const st = S.cur;
+    pose.fill(0); pose[0] = 0.12; pose[9] = -0.3; pose[10] = 0.25; pose[6] = 0.3; pose[8] = 0.3; pose[5] = -0.2; pose[7] = -0.2; pose[13] = 0.25;
+    if (st && S.mode === 'walk') { // stride in from behind the blocks
+      S.tw += dt; const u = Math.min(1, S.tw / 1.7), w = S.tw * 4.4;
+      KZ.x = st.w0.x + (st.k.x - st.w0.x) * u; KZ.z = st.w0.z + (st.k.z - st.w0.z) * u;
+      const mv = Math.atan2(st.k.x - st.w0.x, st.k.z - st.w0.z); KZ.yaw = u < 0.85 ? mv : mv + (Math.atan2(Math.sin(st.k.yaw - mv), Math.cos(st.k.yaw - mv))) * (u - 0.85) / 0.15;
+      pose[9] = 0.45 * Math.sin(w); pose[10] = -0.45 * Math.sin(w); pose[2] = 0.7 * Math.abs(Math.cos(w)); pose[5] = -0.3 * Math.sin(w); pose[7] = 0.3 * Math.sin(w); pose[11] = 0.3 * Math.sin(w * 0.5);
+      if (u >= 1) { S.mode = 'wait'; S.tw = 0; KZ.yaw = st.k.yaw; }
+      if (Math.abs(Math.sin(w)) > 0.98 && !S.stepped) { S.stepped = true; if (f && along(st, ft) < 450) K.kjCue.push('kaijuStomp'); } else if (Math.abs(Math.sin(w)) < 0.5) S.stepped = false;
+    }
+    if (st && S.mode === 'wait') { // looming, breathing, watching; smash when the player gets close
+      S.tw += dt; pose[0] = 0.12 + 0.04 * Math.sin(time * 1.3); pose[2] = 0.3 * Math.sin(time * 1.3); pose[11] = 0.35 * Math.sin(time * 0.8); pose[3] = -0.1 + 0.05 * Math.sin(time * 0.7); pose[13] = 0.25 + 0.15 * Math.sin(time * 1.9);
+      const d = along(st, ft); // trigger where the whole giant stands in view, clear of the HUD panels
+      if (d < st.trig && d > 25) { S.mode = 'smash'; st.active = true; st.T = 0; st.deb = 'fall'; st.lie = Math.max(8, Math.min(16, d / Math.max(fv, 15) + 3.5)); K.kjCue.push('kaijuRoar'); }
+    }
+    for (const s of KJ) { // aftershock collapses: a wrecked, burning building gives way as the player approaches
+      if (s.k || s.active || !f) continue;
+      const d = along(s, ft);
+      if (d < 420 && rnd() < dt * 2.2) puff(s.b.x + (rnd() - 0.5) * 10, CY + s.b.h + 2, s.b.z + (rnd() - 0.5) * 10, 10, 30, 4, 5);
+      if (d < s.trig && d > 25) { s.active = true; s.T = 0; s.deb = 'fall'; s.lie = Math.max(8, Math.min(16, d / Math.max(fv, 15) + 3.5)); K.kjCue.push('kaijuRoar'); K.kjCue.push('kaijuStomp'); }
+    }
+    // station timelines: trigger -> decal -> impact -> chunks land (lying ~9 s, solid) -> rubble gone; the building collapses
+    for (const s of KJ) {
+      if (!s.active) continue;
+      s.T += dt; const T = s.T;
+      s.decal.visible = T < LAND + 0.15;
+      if (s.decal.visible) s.decal.material.opacity = Math.min(1, T * 2.5) * (0.6 + 0.4 * Math.sin(time * 22));
+      if (s === st && S.mode === 'smash') { // the kaiju's moves
+        const ty = s.type;
+        if (ty === 'punch') {
+          const wind = scJp_ss(0, IMPACT, T), hit = scJp_ss(IMPACT - 0.12, IMPACT + 0.05, T), rec = scJp_ss(1.6, 2.8, T);
+          pose[7] = (0.9 * wind - 2.35 * hit) * (1 - rec) - 0.2; pose[8] = 0.3 + 0.2 * wind * (1 - rec); pose[1] = (-0.35 * wind + 0.6 * hit) * (1 - rec); pose[0] = 0.12 + 0.3 * hit * (1 - rec);
+          KZ.fwd = (s.lunge * 0.55 * wind + s.lunge * 0.45 * hit) * (1 - rec); pose[5] = -0.2 + 0.5 * wind * (1 - rec); pose[9] = -0.3 - 0.35 * hit * (1 - rec); pose[10] = 0.25 + 0.2 * hit * (1 - rec);
+        } else if (ty === 'stomp') {
+          const up = scJp_ss(0, IMPACT - 0.1, T), down = scJp_ss(IMPACT - 0.1, IMPACT, T), rec = scJp_ss(1.4, 2.6, T);
+          pose[10] = (-1.15 * up + 0.7 * down) * (1 - rec); pose[0] = 0.3 - 0.15 * up + 0.3 * down * (1 - rec); pose[5] = 0.6 * up * (1 - rec); pose[7] = 0.6 * up * (1 - rec);
+        } else {
+          const wind = scJp_ss(0, IMPACT - 0.15, T), sw = scJp_ss(IMPACT - 0.15, IMPACT + 0.25, T), rec = scJp_ss(1.8, 3.0, T);
+          pose[11] = (-1.1 * wind + 2.2 * sw) * (1 - rec); pose[12] = 0.25 * (wind + sw) * (1 - rec); pose[1] = (0.4 * wind - 0.7 * sw) * (1 - rec);
+        }
+        if (T < 1.0) { const roar = scJp_ss(0, 0.3, T) * (1 - scJp_ss(0.7, 1.0, T)); pose[3] = -0.5 * roar; pose[13] = 0.25 + 0.75 * roar; }
+        uni.glow.value = (1.4 + 0.7 * night) * (0.85 + 0.15 * Math.sin(time * 3.1)) + 1.6 * Math.max(0, 1 - Math.abs(T - 0.3) * 2);
+        if (T > 3.2) S.mode = 'idle'; // free to move on (it relocates once it is behind the player)
+      }
+      if (T >= IMPACT && !s.impacted) { s.impacted = true; K.kjCue.push(s.type === 'stomp' ? 'kaijuStomp' : 'kaijuSmash'); K.kjCue.push('kaijuCrumble'); const b = s.b; puff(b.x, CY + b.h * 0.6, b.z, 18, 55, 4.5, 5); puff(b.x, CY + b.h * 0.3, b.z, 20, 60, 5, 3); sparkle(b.x, CY + b.h * 0.6, b.z, 160, 26, 10, [0xffd080, 0xffffff, 0xff8a30, 0x9fe8ff]); flash.position.set(b.x + Math.sin(b.yaw) * b.d * 0.5, CY + b.h * 0.6, b.z + Math.cos(b.yaw) * b.d * 0.5); flash.visible = true; flash.material.opacity = 1; flash.scale.set(40, 40, 1); }
+      // building: crack-shake, then sink and lean toward the road, windows die
+      if (T >= IMPACT && s.bm.visible) {
+        const c = T - IMPACT, b = s.b, shake = c < 0.6 ? 1.3 * Math.sin(c * 60) * (1 - c / 0.6) : 0, sink = scJp_ss(0.45, 3.0, c), lean = 0.32 * scJp_ss(0.4, 2.6, c);
+        scJp_trs(s.bm.matrix, b.x + shake, CY - 0.4 - b.h * 1.05 * sink * sink, b.z, -lean, b.yaw, shake * 0.02); s.bm.matrixWorldNeedsUpdate = true;
+        s.bmat.emissiveIntensity = (0.05 + 1.15 * night) * Math.max(0, 1 - c / 1.4) * (rnd() < 0.3 ? 0.3 : 1);
+        if (c > 0.6 && c < 2.8 && rnd() < dt * 6) puff(b.x + (rnd() - 0.5) * 16, CY + 4 + rnd() * 8, b.z + (rnd() - 0.5) * 16, 18, 46, 4.5, 3);
+        if (c >= 3.0) { s.bm.visible = false; showMound(s, true); }
+      }
+      if (s.deb === 'fall' && T >= IMPACT) setPiece(s, true, Math.min(1, (T - IMPACT) / (LAND - IMPACT)));
+      if (s.deb === 'fall' && T >= LAND) { s.deb = 'lying'; setLights(s, true); for (const o of s.obs) o.off = false; const c = P(s.t, s.sd * 7.2); puff(c.x, c.y + 2, c.z, 8, 22, 2.4, 2.5); sparkle(c.x, c.y + 1, c.z, 70, 18, 7, [0xffd080, 0xffffff, 0xff8a30]); K.kjCue.push('kaijuDebris'); s.needHit = true; }
+      if (s.deb === 'lying') { const fl = Math.sin(time * 9); for (let k = 0; k < 4; k++) s.beacons[k].material.opacity = (fl > 0) === (k % 2 === 0) ? 1 : 0.2; s.beacons[4].material.opacity = 0.3 + 0.12 * Math.sin(time * 4); s.outline.material.opacity = 0.7 + 0.3 * Math.sin(time * 6); if (rnd() < dt * 9) { const c = P(s.t + (rnd() - 0.5) * 9 / L, s.sd * (5 + rnd() * 5)); sparkle(c.x, c.y + 1.2, c.z, 6, 3, 3, [0xff8a30, 0xffd080]); } if (rnd() < dt * 1.2) { const c = P(s.t, s.sd * 7.2); puff(c.x, c.y + 1, c.z, 5, 14, 3, 2); } }
+      if (s.deb === 'lying' && T > LAND + (s.lie || LIE)) { s.deb = 'gone'; crumble(s, false); }
+      if (f && T > LAND + 1 && s.deb !== 'lying' && s.deb !== 'fall' && !(s === st && S.mode === 'smash')) { // rebuild out of sight, ready for the next lap
+        const d = along(s, ft);
+        if (d > L * 0.5 && d < L - 160 && Math.hypot(f.x - s.b.x, f.z - s.b.z) > 220) rearm(s);
+      }
+    }
+    for (const s of KJ) { if (!s.active) s.bmat.emissiveIntensity = 0.05 + 1.15 * night; if (s.fire) for (const sp of s.fire) { sp.visible = s.bm.visible && (!s.active || s.T < 2.2); sp.material.opacity = 0.55 + 0.35 * Math.sin(time * 13 + sp.position.y) * Math.sin(time * 7.7); } }
+    draw();
+    for (const fr of fires) fr.sp.material.opacity = 0.5 + 0.3 * Math.sin(time * 11 + fr.ph) * Math.sin(time * 6.3 + fr.ph);
+    if (flash.visible) { flash.material.opacity -= dt * 3; flash.scale.multiplyScalar(1 + dt * 1.5); if (flash.material.opacity <= 0) flash.visible = false; }
+    halo.position.set(KZ.x, CY + 26, KZ.z); halo.material.opacity = 0.12 + 0.28 * night; halo.visible = night > 0.05;
+    // dust + sparks
+    for (const d of dust) {
+      if (d.age > d.life) { d.s.visible = false; continue; }
+      d.age += dt; const k = d.age / d.life; d.y += d.vy * dt * (1 - k);
+      const s = d.s0 + (d.s1 - d.s0) * Math.sqrt(k); d.s.position.set(d.x, d.y + s * 0.25, d.z); d.s.scale.set(s, s * 0.8, 1);
+      d.s.material.opacity = Math.min(1, d.age * 3) * (1 - k) * 0.8; d.s.material.color.setRGB(0.42 + 0.2 * (1 - night), 0.38 + 0.18 * (1 - night), 0.36 + 0.14 * (1 - night));
+    }
+    let any = false;
+    for (let i = 0; i < NP; i++) { if (sl[i] <= 0) continue; any = true; sl[i] -= dt; if (sl[i] <= 0) { sp[i * 3 + 1] = -9999; continue; } sv[i * 3 + 1] -= 16 * dt; sp[i * 3] += sv[i * 3] * dt; sp[i * 3 + 1] += sv[i * 3 + 1] * dt; sp[i * 3 + 2] += sv[i * 3 + 2] * dt; }
+    if (any) spg.attributes.position.needsUpdate = true;
+  });
+  // race steps: landing hits, nitro crashes, sound cues
+  K.steps.push((dt, cars, fx) => {
+    const P0 = fx.player;
+    for (const s of KJ) {
+      if (!s.needHit) continue; s.needHit = false;
+      const nx = -s.sd * P(s.t, 0).rx, nz = -s.sd * P(s.t, 0).rz;
+      for (const car of cars) {
+        if (!car || car.finished) continue;
+        const q = TQ(car.x, car.z); let fd = (q.t - s.t) * L; if (fd < -L / 2) fd += L; if (fd > L / 2) fd -= L;
+        if (Math.abs(fd) > 7.5 || (s.sd > 0 ? q.lateral < 0.5 : q.lateral > -0.5) || Math.abs(car.y - CY) > 6) continue;
+        fx.hit(car, { stun: 1.1, push: 8, nx, nz, label: 'HIT BY FALLING RUBBLE!', color: '#ff8a4a' });
+      }
+    }
+    while (K.kjQ.length) {
+      const q = K.kjQ.shift(), car = q.car;
+      crumble(q.st, true);
+      if (car.isPlayer || (P0 && Math.hypot(P0.x - car.x, P0.z - car.z) < 80)) fx.cue('rubbleSmash');
+      if (car.isPlayer) { fx.score(car, 50, 'SMASHED THROUGH THE RUBBLE', '#ffb35a'); K.stats.rubbleSmashes = (K.stats.rubbleSmashes || 0) + 1; }
+    }
+    if (K.kjCue.length) { if (P0 && K.night > 0.05) for (const c of K.kjCue) fx.cue(c); K.kjCue.length = 0; }
+  });
+  K.stats.kaijuStations = KJ.map((s) => [s.t, s.type, s.sd]);
 }

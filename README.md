@@ -19,7 +19,8 @@ No install. Runs in any modern desktop browser.
 ## Features
 - **11 scenes, each with its own track and its own music:** Alien Pass (morbid alien creatures to crush with nitro), Moscow (snow and ice), Arabian Desert, Great Wall,
   Sakura Japan (torii tunnel, pagoda, an erupting Mt Fuji, giant samurai sweeping katana across the road, then a night-time
-  Tokyo district with neon, LED screens and wet-road reflections), Seashore (island coast road, crashing waves), African Savanna (elephants,
+  Tokyo district with neon, LED screens, wet-road reflections, and a giant kaiju smashing skyscrapers so the rubble lands
+  on the road: nitro through it, or steer around), Seashore (island coast road, crashing waves), African Savanna (elephants,
   giraffes, lions, stampede crossings), Mars (colony, canyon run, dust devils), Deep Sea (a temple escape with a stolen relic through R'lyeh's leaning
   spires and a living monster's lair: Dagon, the Deep Ones, a shoggoth on your tail, breakable Cthulhu-weird ruins, and a giant
   crouching Cthulhu blocking the road until you burst through its gut with nitro), Heaven (marble road above the

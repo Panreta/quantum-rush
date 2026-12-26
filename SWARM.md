@@ -100,6 +100,10 @@
 25. **Shared tools need a fallback.** macOS empties /tmp files after a few days. The shared headless-browser install was
     half-deleted mid-round; every builder noticed and installed its own copy, which cost time seven times over. Repo tools
     now try several install paths and say how to fix it.
+26. **"Looks right" is the orchestrator's test, and at night it means emissive.** Every automated check passed on a kaiju
+    that read from the road as a dark blob: no limbs, no glowing eyes, nothing. Only looking at the screenshot caught it.
+    The fix for both the monster and the road rubble was the same: unlit detail does not exist in a night scene, so the
+    thing itself has to glow (Trial 09, follow-up 8).
 
 ## Files
 ```
