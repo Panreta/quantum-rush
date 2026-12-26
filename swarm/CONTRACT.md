@@ -689,14 +689,10 @@ New `fx` helpers for a scene's `step(dt, cars, fx)` (main.js; `window.__game._te
 - Each entry's radius is at most about 3.5 m (a circle). Cover a wider block with several entries.
 - Nothing to clean up: the array belongs to the world and goes away with it.
 
-## v6.10 (2026-12-25): engine sound, and the star follows the race leader
-- **Engine sound.** `swarm/parts/audio_engine.js` (prefix `aud_eng`) calls `audRegisterEngine(fn)` at load.
-  - `fn(ctx, dest)` runs once, on the first frame after the audio context exists. `dest` is the master gain, so mute (M)
-    and the volume slider already apply. Return `{ update(dt, info), stop() }`.
-  - main.js calls `musicEngine(music, dt, info)` every rendered frame (20–60 Hz, variable dt), with
-    `{ speed, maxSpeed, throttle, brake, nitro, airborne, surface, racing, menu, paused }`.
-  - Create a fixed node graph once; never make oscillators per frame. A throw inside `update` is swallowed so the race
-    keeps running, which means bugs are silent: measure instead of assuming.
+## v6.10 (2026-12-25): the star follows the race leader
+- **Engine sound (REMOVED 2026-12-26).** `audio_engine.js`, `audRegisterEngine` and `musicEngine` existed for one day and
+  were deleted at the user's request ("The engine sound is so weird. Cancel them all in this game. I still want to enjoy
+  the music."). Do not re-add an engine note without asking: the game's sound is the music alone.
 - **The star marks the rival leading the race**, live by `car.place`, not the algorithm with the best saved lap
   (user: "the first car in each game, not keeping the last one"). `race.bestModel` now carries `{ name, car, color, lap }`
   and is null outside a race; the HUD calls it "LEADING RIVAL" and the 3D tag says "· LEADER".

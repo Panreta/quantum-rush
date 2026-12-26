@@ -29,7 +29,6 @@ No install. Runs in any modern desktop browser.
   nitro they still break, but you lose speed (Alien Pass's creatures are tougher: without nitro they block you)
 - **Nitro:** blue canisters for everyone, gold catch-up canisters that only appear for you when you're behind, and nitro pads
   on the road for an instant boost
-- **F1-style engine:** your car revs and shifts through seven gears, with a lumpy idle, overrun crackle and a turbo layer on nitro
 - Hills, jumps and hidden sections. Ice, snow, water, fire and nitro pads change how the car drives
 - **Nitro takedowns:** ram a rival while your nitro burns and it spins out (+150). Rivals on nitro can crash you too (50% chance)
 - Difficulty: Easy (your car 1.3× faster, nitro bursts 1.6×) / Standard / Hard (your car 0.8× speed)

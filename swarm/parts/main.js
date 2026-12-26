@@ -727,11 +727,6 @@ function frame() {
   if (race.state === 'MENU' && rlIsBusy(rl)) rlTrainTick(rl, labOpen ? 22 : 12); // Lab training / benchmark runs between frames
   if (labOpen) labUpdate(lab);
   main_bestT -= dt; if (race.state !== 'MENU' || main_bestT <= 0) { main_bestT = 1; main_updateBest(); } // v6.10: the leader can change any moment
-  musicEngine(music, dt, { // v6.10: F1-style engine note for the player's car
-    speed: player.speed, maxSpeed: VEH_MAX_NITRO, throttle: input.up ? 1 : 0, brake: input.down ? 1 : 0,
-    nitro: player.nitroT > 0, airborne: !!player.airborne, surface: player.surface,
-    racing: race.state === 'RACING', menu: race.state === 'MENU', paused: !!race.paused,
-  });
   world.update(dt, elapsed, player);
   if (race.state === 'MENU') main_menuCamera(elapsed);
   else updateCamera(camera, player, dt);

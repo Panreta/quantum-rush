@@ -399,20 +399,6 @@ function musicSetTheme(m, themeId) {
   if (m.started) { try { aud_applyMode(m, false); } catch (e) { /* ignore */ } }
 }
 
-// ---- [orchestrator v6.10] engine sound: parts/audio_engine.js registers one maker; main.js calls musicEngine each frame.
-// make(ctx, dest) -> { update(dt, info), stop() }. `dest` is the master gain, so M (mute) and the volume slider apply.
-// info = { speed, maxSpeed, throttle, brake, nitro, airborne, surface, racing, menu }.
-const AUD_ENG = { make: null, inst: null };
-function audRegisterEngine(fn) { if (typeof fn === 'function') AUD_ENG.make = fn; }
-function musicEngine(m, dt, info) {
-  if (!m || !m.started || !m.ctx || !AUD_ENG.make) return;
-  if (!AUD_ENG.inst) {
-    try { AUD_ENG.inst = AUD_ENG.make(m.ctx, m.master); } catch (e) { console.error('engine sound failed', e); AUD_ENG.make = null; return; }
-    if (!AUD_ENG.inst || typeof AUD_ENG.inst.update !== 'function') { AUD_ENG.make = null; return; }
-  }
-  try { AUD_ENG.inst.update(dt, info || {}); } catch (e) { /* never break the race loop */ }
-}
-
 function musicSetIntensity(m, x) {
   if (m) m.intensity = aud_clamp01(x);
 }

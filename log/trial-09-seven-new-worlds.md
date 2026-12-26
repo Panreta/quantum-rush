@@ -785,3 +785,21 @@ This is the round's real lesson, so it is worth the detail.
 - **Silent seams need loud tests.** `musicEngine` swallows exceptions so a bad engine can never break a race, which also
   means a broken engine is inaudible rather than obvious; the builder was told to measure RMS, spectrum and clicks instead
   of trusting it.
+
+
+## Follow-up 10 (2026-12-26): the engine sound is removed
+
+"The engine sound is so weird. Cancel them all in this game. I still want to enjoy the music."
+
+The F1 engine note shipped in follow-up 9 and was deleted the next day, in full:
+- `swarm/parts/audio_engine.js` deleted, and dropped from the assemble.sh file list.
+- The seam went too: `audRegisterEngine` and `musicEngine` removed from audio.js, and the per-frame call removed from
+  main.js. No dead hook was left behind, so nobody re-adds an engine note by accident.
+- CONTRACT v6.10 now records the removal and says not to add one again without asking.
+- Verified: all 11 maps load with 0 errors, and the music still starts and plays (43 voices in a Japan race, context
+  running, correct theme). The game's sound is the music alone again.
+
+**Lesson.** A whole feature can be measured, tested and still be wrong, because the measurements answered "is it correct?"
+and the user was answering "do I like it?". The build was verified honestly (loudness 10 dB under the music, no clicks at
+any gear change, flat node count) and none of that was the point. When the only real test is taste, ship it small, ask
+early, and delete it whole rather than keep tuning it.
