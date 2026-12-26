@@ -1355,7 +1355,7 @@ function scHel_build(root, api) {
   }
 
   // ===== round 3: the winged demon hunt, lava-bridge falls, crush effects, ambient horror =====
-  const stats = { grabs: 0, crushes: 0, lavaFalls: 0, smashes: 0, demon: 'off', meter: 0 };
+  const stats = { grabs: 0, crushes: 0, lavaFalls: 0, smashes: 0, demon: 'off', meter: 0, target: null, hunts: 0, rivalCrushes: 0, grabsBy: {}, crushBy: {} };
   const smokeSoft = scHel_soft(api, 'rgba(255,255,255,0.85)', 'rgba(255,255,255,0)');
   const mkPool = (N, add, size) => {
     const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), vel = new Float32Array(N * 3), life = new Float32Array(N);
@@ -1393,16 +1393,38 @@ function scHel_build(root, api) {
   const dHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff2a10, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
   dHalo.scale.set(16, 12, 1); dHalo.position.set(0, 1, -1.5);
   demon.add(dIn, dHalo); root.add(demon);
-  const D = { st: 'off', timer: 0, meter: 0, idx: -1, done: -1, cd: 0, crush: 0, carry: null, wingT: 0, bar: -1, dropT: 0, leaveT: 0, P: null,
+  const D = { st: 'off', timer: 0, meter: 0, idx: -1, done: new Map(), T: null, cd: 0, crush: 0, carry: null, wingT: 0, bar: -1, dropT: 0, leaveT: 0, P: null,
     pos: new THREE.Vector3(), from: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, pitch: 0, lastStep: -1 };
   let squash = null;
   const sink = new Map();
-  const thrOf = (P) => 0.75 * 50 * (P.capScale || 1);
+  const thrOf = (c) => 0.75 * 50 * (c.capScale || 1);
+  // round 5 (user: "implement the demon chasing on the first car"): the demon hunts whoever LEADS the race.
+  // Re-targeting rule: the demon locks on to whoever leads when the hunt starts (at the entry of a demon stretch) and
+  // stays on that car until it grabs it or the stretch ends; at the next stretch it picks the current leader again.
+  // (Switching mid-chase meant a slowing leader was overtaken at once and the demon never caught anybody but the player.)
+  // A car it has already hunted in the current stretch is not hunted again in the same pass.
+  const crushBy = new Map();                                            // rivals' crush counts (the player's is D.crush)
+  const nameOf = (c) => c.isPlayer ? 'PLAYER' : (c.name || 'RIVAL');
+  const leaderOf = (cars) => {
+    let L = null;
+    for (const c of cars) if (c.place === 1) { L = c; break; }
+    if (!L) for (const c of cars) if (!L || (c.prog || 0) > (L.prog || 0)) L = c;
+    return L;
+  };
+  const stretchOf = (c, fx) => {
+    const q = api.trackQuery(c.x, c.z);
+    let si = -1; for (let i = 0; i < SCHEL_DEMON.length; i++) if (q.t >= SCHEL_DEMON[i][0] && q.t <= SCHEL_DEMON[i][1]) si = i;
+    if (si === 0 && fx.raceTime < 8) si = -1;                          // never right off the starting grid
+    return { q, si };
+  };
+  const isBlocked = (c) => !!(c.held || c.stun > 0 || c.penaltyT > 0 || c.ghostT > 0 || c.finished || c.failed || sink.has(c));
+  const nearP = (fx, c) => { const P = fx.player; return !!P && (c === P || Math.hypot(P.x - c.x, P.z - c.z) < 160); };
   const leave = (fx) => { if (D.st !== 'off') { D.leaveT = 2.5; D.vel.set(Math.sin(D.yaw) * 18, 16, Math.cos(D.yaw) * 18); } D.st = 'off'; D.meter = 0; D.bar = -1; fx.status('demon', null); };
   const showMeter = (fx) => {
-    const b = Math.round(D.meter * 10);
-    if (b === D.bar) return; D.bar = b;
-    fx.status('demon', 'DEMON ' + '■'.repeat(b) + '□'.repeat(10 - b), b >= 7 ? '#ff3020' : b >= 4 ? '#ff9a30' : '#ffd060');
+    const b = Math.round(D.meter * 10), key = b + (D.T ? nameOf(D.T) : '');
+    if (key === D.bar) return; D.bar = key;
+    const bars = '■'.repeat(b) + '□'.repeat(10 - b), col = b >= 7 ? '#ff3020' : b >= 4 ? '#ff9a30' : '#ffd060';
+    fx.status('demon', D.T && D.T.isPlayer ? 'DEMON ' + bars : 'DEMON ▸ ' + nameOf(D.T) + ' ' + bars, col);
   };
   const burst = (x, y, z, n, fire) => {
     for (let i = 0; i < n; i++) {
@@ -1411,63 +1433,87 @@ function scHel_build(root, api) {
       if (i % 2 === 0) smokeP.emit(x + (R() - 0.5) * 2, y + 0.5, z + (R() - 0.5) * 2, Math.cos(a) * v * 0.5, 2 + R() * 6, Math.sin(a) * v * 0.5, 0.8 + R() * 0.8, 0.12 + R() * 0.1, 0.04, 0.03);
     }
   };
-  const crush = (P, fx) => {
-    D.crush++; stats.crushes = D.crush; D.cd = 6; D.st = 'off';
-    const label = 'CRUSHED ' + D.crush + '/3';
-    if (!fx.hit(P, { stun: 1.3, keep: 0, label, color: '#ff2a2a', cooldown: 1.0 })) fx.toast(P, label, '#ff2a2a');
-    fx.cue('hel_crush');
-    fx.status('crush', '☠ ' + D.crush + '/3', '#ff4d4d');
-    burst(P.x, P.y, P.z, 60, false);
-    if (P.mesh) squash = { car: P, k: 0, base: squash ? squash.base : P.mesh.scale.y };
-    if (D.crush >= 3) fx.fail(P, 'Crushed by a demon three times');
+  const crush = (T, fx) => {
+    const P = fx.player, nm = nameOf(T);
+    D.cd = 6; D.st = 'off';
+    stats.crushBy[nm] = (stats.crushBy[nm] || 0) + 1;
+    if (T === P) {
+      D.crush++; stats.crushes = D.crush;
+      const label = 'CRUSHED ' + D.crush + '/3';
+      if (!fx.hit(T, { stun: 1.3, keep: 0, label, color: '#ff2a2a', cooldown: 1.0 })) fx.toast(T, label, '#ff2a2a');
+      fx.status('crush', '☠ ' + D.crush + '/3', '#ff4d4d');
+      if (D.crush >= 3) fx.fail(T, 'Crushed by a demon three times');   // only the player can lose the race to the demon
+    } else {
+      crushBy.set(T, (crushBy.get(T) || 0) + 1); stats.rivalCrushes++;
+      fx.hit(T, { stun: 1.3, keep: 0, cooldown: 1.0 });                  // it loses its speed and places, then races on
+      if (nearP(fx, T)) fx.toast(P, nm + ' CRUSHED BY THE DEMON!', '#ff7a3a');
+    }
+    if (nearP(fx, T)) fx.cue('hel_crush');
+    burst(T.x, T.y, T.z, 60, false);
+    if (T.mesh) { if (squash && squash.car !== T && squash.car.mesh) squash.car.mesh.scale.y = squash.base; squash = { car: T, k: 0, base: squash && squash.car === T ? squash.base : T.mesh.scale.y }; }
+  };
+  const hunt = (T, si, fx, swoopT) => { // start (or switch) the hunt on car T in stretch si
+    const P = fx.player, first = D.st === 'off';
+    D.T = T; D.idx = si; D.done.set(T, si); D.st = 'swoop'; D.timer = swoopT; D.meter = 0; D.bar = -1; D.wingT = 0.3;
+    if (first) { const fx0 = Math.sin(T.angle), fz0 = Math.cos(T.angle); D.from.set(T.x - fx0 * 50, T.y + 42, T.z - fz0 * 50); D.pos.copy(D.from); }
+    else D.from.copy(D.pos);
+    if (nearP(fx, T)) fx.cue('hel_shriek');
+    if (T === P) fx.toast(P, first ? 'A DEMON HUNTS YOU: GO FAST!' : 'THE DEMON TURNS ON YOU: GO FAST!', '#ff3a2a');
+    else fx.toast(P, 'A DEMON HUNTS THE LEADER: ' + nameOf(T) + '!', '#ff9a30');
+    stats.hunts++;
   };
   const demonStep = (dt, cars, fx) => {
     const P = fx.player; if (!P) return;
     D.P = P; D.lastStep = performance.now();
     if (D.cd > 0) D.cd -= dt;
-    const q = api.trackQuery(P.x, P.z);
-    let si = -1; for (let i = 0; i < SCHEL_DEMON.length; i++) if (q.t >= SCHEL_DEMON[i][0] && q.t <= SCHEL_DEMON[i][1]) si = i;
-    if (si === 0 && fx.raceTime < 8) si = -1;          // never right off the starting grid
-    if (si < 0 && D.st === 'off') D.done = -1;          // out of every stretch: the next one can hunt again
-    const blocked = !!(P.held || P.stun > 0 || P.penaltyT > 0 || P.ghostT > 0 || P.finished || sink.has(P));
+    for (const [c, si] of D.done) if (stretchOf(c, fx).si !== si) D.done.delete(c); // left that stretch: it can be hunted next time
+    const lead = leaderOf(cars);
     switch (D.st) {
-      case 'off':
-        if (si >= 0 && si !== D.done && D.cd <= 0 && !blocked && q.t - SCHEL_DEMON[si][0] < 0.4 * (SCHEL_DEMON[si][1] - SCHEL_DEMON[si][0])) { // only from the start of a stretch
-          D.st = 'swoop'; D.timer = 1.2; D.meter = 0; D.idx = D.done = si; D.bar = -1; D.wingT = 0.3;
-          const fx0 = Math.sin(P.angle), fz0 = Math.cos(P.angle);
-          D.from.set(P.x - fx0 * 50, P.y + 42, P.z - fz0 * 50); D.pos.copy(D.from);
-          fx.cue('hel_shriek'); fx.toast(P, 'A DEMON HUNTS YOU: GO FAST!', '#ff3a2a');
+      case 'off': {
+        if (!lead || D.cd > 0 || isBlocked(lead)) break;
+        const { q, si } = stretchOf(lead, fx);
+        if (si >= 0 && D.done.get(lead) !== si && q.t - SCHEL_DEMON[si][0] < 0.4 * (SCHEL_DEMON[si][1] - SCHEL_DEMON[si][0])) hunt(lead, si, fx, 1.2);
+        break;
+      }
+      case 'swoop': case 'chase': {
+        const T = D.T, { si } = stretchOf(T, fx), blocked = isBlocked(T);
+        if (si !== D.idx || T.finished || T.failed) { leave(fx); break; }
+        if (D.st === 'swoop') { D.timer -= dt; if (D.timer <= 0) D.st = 'chase'; }
+        else if (!blocked && !T.airborne) D.meter = Math.max(0, Math.min(1, D.meter + (T.speed < thrOf(T) ? dt / SCHEL_D_FILL : -dt / SCHEL_D_DRAIN)));
+        showMeter(fx);
+        D.wingT -= dt; if (D.wingT <= 0) { D.wingT = 0.6; if (nearP(fx, T)) fx.cue('hel_wing'); }
+        if (D.st === 'chase' && D.meter >= 1 && !blocked) { D.st = 'dive'; D.timer = 0.45; fx.status('demon', null); if (nearP(fx, T)) fx.cue('hel_shriek'); }
+        break;
+      }
+      case 'dive': {
+        const T = D.T;
+        if (isBlocked(T)) { leave(fx); break; }
+        D.timer -= dt;
+        if (D.timer <= 0) {
+          const q = api.trackQuery(T.x, T.z);
+          D.carry = { t0: q.t, lat0: q.lateral, k: 0, x: T.x, y: T.y, z: T.z, yaw: T.angle }; D.st = 'carry';
+          stats.grabs++; stats.grabsBy[nameOf(T)] = (stats.grabsBy[nameOf(T)] || 0) + 1;
+          if (T === P) fx.toast(P, 'THE DEMON HAS YOU!', '#ff3a2a'); else fx.toast(P, 'THE DEMON SEIZES ' + nameOf(T) + '!', '#ff9a30');
         }
         break;
-      case 'swoop': case 'chase':
-        if (si !== D.idx || P.finished) { leave(fx); break; }
-        if (D.st === 'swoop') { D.timer -= dt; if (D.timer <= 0) D.st = 'chase'; }
-        else if (!blocked && !P.airborne) D.meter = Math.max(0, Math.min(1, D.meter + (P.speed < thrOf(P) ? dt / SCHEL_D_FILL : -dt / SCHEL_D_DRAIN)));
-        showMeter(fx);
-        D.wingT -= dt; if (D.wingT <= 0) { D.wingT = 0.6; fx.cue('hel_wing'); }
-        if (D.st === 'chase' && D.meter >= 1 && !blocked) { D.st = 'dive'; D.timer = 0.45; fx.status('demon', null); fx.cue('hel_shriek'); }
-        break;
-      case 'dive':
-        if (blocked) { leave(fx); break; }
-        D.timer -= dt;
-        if (D.timer <= 0) { D.carry = { t0: q.t, lat0: q.lateral, k: 0, x: P.x, y: P.y, z: P.z, yaw: P.angle }; D.st = 'carry'; stats.grabs++; fx.toast(P, 'THE DEMON HAS YOU!', '#ff3a2a'); }
-        break;
+      }
       case 'carry': {
-        const C = D.carry; C.k += dt / SCHEL_D_CARRY;
+        const T = D.T, C = D.carry; C.k += dt / SCHEL_D_CARRY;
         const k = Math.min(1, C.k), e = k * k * (3 - 2 * k), lift = 1 - Math.pow(1 - Math.min(1, k * 1.25), 2);
         const p = scHel_at(api, C.t0 + 36 * e / L, C.lat0 * (1 - e));   // fly along the road, drift to the centre line
         C.x = p.x; C.z = p.z; C.y = p.y + 0.6 + SCHEL_D_LIFT * lift; C.yaw = p.yaw;
-        fx.hold(P, { x: C.x, y: C.y, z: C.z, angle: p.yaw + 0.3 * Math.sin(fx.raceTime * 5) });
-        D.wingT -= dt; if (D.wingT <= 0) { D.wingT = 0.42; fx.cue('hel_wing'); }
-        if (C.k >= 1) { fx.release(P, -10); D.st = 'drop'; D.dropT = 0; D.leaveT = 2.5; D.vel.set(Math.sin(C.yaw) * 14, 18, Math.cos(C.yaw) * 14); fx.cue('hel_shriek'); }
+        fx.hold(T, { x: C.x, y: C.y, z: C.z, angle: p.yaw + 0.3 * Math.sin(fx.raceTime * 5) });
+        D.wingT -= dt; if (D.wingT <= 0) { D.wingT = 0.42; if (nearP(fx, T)) fx.cue('hel_wing'); }
+        if (C.k >= 1 || T.finished) { fx.release(T, -10); D.st = 'drop'; D.dropT = 0; D.leaveT = 2.5; D.vel.set(Math.sin(C.yaw) * 14, 18, Math.cos(C.yaw) * 14); if (nearP(fx, T)) fx.cue('hel_shriek'); }
         break;
       }
-      case 'drop':
-        D.dropT += dt;
-        if ((!P.airborne && !P.held && D.dropT > 0.1) || D.dropT > 4) crush(P, fx);
+      case 'drop': {
+        const T = D.T; D.dropT += dt;
+        if ((!T.airborne && !T.held && D.dropT > 0.1) || D.dropT > 4) { if (T.held) fx.release(T, 0); crush(T, fx); }
         break;
+      }
     }
-    stats.demon = D.st; stats.meter = D.meter;
+    stats.demon = D.st; stats.meter = D.meter; stats.target = D.T && D.st !== 'off' ? nameOf(D.T) : null;
   };
   // --- lava-bridge falls (every car) + gentle steering help for the rivals on the bridges ---
   const nudge = (car, q, dt) => {
@@ -1518,7 +1564,7 @@ function scHel_build(root, api) {
       if (squash.car.mesh) squash.car.mesh.scale.y = squash.base * s;
       if (k >= 1.3) squash = null;
     }
-    const P = D.P, menu = D.st === 'off' && D.leaveT <= 0 && (D.lastStep < 0 || performance.now() - D.lastStep > 600); // the menu (or a pause between hunts)
+    const P = D.T || D.P, menu = D.st === 'off' && D.leaveT <= 0 && (D.lastStep < 0 || performance.now() - D.lastStep > 600); // the menu (or a pause between hunts)
     let flap = 7, reach = 0;
     if (menu) { // the menu: the demon circles high over the gate of hell
       const g = scHel_at(api, 0.0, 0), a = time * 0.25;
@@ -1645,7 +1691,8 @@ function scHel_build(root, api) {
   const resetGeysers = scHel_build.reset;
   const resetAllRound3 = () => {
     resetGeysers();
-    D.st = 'off'; D.meter = 0; D.done = -1; D.cd = 0; D.crush = 0; D.carry = null; D.leaveT = 0; D.bar = -1; demon.visible = false;
+    D.st = 'off'; D.meter = 0; D.done.clear(); D.T = null; D.cd = 0; D.crush = 0; D.carry = null; D.leaveT = 0; D.bar = -1; demon.visible = false; crushBy.clear();
+    stats.hunts = stats.rivalCrushes = 0; stats.grabsBy = {}; stats.crushBy = {}; stats.target = null;
     for (const car of sink.keys()) if (car.held) car.held = null;
     sink.clear(); sparkP.clear(); smokeP.clear();
     if (squash && squash.car.mesh) squash.car.mesh.scale.y = squash.base; squash = null;

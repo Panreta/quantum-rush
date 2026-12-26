@@ -109,7 +109,7 @@ function main_drawTag(car) {
   g.fillStyle = 'rgba(8,12,28,0.72)'; g.beginPath(); g.roundRect(4, 8, 248, 48, 14); g.fill();
   g.strokeStyle = def.color || '#9fe8ff'; g.lineWidth = 3; g.stroke();
   g.font = 'bold 28px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = def.color || '#ffffff'; g.fillText((car.isBest ? '★ ' : '') + (def.name || def.id) + (car.isBest ? ' · BEST' : ''), 128, 33);
+  g.fillStyle = def.color || '#ffffff'; g.fillText((car.isBest ? '★ ' : '') + (def.name || def.id) + (car.isBest ? ' · LEADER' : ''), 128, 33);
   tex.needsUpdate = true;
 }
 function main_applySlots(ids) {
@@ -132,12 +132,20 @@ function main_algoLap(st) {
   if (st.recentPace > 1 && st.episodes >= 5) lap = Math.min(lap, TRACK.length / st.recentPace);
   return lap;
 }
+// [orchestrator v6.10] user: "the first car to be star means the first car in each game, not keeping the last one".
+// The star now marks the rival LEADING THIS RACE (live, by current place), not the model with the best saved lap.
+// Outside a race there is no leader yet, so nothing is starred.
 function main_updateBest() {
-  const stats = rlGetStats(rl).algos;
-  let bestId = null, bestLap = Infinity;
-  for (const c of rivals) { const lap = main_algoLap(stats[c.rlAlgo]); if (lap < bestLap) { bestLap = lap; bestId = c.rlAlgo; } }
-  race.bestModel = bestId ? { name: main_algoDef(bestId).name, color: main_algoDef(bestId).color || '#ffd24a', lap: bestLap } : null;
-  for (const c of rivals) { const on = c.rlAlgo === bestId; if (on !== !!c.isBest) { c.isBest = on; if (c._tag) main_drawTag(c); } }
+  let lead = null;
+  if (race.state !== 'MENU') {
+    for (const c of rivals) { // best place = lowest number; before the first rank pass, fall back to progress
+      if (!lead) { lead = c; continue; }
+      const a = c.place || 99, b = lead.place || 99;
+      if (a < b || (a === b && (c.prog || 0) > (lead.prog || 0))) lead = c;
+    }
+  }
+  race.bestModel = lead ? { name: main_algoDef(lead.rlAlgo).name, car: lead.name, color: main_algoDef(lead.rlAlgo).color || '#ffd24a', lap: main_algoLap(rlGetStats(rl).algos[lead.rlAlgo]) } : null;
+  for (const c of rivals) { const on = c === lead; if (on !== !!c.isBest) { c.isBest = on; if (c._tag) main_drawTag(c); } }
 }
 const MAIN_DIFF_SCALE = { easy: 1.3, standard: 0, hard: 0.8 };
 const MAIN_DIFF_NITRO = { easy: 1.6 }; // v5.8: Easy = 1.3× speed, but nitro bursts boost to 1.6×
@@ -695,7 +703,7 @@ function step(dt) {
 openMenu();
 updateCamera(camera, player, 1 / 60);
 
-window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, renderer, _test: { main_checkOvertakes, main_grade, trackSample, trackQuery, TRACK, groundHeight, sceneFx: main_sceneFx,
+window.__game = { cars, player, race, get world() { return world; }, input, resetRace, startRace, openMenu, menu, music, main_setTheme, rl, lab, renderer, _test: { main_checkOvertakes, main_grade, main_updateBest, trackSample, trackQuery, TRACK, groundHeight, sceneFx: main_sceneFx,
   // v6.1 test hook: run n physics steps of dt without rendering (fast, deterministic measurements). cb() runs before each step
   // (e.g. a scripted driver setting window.__game.input). Rendering and real time are not involved.
   sim(n, dt, cb) { dt = dt || 1 / 60; for (let i = 0; i < n; i++) { if (cb) cb(); step(dt); elapsed += dt; world.update(dt, elapsed, player); } } } };
@@ -718,7 +726,12 @@ function frame() {
   const labOpen = labIsOpen(lab);
   if (race.state === 'MENU' && rlIsBusy(rl)) rlTrainTick(rl, labOpen ? 22 : 12); // Lab training / benchmark runs between frames
   if (labOpen) labUpdate(lab);
-  main_bestT -= dt; if (main_bestT <= 0) { main_bestT = 1; main_updateBest(); }
+  main_bestT -= dt; if (race.state !== 'MENU' || main_bestT <= 0) { main_bestT = 1; main_updateBest(); } // v6.10: the leader can change any moment
+  musicEngine(music, dt, { // v6.10: F1-style engine note for the player's car
+    speed: player.speed, maxSpeed: VEH_MAX_NITRO, throttle: input.up ? 1 : 0, brake: input.down ? 1 : 0,
+    nitro: player.nitroT > 0, airborne: !!player.airborne, surface: player.surface,
+    racing: race.state === 'RACING', menu: race.state === 'MENU', paused: !!race.paused,
+  });
   world.update(dt, elapsed, player);
   if (race.state === 'MENU') main_menuCamera(elapsed);
   else updateCamera(camera, player, dt);

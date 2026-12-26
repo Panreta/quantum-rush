@@ -104,6 +104,13 @@
     that read from the road as a dark blob: no limbs, no glowing eyes, nothing. Only looking at the screenshot caught it.
     The fix for both the monster and the road rubble was the same: unlit detail does not exist in a night scene, so the
     thing itself has to glow (Trial 09, follow-up 8).
+27. **Write briefs as acceptance numbers, not as dimensions.** Two kaiju passes failed because the orchestrator specified
+    distances and heights ("150-250 m away, 70-90 m tall") that could not produce the result; the builder met them exactly
+    both times. The pass that worked set the GOAL as measurable thresholds (at least 25% of frame height at impact, 3 s on
+    screen, 8 of 10 body points unobstructed) and let the builder move the city to hit them (Trial 09, follow-up 9).
+28. **Reproduce a user's complaint with the user's own camera before briefing anyone.** The kaiju's trigger logs showed the
+    feature firing 2-3 times a lap while it was invisible on screen. Only real-time frames from the chase camera at racing
+    speed showed why.
 
 ## Files
 ```

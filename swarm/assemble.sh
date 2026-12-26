@@ -22,7 +22,7 @@ SCENES="japan seashore savanna mars undersea heaven hell alien moscow_winter des
 # ONLY=<id> sh swarm/assemble.sh /tmp/x.html  -> include just that scene (+ its music): builders test without the others' unfinished files
 [ -n "$ONLY" ] && SCENES="$ONLY"
 SC=""; AU=""; for s in $SCENES; do SC="$SC scene_$s"; AU="$AU audio_$s"; done
-for f in world landmarks $SC vehicles hud_camera audio audio_arabic audio_russian $AU rl_core rl_nets menu lab_ui main; do
+for f in world landmarks $SC vehicles hud_camera audio audio_arabic audio_russian $AU audio_engine rl_core rl_nets menu lab_ui main; do
   [ -f parts/$f.js ] || { echo "assemble: skipping missing parts/$f.js" >&2; continue; }
   echo ""; echo "// ======================= parts/$f.js ======================="
   cat parts/$f.js

@@ -348,7 +348,7 @@ function hudUpdate(hud, s) {
   }
   if (bm) {
     ctx.font = 'bold 11px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-    const txt = '★ BEST MODEL: ' + bm.name, w = ctx.measureText(txt).width;
+    const txt = '★ LEADING RIVAL: ' + bm.name, w = ctx.measureText(txt).width; // v6.10: the rival in front right now
     ctx.fillStyle = 'rgba(8,12,28,0.75)'; ctx.fillRect(4, HUD_MM - 20, w + 10, 16);
     ctx.fillStyle = '#ffd24a'; ctx.fillText(txt, 9, HUD_MM - 6);
   }

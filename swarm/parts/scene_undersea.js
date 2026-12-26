@@ -12,7 +12,8 @@ const scDeep_SITES = [0.125, 0.285, 0.535, 0.74];    // tentacle strike sites (t
 const scDeep_CTH = { x: -55, z: -5 };
 const scDeep_SHIP = [0.27, -62];
 const scDeep_TUNNELS = [[0.316, 0.432, 'arcade'], [0.600, 0.668, 'bones'], [0.862, 0.915, 'arcade']];
-const scDeep_FWALLS = [0.072, 0.238];                 // r5: where Cthulhu's flesh heaves up across the whole road (a nitro pad sits just before each)
+const scDeep_FWALLS = [0.238];                        // r8: ONE Cthulhu wall per lap (user). Kept the one beyond the temple portal (t 0.195) with
+                                                      // its nitro pad (0.205-0.220) on a straight run-up; the old t 0.072 one was only ~110 m off the grid.
 const scDeep_PILLARS = [[0.935, -1], [0.775, -1], [0.27, 1]]; // (none near the starting grid) // r5: temple pillars that topple across one half (t, side)
 const scDeep_CHASE = [[0.12, 0.30, -1], [0.68, 0.855, -1]]; // r5: chase stretches (t start, t end, side the horror runs on) // r2 (t0, t1, roof)                    // wreck (t, lateral)                 // where the colossus sits (infield, 140–225 m from the road)
 const scDeep_V = new THREE.Vector3(), scDeep_V2 = new THREE.Vector3(), scDeep_Q = new THREE.Quaternion(), scDeep_E = new THREE.Euler();
@@ -2524,6 +2525,7 @@ function scDeep_build(root, api) {
         // it surges up alongside every ~11 s (visible at the side of the view); if you crawl, it closes in and catches you
         const surge = Math.pow(Math.max(0, Math.sin(fx.raceTime * 0.57)), 3);
         if (sp < 10) chase.slowT += dt; else chase.slowT = Math.max(0, chase.slowT - dt * 2);
+        if (fwalls.some((w) => (w.state === 'rising' || w.state === 'up' || w.state === 'sinking') && etaD(w.t, P) > -8 && etaD(w.t, P) < 45)) chase.slowT = 0; // r8b: held at Cthulhu's wall = one punishment, no catch on top
         const want = chase.slowT > 1.2 ? 2 : -30 + 40 * surge;
         chase.off += Math.max(-25 * dt, Math.min(18 * dt, want - chase.off));
         if (want > -8 && chase.growl <= 0) { chase.growl = 5; fx.cue('growl'); }

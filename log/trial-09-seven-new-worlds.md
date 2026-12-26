@@ -710,3 +710,78 @@ City frame cost is unchanged (132/107 ms before and after the rework); city draw
   fix for both the kaiju and the rubble was the same, make the thing glow.
 - **Interrupted work resumes cleanly.** A usage limit killed the builder mid-round; because builders own whole files and
   never commit, resuming it lost nothing.
+
+## Follow-up 9 (2026-12-26): "I didn't see gojila" — plus an F1 engine, demons on the leader, and one Cthulhu a lap
+
+### 1. What the user asked, in five messages
+1. "I didn't see gojila for now" (after follow-up 8 shipped).
+2. "for Deep Sea, I only want one crash for Cthulhu for each round."
+3. "Try not to implement the demon chasing in hell always on me, implement on the first car."
+4. "choosing the first car to be star means the first car in each game, not keeping the last one."
+5. "every time I accelerate, give me the sound of engine like a F1 fornula."
+
+### 2. The kaiju: three passes, and the orchestrator's own spec was wrong twice
+This is the round's real lesson, so it is worth the detail.
+
+- **The bug report was reproduced before anything was changed.** A real-time race with the actual chase camera, screenshots
+  every 0.35 s across the whole city stretch. Evidence: at 110 m out the monster was not on screen at all; the only frame
+  containing it had a sliver of body jammed in the top-right corner behind the SCORE panel; at impact the flash whited out
+  the frame. Meanwhile the trigger log showed the stations firing 2–3 times a lap. **The feature "worked" and was invisible.**
+- **Pass 1 (follow-up 8's build):** 46 m tall, 51–55 m from the road, trigger at a fixed 170 m. At 80 m/s that is 2.1 s, and
+  by then the giant is nearly overhead, in the one place the chase camera (about 18° above the horizon) cannot show.
+- **Pass 2, on the orchestrator's spec "150–250 m away, 70–90 m tall":** the builder hit those numbers exactly and the result
+  was a grey speck down the avenue, about 10–13% of frame height, with one of the two giants stranded in the daytime
+  countryside. **The spec was the bug.**
+- **Pass 3, corrected spec:** 150–180 m tall, back in to 110–160 m, both inside the night city, each at the end of a 400 m
+  straight aimed at it, and the city layout free to be reshaped to get that sightline. Crucially the brief stopped
+  describing the look and started setting **pass/fail numbers**: at least 25% of frame height at impact, at least 15% at the
+  trigger, at least 3 s on screen before impact, at least 8 of 10 body points unobstructed, night at both stations.
+- **What shipped:** one station, not two, and further from the road than asked (291 m), because closer put the head behind
+  the timer panel at the moment of impact. Every acceptance number passed: 26.7% at impact, 24.0% at the trigger, 3.70 s
+  before impact, 10 of 10 points visible, night = 1.00. The builder reported the two deviations instead of hiding them.
+- **Layout moved to make the shot:** the lattice tower and the elevated expressway were relocated, the avenue's east side
+  became a low-rise strip, and the ground under the giant was flattened. The track itself never changed (`ver: 2` kept).
+
+### 3. The other four
+- **Deep Sea:** one Cthulhu wall a lap. The builder chose which to keep on the same grounds the Hell builder used for the
+  lava bridges: the removed one sat 110 m past the start line, where the pack arrives bunched and without nitro; the kept
+  one (t 0.238) has a temple portal to read it through and a nitro pad on the straight before it. It also took a fairness
+  fix it had spotted itself: the shoggoth no longer catches a player while Cthulhu is holding them, which was two
+  punishments for one mistake.
+- **Hell:** the demon now hunts whoever leads, by `car.place`. Only the player can lose the race to it. The builder tried
+  switching target mid-chase first and found it never caught anyone, because a car that slows down is overtaken at once, so
+  it locks on at the start of a stretch instead. Honest caveat in its report: in a normal race rivals are rarely slow
+  enough to be grabbed.
+- **The star (orchestrator, main.js):** it used to mark the algorithm with the best SAVED lap, so it carried over between
+  games and could star several cars at once. It now marks the single rival leading the current race, live, and nothing in
+  the menu. Labels became "LEADING RIVAL" and "· LEADER".
+- **The F1 engine (new file `audio_engine.js`, contract v6.10):** the orchestrator added the seam (`audRegisterEngine`,
+  `musicEngine` called every rendered frame with speed, throttle, nitro, airborne, surface, paused); the builder wrote the
+  synth. 29 nodes built once, 6 sources, 7 gears from a 4,200 rpm idle to a 15,000 rpm redline, upshift cuts of 45 ms,
+  downshift blips, lumpy idle, overrun crackle, turbo layer on nitro.
+
+### 4. Tests
+
+| Test | Result |
+|---|---|
+| All 11 maps, menu cycle and two load passes | 0 errors; memory falls (236 → 83 geometries, 32 → 13 textures) |
+| 40 s race on every map | 0 errors, 0 resets on all 11 |
+| Star follows the leader | 12 snapshots, 0 mismatches; handover forced across 5 rivals, all correct; no star in the menu |
+| Engine loudness | about 10 dB under the music (music 0.184, music + full throttle 0.189) |
+| Engine spectrum at full throttle | 0% below 150 Hz, centroid 2.3 kHz |
+| Engine clicks at 12 gear changes | none |
+| Hell, player slow but NOT leading | 8 hunts, all on the leader, player targeted 0 times |
+| Hell, player slow AND leading | 3 crushes, RACE FAILED |
+| Deep Sea | exactly one Cthulhu encounter per lap over 3 laps |
+
+### 5. Lessons
+- **An orchestrator spec can be the bug.** Two kaiju passes failed because the brief prescribed distances and heights that
+  were geometrically doomed, and the builder faithfully met them both times. What finally worked was giving the builder the
+  GOAL as measurable acceptance numbers and the freedom to move the city to hit them.
+- **Reproduce the user's complaint with the user's camera before briefing.** The trigger logs said the feature worked;
+  only real-time frames from the chase camera showed it was invisible.
+- **A builder that reports its own deviations is worth more than one that hits the spec.** This one shipped one station
+  instead of two and said exactly which numbers it missed and why.
+- **Silent seams need loud tests.** `musicEngine` swallows exceptions so a bad engine can never break a race, which also
+  means a broken engine is inaudible rather than obvious; the builder was told to measure RMS, spectrum and clicks instead
+  of trusting it.
