@@ -921,3 +921,73 @@ hairpin B (5) and the last bend (1). 22 of 22 grabs came within 3 s of a corner 
   hidden the case that actually matters: the good player who leads all race and fails anyway.
 - **A builder that reports 0 and asks is worth more than one that quietly hits a number.** This one measured its own
   failure, named the two levers, and waited for a decision.
+
+
+## Follow-up 13 (2026-12-27): rain, real reflections, random destruction, and earthquakes in Japan
+
+### 1. What the user asked, across four messages
+1. "The Godzilla in Japanese map should be random, can't always produce the ruin of the building in the same place.
+   Also make the city raining and make the reflection much more real."
+2. "I think I also said the night of Japan should have some rain."
+3. "The volcano in Japan didn't erupt anymore, always erupt."
+4. "And Godzilla destroyed the building. They should be random. I think there was one version that did it really good.
+   Also figure out some earthquake mechanism. It can be combined with the volcano erupt, so don't have to always erupt,
+   just have some random probability."
+
+Message 4 supersedes message 3: random eruptions tied to earthquakes, not a permanently erupting volcano.
+
+### 2. A builder was lost mid-round, and it cost nothing
+The Japan builder was stopped by the harness with 496 lines of unfinished rain work in its files. Because builders own
+whole files and never commit, the work survived on disk and parsed. A new builder was briefed with the file state, the
+three-pass kaiju history and the git commits to diff against, and picked it up. Meanwhile the orchestrator shipped three
+unrelated releases by assembling from the working tree with the LIVE Japan files substituted in, so a half-built feature
+never reached the user and the builder was never blocked.
+
+### 3. "One version did it really good" — a diagnosis, not a restoration
+The user remembered an earlier kaiju whose destruction looked better. The builder diffed commit 73c76f1 against today
+and found THREE reasons the current smash was invisible at racing speed, none of which was the obvious one:
+- the chosen tower stood BEHIND the giant as seen from the road;
+- the collapse dust was fogged out at 400 m and mid-grey against the night;
+- nothing fell anywhere near the player.
+The third was the real answer. What made pass 1 read was a building collapsing about 50 m from the road. So each
+landing spot now has its OWN roadside tower, toppled away from the road by the shock wave 0.15 s after the blow and
+left burning, with the road rubble thrown out of that building. From pass 1 it also restored the impact flash (at
+0.9 opacity and 62 m, about 8% of frame height, not the old full-frame white-out), the dust volume ratio, the base dust
+ring, the building shake and the burning wreckage. The far tower now shears its top off and topples it separately while
+the stump leans and sinks.
+
+### 4. What else shipped
+- **Rain**: night-only, fading with the existing dusk/dawn ramp, instanced streaks and splashes, neon-tinted per drop and
+  heavier inside the nearest street-lamp halos, 2 draw calls. The builder found and fixed a real bug: rain was culled at
+  the fixed city height, so it vanished during part of the ramp; it now follows the road height.
+- **Reflections**: Fresnel, depth-driven blur, puddles with dry patches, raindrop rings and chop, the two nearest cars
+  mirrored, and the kaiju, towers, rubble, beacons, fires and lanterns all on the mirror layer.
+- **Random destruction**: 4 towers, 3 attacks, 7 landing spots; 14 passes produced 11 distinct combinations and never
+  repeated a tower or spot twice running, with the rubble always down before the player arrived (minimum margin 1.03 s).
+- **Eruptions and earthquakes**: Fuji always smokes, glows and shows cooled lava rivers, so it never looks dormant.
+  Eruptions fire on a random chance per 7-12 s window rather than a fixed timer. A big eruption is followed 3.4-5.8 s
+  later by a quake: foreshock rumble and a flashing hazard decal, then a 0.6 m camera shake decaying over 5.5 s, swinging
+  lanterns, rooftop dust, a 1.7 s grip wobble that cannot push the car off the road, and a rockfall on ONE side always
+  placed at least 4.3x the player's speed ahead. Kaiju blows shake the city too, with a 24 s cooldown so the two never
+  stack.
+
+### 5. Tests
+
+| Check | Result |
+|---|---|
+| Acceptance on all 4 towers (real race, chase camera) | impact 30.7-41.6% of frame height (bar: 25), trigger 24.5-33.9% (bar: 15), 3.48-6.38 s on screen (bar: 3), 8-10 of 10 body points visible, night = 1 |
+| hotspots japan Standard | 0 off-road, 0 resets |
+| All 11 maps | 0 errors; memory flat over 5 Japan to Alien round trips |
+| 3-lap race | all 6 cars finish, 0 resets |
+| Rubble, 7 spots | nitro through at 80 m/s +50; without nitro blocked then steered round; rivals past, 0 stuck |
+| Rockfall, 7 spots | nitro through +50; without nitro breaks at 60% speed; rivals past, 0 stuck |
+| Eruptions/quakes, 5 laps | 12 eruptions (3 big), 3 quakes at 3 different spots, 0 resets |
+| Camera shake | 0.000 m parked and calm, up to 0.79 m during a quake |
+| City frame cost | +0 to +5% against an unchanged control map, inside the 15% budget; draw calls unchanged or lower |
+
+### 6. Lessons
+- **"Make it random" was the smaller half of the request.** The user also said an older version looked better, and that
+  sentence contained the real bug. Chasing the remembered version led to a diagnosis (nothing collapsing near the player)
+  that no amount of tuning the current one would have found.
+- **Losing a builder mid-round is survivable if builders own whole files and never commit.** The substitution trick
+  (build with the live version of the in-flight file) let three releases ship past a half-finished feature.

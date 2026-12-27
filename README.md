@@ -18,7 +18,7 @@ No install. Runs in any modern desktop browser.
 
 ## Features
 - **11 scenes, each with its own track and its own music:** Alien Pass (morbid alien creatures to crush with nitro, plus coloured portal gates that open at random and throw you forward), Moscow (snow and ice), Arabian Desert, Great Wall,
-  Sakura Japan (torii tunnel, pagoda, an erupting Mt Fuji, giant samurai sweeping katana across the road, then a night-time
+  Sakura Japan (torii tunnel, pagoda, a smoking Mt Fuji that erupts and shakes the ground, giant samurai sweeping katana across the road, then a rainy night-time
   Tokyo district with neon, LED screens, wet-road reflections, and a 165 m kaiju smashing a tower so the rubble lands
   on the road: nitro through it, or steer around), Seashore (island coast road, crashing waves), African Savanna (elephants,
   giraffes, lions, stampede crossings), Mars (colony, canyon run, dust devils), Deep Sea (a temple escape with a stolen relic through R'lyeh's leaning

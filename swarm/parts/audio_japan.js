@@ -8,6 +8,9 @@
 // kick, hats, claps, synth bass, square arp). Scene cues: 'erupt' (volcano rumble), 'samurai' (whoosh + kiai + steel),
 // 'smashWood' / 'smashSoft' / 'smashDrum' / 'smashCans' / 'smashMetal' (crashables).
 // Round 4: the kaiju: 'kaijuRoar', 'kaijuStomp', 'kaijuSmash', 'kaijuCrumble', 'kaijuDebris', 'rubbleSmash' (nitro through rubble).
+// Round 5: earthquake cues ('quakeWarn' = foreshock swell, 'quake' = the shock itself, 'rockFall', 'rockSmash') and
+// 'eruptBig' (a louder volcano rumble). Rain in the night city: a soft hiss bed plus the odd heavier patter, faded in/out over ~4 s with the city cues and
+// mixed well under the score.
 const AUD_JP_STEP = 60 / 138 / 4;
 const AUD_JP_MSTEP = 60 / 66 / 4;
 const AUD_JP_IN = [0, 1, 5, 7, 8];   // miyako-bushi: D Eb G A Bb
@@ -107,7 +110,15 @@ function aud_jpDrone(m, dest, t, dur, vol, root) {
 }
 
 // ---------- RACE (matsuri) ----------
+function aud_jpRain(m, t, s, bus) { // rain on the night city: hiss bed (overlapping noise swells) + sparse patter
+  const St = aud_jpSt(m); St.rain = Math.max(0, Math.min(1, (St.rain || 0) + (St.city ? 1 : -1) / 36)); const k = St.rain;
+  if (k <= 0.01 || m.voices > 200) return; // the score always comes first
+  if (s % 4 === 0) { aud_noise(m, bus, { t, dur: 0.95, type: 'highpass', f: 3600, q: 0.5, vol: 0.024 * k, a: 0.3, rise: true }); aud_noise(m, bus, { t: t + 0.05, dur: 0.9, f: 1500, q: 0.6, vol: 0.012 * k, a: 0.3, rise: true }); }
+  if (Math.random() < 0.3 * k) aud_noise(m, bus, { t: t + Math.random() * AUD_JP_STEP, dur: 0.015 + Math.random() * 0.03, f: 1400 + Math.random() * 2800, q: 2.5, vol: (0.01 + Math.random() * 0.014) * k });
+  if (s % 16 === 8 && Math.random() < 0.25 * k) for (let i = 0; i < 6; i++) aud_noise(m, bus, { t: t + i * 0.035 + Math.random() * 0.02, dur: 0.02, f: 900 + Math.random() * 1500, q: 2, vol: 0.016 * k }); // a heavier gust of drops
+}
 function aud_jpRace(m, t, s, bus0, send0) {
+  aud_jpRain(m, t, s, bus0);
   const bus = aud_jpTrim(m, bus0, 0.86), send = aud_jpTrim(m, send0, 0.88);
   const S = AUD_JP_STEP, bar = Math.floor(s / 16), p = s % 16;
   const sec = Math.floor(bar / 8) % 4, bi = bar % 8, I = m.intensity, busy = m.voices > 230;
@@ -300,6 +311,7 @@ function aud_jpCrumble(m, dest, t, vol) { // concrete giving way: grinding noise
 function aud_jpCue(m, name, t, bus) {
   if (name === 'count') { aud_jpShime(m, bus, t, 0.5); aud_jpKane(m, bus, t, 0.14, false); return true; }
   if (name === 'go') {
+    { const St = aud_jpSt(m); St.city = false; St.rain = 0; } // a new race starts in the countryside: no rain bed carried over
     aud_jpOdaiko(m, bus, t, 1); aud_jpKane(m, bus, t, 0.16, true); aud_jpCall(m, bus, t + 0.03, 0.14, true);
     aud_jpKotoGliss(m, bus, t + 0.04, 0, 8, 1, 0.035, 0.18, 62);
     return true;
@@ -326,7 +338,36 @@ function aud_jpCue(m, name, t, bus) {
     aud_jpKotoGliss(m, bus, t, 0, 7, 1, 0.06, 0.12, 62); aud_jpChime(m, bus, t + 0.5, 0.06);
     return true;
   }
-  if (name === 'erupt') { aud_jpRumble(m, bus, t, 0.5); return true; }
+  if (name === 'erupt') { aud_jpRumble(m, bus, t, 0.38); return true; }
+  if (name === 'eruptBig') { aud_jpRumble(m, bus, t, 0.6); aud_jpOdaiko(m, bus, t + 1.6, 0.8); return true; }
+  if (name === 'quakeWarn') { // foreshock: a low grinding swell that tells you to look ahead
+    aud_noise(m, bus, { t, dur: 2.3, type: 'lowpass', f: 150, f2: 300, q: 0.9, vol: 0.3, a: 0.9, rise: true });
+    aud_tone(m, bus, { type: 'sine', f: 33, f2: 44, t, dur: 2.2, vol: 0.4, a: 1.0, r: 0.5, fd: 2.0 });
+    aud_tone(m, bus, { type: 'triangle', f: 88, f2: 116, t, dur: 2.1, vol: 0.12, a: 1.1, r: 0.5, fd: 2.0 });
+    for (let k = 0; k < 7; k++) aud_jpClack(m, bus, t + 0.6 + Math.random() * 1.5, 160 + Math.random() * 260, 0.07);
+    return true;
+  }
+  if (name === 'quake') { // the shock itself: a long earth roar with the big drum under it
+    aud_jpQuake(m, bus, t, 0.75);
+    aud_noise(m, bus, { t, dur: 4.2, type: 'lowpass', f: 300, f2: 110, q: 1.0, vol: 0.42, a: 0.25 });
+    aud_tone(m, bus, { type: 'sine', f: 46, f2: 28, t, dur: 3.6, vol: 0.5, a: 0.1, r: 1.4, fd: 3.4 });
+    aud_tone(m, bus, { type: 'triangle', f: 92, f2: 60, t, dur: 3.0, vol: 0.17, a: 0.15, r: 1.2, fd: 3.0 });
+    for (const [d, v] of [[0, 1], [0.5, 0.75], [1.15, 0.85], [1.9, 0.6]]) aud_jpOdaiko(m, bus, t + d, v * 0.9);
+    for (let k = 0; k < 16; k++) aud_jpClack(m, bus, t + Math.random() * 3.2, 150 + Math.random() * 500, 0.09);
+    return true;
+  }
+  if (name === 'rockFall') { // the rocks landing on the road
+    aud_jpThump(m, bus, t, 0.55); aud_jpQuake(m, bus, t, 0.28);
+    for (let k = 0; k < 7; k++) aud_jpClack(m, bus, t + 0.02 + k * 0.06 + Math.random() * 0.04, 220 + Math.random() * 420, 0.13);
+    aud_noise(m, bus, { t, dur: 0.5, type: 'lowpass', f: 900, f2: 300, q: 0.8, vol: 0.22 });
+    return true;
+  }
+  if (name === 'rockSmash') { // nitro straight through the rockfall
+    aud_jpThump(m, bus, t, 0.5); aud_noise(m, bus, { t, dur: 0.26, f: 700, q: 0.7, vol: 0.34 });
+    aud_noise(m, bus, { t: t + 0.02, dur: 0.3, type: 'highpass', f: 2600, q: 0.7, vol: 0.16 });
+    for (let k = 0; k < 8; k++) aud_jpClack(m, bus, t + k * 0.035 + Math.random() * 0.03, 260 + Math.random() * 600, 0.12);
+    return true;
+  }
   if (name === 'kaijuRoar') { aud_jpRoar(m, bus, t, 0.42); return true; }
   if (name === 'kaijuStomp') { aud_jpQuake(m, bus, t, 0.6); return true; }
   if (name === 'kaijuSmash') { aud_jpQuake(m, bus, t, 0.55); aud_noise(m, bus, { t, dur: 0.25, f: 1100, q: 0.8, vol: 0.32 }); return true; }
