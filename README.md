@@ -24,7 +24,7 @@ No install. Runs in any modern desktop browser.
   giraffes, lions, stampede crossings), Mars (colony, canyon run, dust devils), Deep Sea (a temple escape with a stolen relic through R'lyeh's leaning
   spires and a living monster's lair: Dagon, the Deep Ones, a shoggoth on your tail, breakable Cthulhu-weird ruins, and a giant
   crouching Cthulhu blocking the road until you burst through its gut with nitro), Heaven (marble road above the
-  clouds, fountains, and a narrow holy bridge over a sea of holy water) and Hell (torture devices, a narrow bridge over a lava sea, and winged demons that hunt whoever is leading and carry them off: three crushes and you fail the race)
+  clouds, fountains, and a narrow holy bridge over a sea of holy water) and Hell (torture devices, a narrow bridge over a lava sea, and a winged demon that chases down whoever is leading and carries them off, getting angrier with every escape: three crushes and you fail the race)
 - **Something to crash on every map:** theme props and creatures by the road. Hit them on nitro for +50 at full speed; without
   nitro they still break, but you lose speed (Alien Pass's creatures are tougher: without nitro they block you)
 - **Nitro:** blue canisters for everyone, gold catch-up canisters that only appear for you when you're behind, and nitro pads

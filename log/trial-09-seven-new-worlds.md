@@ -863,3 +863,61 @@ the user gets the fix immediately, and the builder keeps working undisturbed.
 
 **Known, not ours:** rivals occasionally take an off-track reset at t≈0.204 on Alien Pass. It happens with portals off
 too, so it is the built-in corner after the nitro pad at 0.188–0.202, in world.js.
+
+
+## Follow-up 12 (2026-12-27): the Hell demon becomes a real pursuit
+
+### 1. What the user said
+"For the hell part, I think the judge for demon has almost no use. Make it much more extreme for the first car."
+
+"The judge" = the condition deciding whether to grab. The round-5 rule only hunted a car that had spent about 3.75 s
+below 75% of road top speed. A leader is almost never that slow, so the demon was decoration. The builder had predicted
+exactly this in its own round-5 report ("real rival grabs will be rare"); the user then played it and reached the same
+conclusion.
+
+### 2. What replaced it
+A visible pursuit instead of a hidden timer.
+- The demon locks onto whoever is 1st at the start of a stretch, sweeps in from ahead, then chases along the road at
+  50 m/s, just under a car's 50 road top speed and far under nitro's 80. It cuts the inside of bends, so it gains in
+  corners. It grabs after holding within 6 m for 1.0 s.
+- **The stretches were moved so each ends where the leader must brake:** the caldera plunge into hairpin A, leg 2 into
+  hairpin B (replacing the start straight, where nothing ever happened), and the bone bridge into the last bend. The
+  demon now follows up to 30 m past a stretch end if it is already within 14 m, instead of giving up right at the line.
+- **Fury:** every escape makes it 1.5 m/s faster and lets it follow 5 m further, up to 5 levels; a grab drops it to 3
+  levels below zero. So a clean leader gets a few free escapes before the pressure builds. Even at maximum fury it tops
+  out at 57.5 m/s, so a saved nitro charge always gets you away.
+- Unchanged: only the player can lose the race (3 crushes), rivals recover and keep racing, and no car is grabbed while
+  ghosted, stunned, airborne, just landed or under 8 m/s.
+
+### 3. The orchestrator's call, and the trap it avoided
+The builder's first attempt was honest and short of the goal: a full-pace leader was grabbed **0** times, which is the
+user's original complaint. It stopped and asked rather than guessing. The orchestrator said push, but set the limit
+that matters: three crushes fails the race, so if leading well meant 2-3 grabs a race, good players would fail
+constantly. The acceptance bar became a DISTRIBUTION, not an average: a full-pace leader must fail no more than about
+1 race in 5.
+
+| Scenario (Standard, 3 laps, 5 races each) | Player grabs 0 / 1 / 2 / 3+ | RACE FAILED |
+|---|---|---|
+| Player leads at full pace (87-97% of the race) | 0 / 4 / 1 / 0 | 0 of 5 |
+| Player leads but sloppy (42 m/s cap) | 0 / 1 / 3 / 1 | 1 of 5 |
+
+All three hunting grounds are live: a full-pace leader is caught at hairpin B; sloppy leaders at hairpin A (4),
+hairpin B (5) and the last bend (1). 22 of 22 grabs came within 3 s of a corner tighter than 80 m, none on a straight.
+
+### 4. Tests
+- all.js 0 errors; hotspots Standard 3 laps, 0 off-road, 0 resets; all 6 cars finish every race except the one the
+  player failed by design; 6 grabbed rivals recovered to 49-77 m/s within 12 s and all finished.
+- Regressions held: a slow leading player still reaches 3 crushes and RACE FAILED; a slow player who is NOT leading is
+  never targeted (the demon grabbed rivals 4 times in that test instead).
+- Known, unreproduced: 2 off-track resets across 12 races, both rivals, after stalls of up to 5 s; two diagnostic races
+  could not reproduce it.
+- Known limit, reported by the builder rather than hidden: from the player's own chase camera the demon is only visible
+  for roughly the last 6-9 m. The gap chip, the quickening wingbeats and the 14 m shriek carry the threat before that.
+
+### 5. Lessons
+- **"Almost no use" is a tuning bug, not a feature bug.** The mechanic worked exactly as specified and was worthless in
+  play. What fixed it was changing WHERE it happens (stretches that end in braking zones) as much as how hard it hits.
+- **Set the acceptance bar as a distribution when a mechanic can end a race.** An average of "1-2 grabs" would have
+  hidden the case that actually matters: the good player who leads all race and fails anyway.
+- **A builder that reports 0 and asks is worth more than one that quietly hits a number.** This one measured its own
+  failure, named the two levers, and waited for a decision.

@@ -32,7 +32,17 @@ const SCHEL_GEYSER_T = [0.245, 0.457, 0.745];
 const SCHEL_BRIDGES = [[0.632, 0.680]];
 const SCHEL_FUN_IN = 12, SCHEL_FUN_OUT = 7; // metres over which the lava closes in from the road edges to the bridge (fair entry)
 const SCHEL_BR_HW = 3.0;       // bridge half-width (6 m deck); a car whose centre passes |lat| > 3.45 falls in
-const SCHEL_DEMON = [[0.055, 0.175], [0.250, 0.395], [0.870, 0.975]];
+// round 6: three hunting grounds, each ending in a place where a leader must slow down: the caldera plunge into the
+// hairpin-A braking zone, leg 2 (past its nitro pad) into hairpin B, and the run from the bone bridge to the bend before the line
+const SCHEL_DEMON = [[0.250, 0.408], [0.482, 0.556], [0.865, 0.978]];
+// round 6 (user: "make it much more extreme for the first car"): the demon is a pursuer. It starts behind the leader and
+// flies along the road at vd (a little faster than a car's road top speed of 50 m/s, slower than nitro at 80); if it stays
+// within grabD metres for hold seconds, it grabs. band: beyond this gap it flies faster, so it never drops out of sight.
+// cornerK: it flies the short way across a bend (chord, not arc), so along the road it gains about (1 + cornerK / radius) there.
+// fury: every hunt a car escapes makes the demon angrier at it (rageV m/s faster, rageO m more overrun); a grab calms it
+// (rageAfter). A flat-out leader is caught now and then; a sloppy one much sooner.
+const SCHEL_DT = { vd: 50, start: 24, band: 40, bandK: 0.5, cornerK: 15, grabD: 6, hold: 1.0, warnD: 14, overrun: 30,
+  rageV: 1.5, rageO: 5, rageMax: 5, rageAfter: -3 };
 const SCHEL_D_FILL = 3.75, SCHEL_D_DRAIN = 2.5, SCHEL_D_CARRY = 1.9, SCHEL_D_LIFT = 25;
 // half-width of solid ground at track position t inside bridge bi (funnels at both ends, the bridge deck in between)
 function scHel_brW(bi, t, L, hw) {
@@ -1404,6 +1414,7 @@ function scHel_build(root, api) {
   // (Switching mid-chase meant a slowing leader was overtaken at once and the demon never caught anybody but the player.)
   // A car it has already hunted in the current stretch is not hunted again in the same pass.
   const crushBy = new Map();                                            // rivals' crush counts (the player's is D.crush)
+  const rage = new Map();                                               // escaped hunts in a row, per car (fury)
   const nameOf = (c) => c.isPlayer ? 'PLAYER' : (c.name || 'RIVAL');
   const leaderOf = (cars) => {
     let L = null;
@@ -1419,12 +1430,12 @@ function scHel_build(root, api) {
   };
   const isBlocked = (c) => !!(c.held || c.stun > 0 || c.penaltyT > 0 || c.ghostT > 0 || c.finished || c.failed || sink.has(c));
   const nearP = (fx, c) => { const P = fx.player; return !!P && (c === P || Math.hypot(P.x - c.x, P.z - c.z) < 160); };
-  const leave = (fx) => { if (D.st !== 'off') { D.leaveT = 2.5; D.vel.set(Math.sin(D.yaw) * 18, 16, Math.cos(D.yaw) * 18); } D.st = 'off'; D.meter = 0; D.bar = -1; fx.status('demon', null); };
+  const leave = (fx) => { if ((D.st === 'chase' || D.st === 'swoop') && D.T) rage.set(D.T, Math.min(SCHEL_DT.rageMax, (rage.get(D.T) || 0) + 1)); if (D.st !== 'off') { D.leaveT = 2.5; D.vel.set(Math.sin(D.yaw) * 18, 16, Math.cos(D.yaw) * 18); } D.st = 'off'; D.meter = 0; D.bar = -1; fx.status('demon', null); };
   const showMeter = (fx) => {
-    const b = Math.round(D.meter * 10), key = b + (D.T ? nameOf(D.T) : '');
+    const b = Math.round(D.meter * 10), m = Math.max(0, Math.round(D.gap || 0)), key = b + ':' + m + (D.T ? nameOf(D.T) : '');
     if (key === D.bar) return; D.bar = key;
-    const bars = '■'.repeat(b) + '□'.repeat(10 - b), col = b >= 7 ? '#ff3020' : b >= 4 ? '#ff9a30' : '#ffd060';
-    fx.status('demon', D.T && D.T.isPlayer ? 'DEMON ' + bars : 'DEMON ▸ ' + nameOf(D.T) + ' ' + bars, col);
+    const bars = '■'.repeat(b) + '□'.repeat(10 - b), col = b >= 8 ? '#ff3020' : b >= 5 ? '#ff9a30' : '#ffd060';
+    fx.status('demon', D.T && D.T.isPlayer ? 'DEMON ' + m + ' m BEHIND ' + bars : 'DEMON ▸ ' + nameOf(D.T) + ' ' + m + ' m ' + bars, col);
   };
   const burst = (x, y, z, n, fire) => {
     for (let i = 0; i < n; i++) {
@@ -1446,6 +1457,7 @@ function scHel_build(root, api) {
     } else {
       crushBy.set(T, (crushBy.get(T) || 0) + 1); stats.rivalCrushes++;
       fx.hit(T, { stun: 1.3, keep: 0, cooldown: 1.0 });                  // it loses its speed and places, then races on
+      calmAI(T, 3.0);
       if (nearP(fx, T)) fx.toast(P, nm + ' CRUSHED BY THE DEMON!', '#ff7a3a');
     }
     if (nearP(fx, T)) fx.cue('hel_crush');
@@ -1455,16 +1467,23 @@ function scHel_build(root, api) {
   const hunt = (T, si, fx, swoopT) => { // start (or switch) the hunt on car T in stretch si
     const P = fx.player, first = D.st === 'off';
     D.T = T; D.idx = si; D.done.set(T, si); D.st = 'swoop'; D.timer = swoopT; D.meter = 0; D.bar = -1; D.wingT = 0.3;
+    { const q0 = api.trackQuery(T.x, T.z); D.endS = null; D.tPrev = q0.t; D.sT = q0.t * L; D.sd = D.sT - SCHEL_DT.start; D.gap = SCHEL_DT.start; D.close = 0; D.latT = q0.lateral; D.warned = false; D.airT = 9; }
     if (first) { const fx0 = Math.sin(T.angle), fz0 = Math.cos(T.angle); D.from.set(T.x - fx0 * 50, T.y + 42, T.z - fz0 * 50); D.pos.copy(D.from); }
     else D.from.copy(D.pos);
     if (nearP(fx, T)) fx.cue('hel_shriek');
-    if (T === P) fx.toast(P, first ? 'A DEMON HUNTS YOU: GO FAST!' : 'THE DEMON TURNS ON YOU: GO FAST!', '#ff3a2a');
+    const fury = Math.max(0, rage.get(T) || 0); stats.fury = fury;
+    if (T === P) fx.toast(P, fury >= 2 ? 'THE DEMON IS ENRAGED (FURY ' + fury + '): NITRO!' : 'A DEMON HUNTS YOU: GO FAST!', '#ff3a2a');
     else fx.toast(P, 'A DEMON HUNTS THE LEADER: ' + nameOf(T) + '!', '#ff9a30');
     stats.hunts++;
   };
+  // a rival's AI must not think it is stuck while the demon holds it (or while it is stunned after the drop),
+  // otherwise it starts reversing when it lands: clear its stuck counter until it is driving again
+  const calm = new Map();
+  const calmAI = (c, s) => { if (!c.isPlayer) calm.set(c, Math.max(calm.get(c) || 0, s)); };
   const demonStep = (dt, cars, fx) => {
     const P = fx.player; if (!P) return;
     D.P = P; D.lastStep = performance.now();
+    for (const [c, s] of calm) { if (c._ai) { c._ai.stuck = 0; c._ai.rev = 0; } if (s - dt <= 0) calm.delete(c); else calm.set(c, s - dt); }
     if (D.cd > 0) D.cd -= dt;
     for (const [c, si] of D.done) if (stretchOf(c, fx).si !== si) D.done.delete(c); // left that stretch: it can be hunted next time
     const lead = leaderOf(cars);
@@ -1476,23 +1495,44 @@ function scHel_build(root, api) {
         break;
       }
       case 'swoop': case 'chase': {
-        const T = D.T, { si } = stretchOf(T, fx), blocked = isBlocked(T);
-        if (si !== D.idx || T.finished || T.failed) { leave(fx); break; }
+        const T = D.T, st0 = stretchOf(T, fx), si = st0.si, blocked = isBlocked(T), K = SCHEL_DT;
+        // past the end of its stretch the demon gives up, unless it is already on the car's tail: then it may follow
+        // it up to overrun metres further (into the corner the stretch leads to) to finish the job
+        if (si === D.idx) D.endS = D.sT;
+        const over = si !== D.idx && D.gap <= K.warnD && D.endS != null && D.sT - D.endS < K.overrun + K.rageO * Math.max(0, rage.get(T) || 0) && scHel_inBridge(st0.q.t, 20 / L) < 0;
+        if ((si !== D.idx && !over) || T.finished || T.failed) { leave(fx); break; }
+        // the pursuit: the leader's distance along the road vs the demon's
+        let dtt = st0.q.t - D.tPrev; if (dtt < -0.5) dtt += 1; if (dtt > 0.5) dtt -= 1;
+        D.tPrev = st0.q.t; D.sT += dtt * L; D.latT += (st0.q.lateral - D.latT) * Math.min(1, 4 * dt);
+        D.airT = T.airborne ? 0 : D.airT + dt;
         if (D.st === 'swoop') { D.timer -= dt; if (D.timer <= 0) D.st = 'chase'; }
-        else if (!blocked && !T.airborne) D.meter = Math.max(0, Math.min(1, D.meter + (T.speed < thrOf(T) ? dt / SCHEL_D_FILL : -dt / SCHEL_D_DRAIN)));
+        else {
+          const g0 = D.sT - D.sd, a = api.trackSample(D.sd / L - 6 / L), b = api.trackSample(D.sd / L + 6 / L);
+          let dh = Math.abs(Math.atan2(b.dx, b.dz) - Math.atan2(a.dx, a.dz)); if (dh > Math.PI) dh = 2 * Math.PI - dh;
+          const rad = 12 / Math.max(dh, 1e-4), corner = 1 + Math.min(1.2, K.cornerK / rad);   // cuts across bends
+          const fury = Math.max(0, rage.get(T) || 0), vd = ((K.vd + K.rageV * fury) * corner + Math.max(0, g0 - K.band) * K.bandK) * (T.capScale || 1);
+          D.sd = Math.min(D.sd + vd * dt, D.sT - 0.5);
+        }
+        D.gap = D.sT - D.sd;
+        // never grab a car that can't react: just respawned (ghost / penalty), stunned, in the air or just landed, stuck
+        const fair = !blocked && D.airT > 0.6 && T.speed > 8;
+        D.close = D.gap <= K.grabD && fair && D.st === 'chase' ? D.close + dt : Math.max(0, D.close - 2 * dt);
+        D.meter = Math.max(0, Math.min(1, 1 - (D.gap - K.grabD) / (K.band - K.grabD)));
+        if (D.gap < K.warnD && !D.warned) { D.warned = true; if (nearP(fx, T)) fx.cue('hel_shriek'); if (T === P) fx.toast(P, 'THE DEMON IS ON YOU: NITRO!', '#ff3020'); }
+        if (D.gap > K.warnD + 8) D.warned = false;
         showMeter(fx);
-        D.wingT -= dt; if (D.wingT <= 0) { D.wingT = 0.6; if (nearP(fx, T)) fx.cue('hel_wing'); }
-        if (D.st === 'chase' && D.meter >= 1 && !blocked) { D.st = 'dive'; D.timer = 0.45; fx.status('demon', null); if (nearP(fx, T)) fx.cue('hel_shriek'); }
+        D.wingT -= dt; if (D.wingT <= 0) { D.wingT = 0.25 + Math.min(0.6, D.gap / 60); if (nearP(fx, T)) fx.cue('hel_wing'); }
+        if (D.close >= K.hold) { D.st = 'dive'; D.timer = 0.35; fx.status('demon', null); if (nearP(fx, T)) fx.cue('hel_shriek'); }
         break;
       }
       case 'dive': {
         const T = D.T;
-        if (isBlocked(T)) { leave(fx); break; }
+        if (isBlocked(T) || T.airborne) { D.st = 'chase'; D.close = 0; break; } // it can't grab now: back to the pursuit
         D.timer -= dt;
         if (D.timer <= 0) {
           const q = api.trackQuery(T.x, T.z);
           D.carry = { t0: q.t, lat0: q.lateral, k: 0, x: T.x, y: T.y, z: T.z, yaw: T.angle }; D.st = 'carry';
-          stats.grabs++; stats.grabsBy[nameOf(T)] = (stats.grabsBy[nameOf(T)] || 0) + 1;
+          stats.grabs++; stats.grabsBy[nameOf(T)] = (stats.grabsBy[nameOf(T)] || 0) + 1; rage.set(T, SCHEL_DT.rageAfter);
           if (T === P) fx.toast(P, 'THE DEMON HAS YOU!', '#ff3a2a'); else fx.toast(P, 'THE DEMON SEIZES ' + nameOf(T) + '!', '#ff9a30');
         }
         break;
@@ -1502,13 +1542,13 @@ function scHel_build(root, api) {
         const k = Math.min(1, C.k), e = k * k * (3 - 2 * k), lift = 1 - Math.pow(1 - Math.min(1, k * 1.25), 2);
         const p = scHel_at(api, C.t0 + 36 * e / L, C.lat0 * (1 - e));   // fly along the road, drift to the centre line
         C.x = p.x; C.z = p.z; C.y = p.y + 0.6 + SCHEL_D_LIFT * lift; C.yaw = p.yaw;
-        fx.hold(T, { x: C.x, y: C.y, z: C.z, angle: p.yaw + 0.3 * Math.sin(fx.raceTime * 5) });
+        fx.hold(T, { x: C.x, y: C.y, z: C.z, angle: p.yaw + 0.3 * Math.sin(fx.raceTime * 5) }); calmAI(T, 0.5);
         D.wingT -= dt; if (D.wingT <= 0) { D.wingT = 0.42; if (nearP(fx, T)) fx.cue('hel_wing'); }
         if (C.k >= 1 || T.finished) { fx.release(T, -10); D.st = 'drop'; D.dropT = 0; D.leaveT = 2.5; D.vel.set(Math.sin(C.yaw) * 14, 18, Math.cos(C.yaw) * 14); if (nearP(fx, T)) fx.cue('hel_shriek'); }
         break;
       }
       case 'drop': {
-        const T = D.T; D.dropT += dt;
+        const T = D.T; D.dropT += dt; calmAI(T, 0.5);
         if ((!T.airborne && !T.held && D.dropT > 0.1) || D.dropT > 4) { if (T.held) fx.release(T, 0); crush(T, fx); }
         break;
       }
@@ -1579,12 +1619,15 @@ function scHel_build(root, api) {
       if (D.st === 'carry') {
         const C = D.carry; D.pos.set(C.x + Math.sin(C.yaw) * 3.0, C.y + 4.0, C.z + Math.cos(C.yaw) * 3.0); D.yaw = C.yaw; D.pitch = 0.25; flap = 10; reach = 0.35;
       } else {
-        const low = D.meter * 4;  // it sinks lower as the meter fills
-        dTmp.set(P.x + fx0 * (18 + 2 * Math.sin(time * 1.3)) + fz0 * side, P.y + 7.5 - low * 0.6 + 1.0 * Math.sin(time * 2.1), P.z + fz0 * (18 + 2 * Math.sin(time * 1.3)) - fx0 * side);
-        if (D.st === 'dive') { dTmp.set(P.x, P.y + 4.6, P.z); D.pos.lerp(dTmp, 1 - Math.exp(-12 * d)); reach = -0.5; flap = 12; }
-        else if (D.st === 'swoop') { const k = 1 - Math.max(0, D.timer) / 1.2, e = k * k * (3 - 2 * k); D.pos.copy(D.from).lerp(dTmp, e); flap = 9; }
-        else D.pos.lerp(dTmp, 1 - Math.exp(-4 * d));
-        D.yaw = P.angle; D.pitch = D.st === 'dive' ? 0.6 : 0.35;
+        // the pursuer: at its own distance along the road behind the leader, sinking lower as it closes in
+        const g = Math.max(0, D.gap || 0), dp = scHel_at(api, (D.sd || 0) / L, (D.latT || 0) + side * (1.6 - 0.6 * Math.min(1, g / 20))); // close in, it hangs off to one side so the car stays in view
+        dTmp.set(dp.x, P.y + 4.4 + Math.min(g, 40) * 0.2 + 0.8 * Math.sin(time * 2.1), dp.z);
+        if (D.st === 'dive') { dTmp.set(P.x, P.y + 4.6, P.z); D.pos.lerp(dTmp, 1 - Math.exp(-12 * d)); reach = -0.5; flap = 12; D.yaw = P.angle; }
+        else if (D.st === 'swoop') { // the lock-on: it sweeps in over the leader from ahead, then turns to give chase
+          const k = 1 - Math.max(0, D.timer) / 1.2, e = k * k * (3 - 2 * k), a = scHel_at(api, (D.sT || 0) / L + 40 / L, D.latT || 0);
+          D.from.set(a.x, P.y + 16, a.z); D.pos.copy(D.from).lerp(dTmp, e); flap = 9; D.yaw = dp.yaw + (k < 0.5 ? Math.PI : 0);
+        } else { D.pos.lerp(dTmp, 1 - Math.exp(-6 * d)); D.yaw = dp.yaw; flap = 7 + Math.max(0, 6 - g / 6); }
+        D.pitch = D.st === 'dive' ? 0.6 : 0.25 + 0.25 * Math.max(0, 1 - g / 30);
       }
     }
     if (demon.visible) {
@@ -1691,10 +1734,10 @@ function scHel_build(root, api) {
   const resetGeysers = scHel_build.reset;
   const resetAllRound3 = () => {
     resetGeysers();
-    D.st = 'off'; D.meter = 0; D.done.clear(); D.T = null; D.cd = 0; D.crush = 0; D.carry = null; D.leaveT = 0; D.bar = -1; demon.visible = false; crushBy.clear();
+    D.st = 'off'; D.meter = 0; D.done.clear(); D.T = null; rage.clear(); D.cd = 0; D.crush = 0; D.carry = null; D.leaveT = 0; D.bar = -1; demon.visible = false; crushBy.clear();
     stats.hunts = stats.rivalCrushes = 0; stats.grabsBy = {}; stats.crushBy = {}; stats.target = null;
     for (const car of sink.keys()) if (car.held) car.held = null;
-    sink.clear(); sparkP.clear(); smokeP.clear();
+    sink.clear(); sparkP.clear(); smokeP.clear(); calm.clear();
     if (squash && squash.car.mesh) squash.car.mesh.scale.y = squash.base; squash = null;
     stats.grabs = stats.crushes = stats.lavaFalls = 0; stats.demon = 'off'; stats.meter = 0; amb.scream = 6; amb.arch = -1;
     for (const f of resets0) f();
@@ -1704,7 +1747,7 @@ function scHel_build(root, api) {
     update(dt, time, focus) { for (const u of upd) u(dt, time, focus); },
     step(dt, cars, fx) { for (const f of steps) f(dt, cars, fx); },
     reset: resetAllRound3,
-    geysers, stats, demon: D, props, crash // exposed for tests
+    geysers, stats, demon: D, props, crash, tune: SCHEL_DT // exposed for tests
   };
 }
 
