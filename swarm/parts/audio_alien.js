@@ -39,9 +39,25 @@ function aud_alnGrowl(m, bus, t, v, f, dur) {
   aud_tone(m, bus, { type: 'sawtooth', f: f * 1.5, f2: f * 1.1, fd: dur, t, dur: dur * 0.9, vol: v * 0.5, a: 0.02, r: 0.1, cut: f * 6, q: 3, vib: 80, vf: 27 });
 }
 
+function aud_alnPortalHum(m, bus, t, lvl) { // a throbbing alien drone (one ~1.1 s cell; louder when closer)
+  const v = [0, 0.035, 0.06, 0.09][lvl] || 0.04;
+  aud_tone(m, bus, { type: 'sawtooth', f: 55, t, dur: 1.0, vol: v, a: 0.25, r: 0.25, cut: 420, cut2: 260, q: 6, vib: 25, vf: 6 });
+  aud_tone(m, bus, { type: 'sine', f: 110.5, t, dur: 1.0, vol: v * 0.8, a: 0.25, r: 0.25, vib: 12, vf: 3.1 });
+  aud_tone(m, bus, { type: 'triangle', f: 331, f2: 349, fd: 1.0, t, dur: 0.9, vol: v * 0.35, a: 0.3, r: 0.25, vib: 30, vf: 7.3 });
+}
+function aud_alnPortalWhoosh(m, bus, t) { // through the event horizon: a rising suck-in, a bright snap, a falling exhale
+  aud_noise(m, bus, { t, dur: 0.28, f: 300, f2: 4200, q: 3, vol: 0.4, a: 0.2, rise: true });
+  aud_tone(m, bus, { type: 'sawtooth', f: 90, f2: 1400, fd: 0.28, t, dur: 0.28, vol: 0.12, a: 0.05, r: 0.05, cut: 2500, q: 4 });
+  aud_tone(m, bus, { type: 'sine', f: 1760, f2: 880, fd: 0.12, t: t + 0.28, dur: 0.1, vol: 0.18, a: 0.002, r: 0.25 });
+  aud_tone(m, bus, { type: 'sine', f: 2637, t: t + 0.28, dur: 0.05, vol: 0.08, a: 0.002, r: 0.3 });
+  aud_noise(m, bus, { t: t + 0.3, dur: 0.6, f: 3500, f2: 250, q: 2, vol: 0.28, a: 0.01 });
+  aud_tone(m, bus, { type: 'sine', f: 70, f2: 38, fd: 0.4, t: t + 0.28, dur: 0.12, vol: 0.4, a: 0.003, r: 0.3 });
+}
 function aud_alnCues(m, name, t, bus) {
   if (typeof name !== 'string' || name.indexOf('aln') !== 0) return false;
   const k = +name.slice(-1) || 0;
+  if (name === 'alnPortal') { aud_alnPortalWhoosh(m, bus, t); return true; }
+  if (name.indexOf('alnHum') === 0) { aud_alnPortalHum(m, bus, t, k); return true; }
   if (name.indexOf('alnCrush') === 0) {
     aud_alnCrunch(m, bus, t, 0.5);
     if (k === 0) { // bloater: the sac pops, then a gargled death bubble

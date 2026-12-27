@@ -803,3 +803,63 @@ The F1 engine note shipped in follow-up 9 and was deleted the next day, in full:
 and the user was answering "do I like it?". The build was verified honestly (loudness 10 dB under the music, no clicks at
 any gear change, flat node count) and none of that was the point. When the only real test is taste, ship it small, ask
 early, and delete it whole rather than keep tuning it.
+
+
+## Follow-up 11 (2026-12-26): portal gates on Alien Pass, and the star finally on the right car
+
+### 1. "When I'm the first car, I didn't have any star on my hat"
+The follow-up 9 change was still wrong, and the user caught it. The star had been moved from "best saved model" to
+"leading RIVAL", which excluded the player entirely: lead the race and the star sat on whoever was second.
+- It now marks whoever is 1st **overall**, the player included.
+- The player's car gets its own gold star sprite above the roof. A name tag would not work there: tags fade out closer
+  than 12 m and the player's car sits about 10 m from the chase camera, so it would always be invisible.
+- The HUD label became "★ 1st: <name>", showing "YOU" when it is the player. `resetRace` clears it.
+- Verified by forcing the lead onto each of the six cars in turn: the star landed on the right one every time, the
+  player's sprite appeared only when the player led, and nothing was starred in the menu.
+
+**Lesson:** two rounds in a row, a marker was "fixed" into something the user had not asked for. "Mark the first car"
+meant the first car, not the first rival. When a request names a thing the user can see, re-read it literally.
+
+### 2. Portal gates (Alien Pass trial)
+The user asked to try portals on one map first: random gates, matching colours linked, carrying you forward "but not
+too far".
+- Three colour pairs (cyan, magenta, amber), each jump gaining 100–140 m, about 2.5 s. Gates rise from the road, stay
+  open 20–30 s, sink, and reopen elsewhere; the layout is reseeded every race so the spots cannot be learned.
+- A gate never opens within 110 m in front of the player and will not close while the player is near it. Each arch has
+  a 40 m light beam so both ends are visible from a distance.
+- Exits are validated against zones, jumps, obstacles and creatures; creatures burrow away to clear a spot when nobody
+  can see them; if every spot is taken the car simply drives through. A 35 m clear run-up is required at the entry,
+  a rule the tests forced after one random layout put a creature 14 m before an arch.
+
+### 3. Plumbing: contract v6.11 `fx.teleport`
+The builder asked for the teleport bookkeeping to move into main.js rather than have every map copy it. It was right:
+the hand-rolled version needed a manual `prog` credit and a workaround for the engine's own "ignore jumps over 75 m"
+rule.
+- `fx.teleport(car, x, z, angle)` advances `prog` by exactly the distance jumped, updates `lastT`/`lastGoodT`, clears
+  the off-track and stuck timers, moves the mesh, and returns the metres gained.
+- It snaps the chase camera for the player (`cameraSnap()`), which fixed a half-second swoop after every jump.
+- It sets `car.portalT = 2`: passes made by the jump earn no overtake points, the same rule as an off-track reset.
+  The orchestrator decided this when the builder asked, rather than leaving it to the scene.
+
+### 4. Balance, decided from the builder's own numbers
+Left alone, an aiming player took 3.75 jumps a race against the rivals' 2.15. Classic rivals now aim for a gate 60% of
+the time when one is near their line, steering through their normal lane choice so the AI still dodges obstacles first.
+The ratio fell from 1.7 to 1.3 (player 2.33, rivals 1.80), which keeps a reward for lining gates up without handing the
+player free seconds.
+
+### 5. Tests
+- Lap integrity was the one bug that could ruin a race, so it was hammered: ~30 three-lap races with portals and 4
+  without, progress, position and laps checked every 6 steps, 0 problems, all 6 cars finishing every time, laps credited
+  only on a real line crossing. Gates stay between 6% and 95% of the lap so a jump can never cross the line.
+- 35 of 35 scripted jumps passed across 5 random layouts: high speed, low speed, airborne, stunned, a rival, and two
+  cars through one gate at once (they emerged 5.6–7.6 m apart).
+- All 11 maps: 0 errors, memory flat, hotspots 0 off-road and 0 resets, draw calls +8 for the portals.
+
+### 6. Shipping around a builder mid-flight
+Japan was 496 lines into its rain-and-reflections round when these were ready. Rather than wait or risk shipping a
+half-built feature, the orchestrator assembled the deliverable from the working tree with the LIVE (HEAD) Japan files
+substituted in, then committed everything except the two Japan files. The build stays consistent with what is committed,
+the user gets the fix immediately, and the builder keeps working undisturbed.
+
+**Known, not ours:** rivals occasionally take an off-track reset at t≈0.204 on Alien Pass. It happens with portals off
+too, so it is the built-in corner after the nitro pad at 0.188–0.202, in world.js.

@@ -289,6 +289,7 @@ function scAln_build(root, api) {
   });
   const crit = [];
   for (let k = 0; k < KN; k++) for (let i = 0; i < PER[k]; i++) crit.push({ kind: k, idx: i, R: RAD[k], ph: rnd() * 6, active: false, respawn: 0, agit: 0, recoil: 0, rise: 1, x: 0, y: -999, z: 0, yaw: 0, t: 0, lat: 0, dir: 1, pause: 0, twitch: 0 });
+  const portalTs = []; // t of every live portal gate (filled by the portal system below)
   const spacingOK = (c, t) => { for (const o of crit) if (o !== c && o.active && Math.abs(((o.t - t + 1.5) % 1) - 0.5) * LEN < 20) return false; return true; };
   const place = (c, first, cars) => {
     let t = -1;
@@ -298,6 +299,7 @@ function scAln_build(root, api) {
       const p = trackSample(tt);
       if (!first && focus && Math.hypot(p.x - focus.x, p.z - focus.z) < 120) continue;
       if (cars && cars.some((car) => Math.hypot(p.x - car.x, p.z - car.z) < 40)) continue;
+      if (portalTs.some((g, gi) => { const d = ((tt - g) % 1 + 1) % 1 * LEN; return gi % 2 ? (d < 30 || d > LEN - 5) : (d < 8 || d > LEN - 35); })) continue; // not in a gate's run-up / run-out
       t = tt;
     }
     if (t < 0) { c.active = false; c.respawn = 2; return; }
@@ -637,16 +639,304 @@ function scAln_build(root, api) {
     root.add(im);
   }
 
+  const portal = scAln_portals(root, api, { crit, portalTs, F, burst: { spawnDrops, spawnGas }, getFocus: () => focus, obstQ, crestsT });
   critReset();
-  updates.push((dt, time, f) => { if (f) focus = f; clock += dt; scAln_U.value = time; critDraw(dt, time); fxDraw(dt); });
+  updates.push((dt, time, f) => { if (f) focus = f; clock += dt; scAln_U.value = time; critDraw(dt, time); fxDraw(dt); portal.update(dt, time); });
 
   return {
     colliders,
     update(dt, time, f) { for (const u of updates) u(dt, time, f); },
-    step(dt, cars, fx) { critStep(dt, cars, fx); },
-    reset() { critReset(); fxReset(); blk.clear(); toastT = 0; },
-    crit, validList, dbg: scAln_dbg, // (tests)
+    step(dt, cars, fx) { critStep(dt, cars, fx); portal.step(dt, cars, fx); },
+    reset() { portal.reset(); critReset(); fxReset(); blk.clear(); toastT = 0; },
+    crit, validList, dbg: scAln_dbg, portal, // (tests)
   };
 }
 
 worldExtendScene('alien', { build: scAln_build });
+
+// ================= portal gates (trial on Alien Pass) =================
+// Matched coloured pairs appear at random spots: drive through the ENTRY arch and you come out of the EXIT arch of the same
+// colour 100–140 m further along the track, with the same speed and the same heading relative to the road. Gates fade in
+// (rising out of the road), live 20–30 s, fade out, and re-appear elsewhere. Every car can use them.
+const SCALN_PORTAL = {
+  colors: [0x3af6ff, 0xff3ad8, 0xffb21a], names: ['CYAN', 'MAGENTA', 'AMBER'], css: ['#3af6ff', '#ff3ad8', '#ffb21a'],
+  gain: [100, 140],      // metres of track gained by one jump (about 2.5 s at racing speed)
+  life: [20, 30],        // seconds a pair stays open
+  gap: [2, 5],           // seconds before a closed pair re-opens elsewhere
+  fade: 1.5,             // fade in / fade out (s)
+  R: 4.2, CY: 2.6,       // arch ring radius and centre height (the ring is partly sunk into the road)
+  open: 3.0,             // half-width of the drivable opening at car height (the trigger)
+  cooldown: 2.5,         // s before a car that just came out can enter another gate
+  score: 25,
+  aimP: 0.6,             // chance that a rival goes for a gate near its path (within aimReach m of its line)
+  aimReach: 8,
+};
+function scAln_gateGeo() { // the arch: a ring of dark alien flesh with glowing veins, bone spikes and roots where it meets the road
+  const P = SCALN_PORTAL, L = [];
+  const ring = new THREE.TorusGeometry(P.R, 0.48, 10, 48);
+  L.push({ g: ring, m: scAln_mat(0, P.CY, 0), c: (x, y, z) => { const a = Math.atan2(y - P.CY, x); return Math.sin(a * 9 + z * 6) > 0.55 ? 0xffffff : 0x3a2a48; },
+    gl: (x, y, z) => { const a = Math.atan2(y - P.CY, x); return Math.sin(a * 9 + z * 6) > 0.55 ? 1.6 : 0.05; }, f: 2.4, w: (x, y, z, nx, ny, nz) => [nx * 0.07, ny * 0.07, nz * 0.07, Math.atan2(y - P.CY, x) * 3] });
+  for (let k = 0; k < 14; k++) {
+    const a = k / 14 * Math.PI * 2, x = Math.cos(a) * (P.R + 0.35), y = P.CY + Math.sin(a) * (P.R + 0.35); if (y < 0.3) continue;
+    const g = new THREE.ConeGeometry(0.2, 1.1 + (k % 3) * 0.4, 5); g.translate(0, 0.5, 0);
+    L.push({ g, m: scAln_mat(x, y, 0, 0, 0, a - Math.PI / 2), c: 0xd8cfc0, gl: 0.02, f: 2.4 });
+  }
+  const yb = 0, xb = Math.sqrt(P.R * P.R - P.CY * P.CY);
+  for (const sd of [-1, 1]) for (let k = 0; k < 3; k++) L.push({ g: new THREE.SphereGeometry(1, 8, 6), m: scAln_mat(sd * (xb + 0.2 + k * 0.5), yb + 0.05, (k - 1) * 0.6, 0, k, 0, 0.9 - k * 0.2, 0.35, 0.6), c: 0x4a2a50, gl: 0.3, f: 1.5, w: () => [0, 0.04, 0, k] });
+  return scAln_merge(L);
+}
+function scAln_portals(root, api, ctx) {
+  const P = SCALN_PORTAL, { trackSample, trackQuery, TRACK } = api, LEN = TRACK.length, HW = TRACK.halfWidth;
+  const NP = P.colors.length, NG = NP * 2;
+  let rnd = scAln_rng((Math.random() * 4e9) >>> 0); // a fresh layout every race (reset reseeds)
+  const dT = (a, b) => Math.abs(((a - b + 1.5) % 1) - 0.5) * LEN;
+  // ---- where gates may stand (entries and exits): no zone, jump, obstacle, holo ring, blind crest; inside the lap ----
+  // (an ENTRY may stand in water, where cars are slow anyway; an EXIT keeps 20 m clear of every zone so nobody lands in one)
+  const NS = Math.round(LEN / 2), okE = new Uint8Array(NS), okX = new Uint8Array(NS), m20 = 20 / LEN;
+  const blind = (t) => { const ty = trackSample(t).y + 5; for (const d of [40, 70]) { const t0 = t - d / LEN, ey = trackSample(t0).y + 2.6; for (let k = 1; k < d / 3; k++) { const u = k * 3 / d; if (trackSample(t0 + u * d / LEN).y > ey + (ty - ey) * u) return true; } } return false; };
+  for (let i = 0; i < NS; i++) {
+    const t = i / NS; let e = t > 0.06 && t < 0.95, x = e;
+    for (const c of ctx.crestsT) if (t > c - 0.014 && t < c + 0.04) e = x = false;               // jump take-off + landing
+    for (const z of api.zones) {
+      if (t > z.t0 - m20 && t < z.t1 + 0.004) x = false;
+      if (z.type !== 'water' && t > z.t0 - 0.008 && t < z.t1 + 0.004) e = false;
+    }
+    for (const h of [0.22, 0.47, 0.67, 0.84]) if (dT(h, t) < 12) e = x = false;                  // the map's floating holo rings
+    if (e && blind(t)) e = false;
+    okE[i] = e ? 1 : 0; okX[i] = x ? 1 : 0;
+  }
+  const entryList = []; for (let i = 0; i < NS; i++) if (okE[i] && i / NS <= 0.84) entryList.push(i / NS);
+  const okAt = (t, exit) => t > 0 && t < 1 && (exit ? okX : okE)[Math.min(NS - 1, Math.round(t * NS))] === 1;
+  // beside a standard obstacle the arch stands on the other half, its frame clear of the obstacle
+  // an obstacle "concerns" a gate if it stands in the entry's 35 m run-up (or 14 m past it), or 14 m before / 30 m after an exit
+  const after = (t, o) => ((t - o.t) % 1 + 1) % 1 * LEN; // metres the gate stands after the obstacle
+  const concerns = (t, o, exit) => { const a = after(t, o); return exit ? (a < 14 || LEN - a < 30) : (a < 35 || LEN - a < 14); };
+  const latFor = (t, want, exit) => { for (const o of ctx.obstQ) if (concerns(t, o, exit)) return (o.lat > 0 ? -1 : 1) * Math.min(4, 1.6 + Math.abs(want) * 0.6); return want; };
+  const latOK = (t, lat, exit) => ctx.obstQ.every((o) => !concerns(t, o, exit) || Math.abs(o.lat - lat) >= P.R + 0.6 + 2.6);
+  // ---- visuals: arches (instanced, flesh shader), event horizons (instanced shimmer shader), road glow, sky beams, particles ----
+  const ringIM = new THREE.InstancedMesh(scAln_gateGeo(), scAln_hook(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.1 }), 'gate', 'static'), NG);
+  ringIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage); ringIM.frustumCulled = false; ringIM.castShadow = true; root.add(ringIM);
+  const horG = new THREE.CircleGeometry(P.R - 0.3, 40), iP = new THREE.InstancedBufferAttribute(new Float32Array(NG * 3), 3); iP.setUsage(THREE.DynamicDrawUsage); horG.setAttribute('iP', iP);
+  const horMat = new THREE.ShaderMaterial({
+    uniforms: { uT: scAln_U, uR: { value: P.R - 0.3 }, uCut: { value: -P.CY + 0.05 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: `attribute vec3 iP; varying vec2 vXY; varying vec3 vP; varying vec3 vCol;
+      void main() { vXY = position.xy; vP = iP;
+        #ifdef USE_INSTANCING_COLOR
+          vCol = instanceColor;
+        #else
+          vCol = vec3(1.0);
+        #endif
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform float uT; uniform float uR; uniform float uCut; varying vec2 vXY; varying vec3 vP; varying vec3 vCol;
+      void main() {
+        if (vXY.y < uCut) discard;                                   // the part under the road
+        float r = length(vXY) / uR, a = atan(vXY.y, vXY.x), dir = vP.y > 0.5 ? -1.0 : 1.0;
+        float sw = 0.5 + 0.5 * sin(a * 5.0 + r * 13.0 * dir - uT * 4.5 * dir + vP.z);
+        float sw2 = 0.5 + 0.5 * sin(a * 8.0 - r * 21.0 * dir + uT * 6.5 + vP.z * 2.0);
+        float core = 1.0 - smoothstep(0.0, 1.0, r), rim = smoothstep(0.78, 0.97, r);
+        vec3 c = vCol * (0.3 + 1.1 * sw * sw2) * (0.45 + 0.75 * core) + vec3(1.0) * pow(core, 5.0) * 0.7 + vCol * rim * 1.4;
+        float alpha = (0.5 + 0.4 * sw) * vP.x * (1.0 - smoothstep(0.96, 1.0, r));
+        gl_FragColor = vec4(c, alpha);
+      }`,
+  });
+  const horIM = new THREE.InstancedMesh(horG, horMat, NG); horIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage); horIM.frustumCulled = false; root.add(horIM);
+  const glowIM = new THREE.InstancedMesh(new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), api.polyOff(new THREE.MeshBasicMaterial({ map: api.glowTex('rgba(255,255,255,0.9)', 'rgba(255,255,255,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 5), NG);
+  glowIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage); glowIM.frustumCulled = false; root.add(glowIM);
+  const beamG = new THREE.CylinderGeometry(0.35, 0.9, 40, 10, 1, true); beamG.translate(0, 20, 0);
+  { const pa = beamG.attributes.position, cc = new Float32Array(pa.count * 3); for (let i = 0; i < pa.count; i++) { const k = 1 - pa.getY(i) / 40; cc[i * 3] = cc[i * 3 + 1] = cc[i * 3 + 2] = k * k; } beamG.setAttribute('color', new THREE.BufferAttribute(cc, 3)); }
+  const beamIM = new THREE.InstancedMesh(beamG, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }), NG);
+  beamIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage); beamIM.frustumCulled = false; root.add(beamIM);
+  const PPG = 36, ptPos = new Float32Array(NG * PPG * 3), ptCol = new Float32Array(NG * PPG * 3), ptG = new THREE.BufferGeometry();
+  ptG.setAttribute('position', new THREE.BufferAttribute(ptPos, 3)); ptG.setAttribute('color', new THREE.BufferAttribute(ptCol, 3));
+  const pts = new THREE.Points(ptG, new THREE.PointsMaterial({ map: api.glowTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), size: 0.7, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  pts.frustumCulled = false; root.add(pts);
+  const black = new THREE.Color(0), tmpC = new THREE.Color(), M4 = new THREE.Matrix4(), Z4 = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (let i = 0; i < NG; i++) { ringIM.setMatrixAt(i, Z4); horIM.setMatrixAt(i, Z4); glowIM.setMatrixAt(i, Z4); beamIM.setMatrixAt(i, Z4); ringIM.setColorAt(i, tmpC.set(P.colors[i >> 1])); horIM.setColorAt(i, tmpC); glowIM.setColorAt(i, black); beamIM.setColorAt(i, black); iP.setXYZ(i, 0, i & 1, i * 1.7); }
+
+  // ---- pairs ----
+  const gateAt = (t, lat) => { const s = trackSample(t); return { t, lat, x: s.x - s.dz * lat, y: s.y, z: s.z + s.dx * lat, dx: s.dx, dz: s.dz, rx: -s.dz, rz: s.dx, yaw: Math.atan2(s.dx, s.dz) }; };
+  let spawnId = 0;
+  const pairs = []; for (let k = 0; k < NP; k++) pairs.push({ k, state: 'off', timer: 0, fade: 0, life: 0, extra: 0, en: null, ex: null, gain: 0 });
+  let enabled = true, cars = [];
+  const stats = { n: 0, log: [], miss: { open: 0, high: 0, slow: 0, noExit: 0 }, aim: { seen: 0, go: 0, hit: 0 } }; // (tests) teleports / refused crossings this race
+  const why = { zone: 0, other: 0, ahead: 0, lat: 0, cars: 0, crit: 0, spawns: 0 }; // (tests) why spawn attempts were rejected
+  const liveTs = () => { const a = []; for (const p of pairs) if (p.state !== 'off') a.push(p.en.t, p.ex.t); return a; };
+  const syncTs = () => { ctx.portalTs.length = 0; for (const t of liveTs()) ctx.portalTs.push(t); };
+  const spawn = (p) => {
+    const focus = ctx.getFocus(), others = liveTs();
+    const fq = focus ? trackQuery(focus.x, focus.z) : null;
+    const inRunUp = (c, t) => { const d = ((t - c.t) % 1 + 1) % 1 * LEN; return c.active && (d < 35 || d > LEN - 8); }; // entry: 35 m run-up + the arch
+    // exit: clear road ahead. A creature there may make way (burrow and re-appear elsewhere) if nobody is near enough to see it.
+    const inRun = (c, t) => { const d = ((c.t - t) % 1 + 1) % 1 * LEN; return c.active && (d < 30 || d > LEN - 5); };
+    const canYield = (c) => (!focus || Math.hypot(c.x - focus.x, c.z - focus.z) > 120) && cars.every((car) => Math.hypot(c.x - car.x, c.z - car.z) > 60);
+    const critAhead = (t) => ctx.crit.some((c) => inRun(c, t) && !canYield(c));
+    for (let k = 0; k < 60; k++) {
+      const te = entryList[Math.floor(rnd() * entryList.length)]; if (te == null || te > 0.84) { why.zone++; continue; }
+      if (ctx.crit.some((c) => inRunUp(c, te) && !canYield(c))) { why.crit++; continue; }
+      const xs = []; for (let gm = P.gain[0]; gm <= P.gain[1]; gm += 2) { const tt = te + gm / LEN; if (tt < 0.95 && okAt(tt, true) && !critAhead(tt)) xs.push(tt); }
+      if (!xs.length) { why.zone++; continue; }
+      const tx = xs[Math.floor(rnd() * xs.length)];
+      if (others.some((o) => dT(o, te) < 45 || dT(o, tx) < 45)) { why.other++; continue; }
+      if (fq) { const ahead = ((te - fq.t) % 1 + 1) % 1 * LEN; if (ahead < 110 || ahead > LEN - 40) { why.ahead++; continue; } } // never pops up right in front of the player
+      const le = latFor(te, (rnd() * 2 - 1) * 4, false), lx = latFor(tx, (rnd() * 2 - 1) * 3, true);
+      if (!latOK(te, le, false) || !latOK(tx, lx, true) || Math.abs(le) > 5 || Math.abs(lx) > 5) { why.lat++; continue; }
+      const en = gateAt(te, le), ex = gateAt(tx, lx);
+      if (cars.some((c) => Math.hypot(c.x - en.x, c.z - en.z) < 30 || Math.hypot(c.x - ex.x, c.z - ex.z) < 30)) { why.cars++; continue; }
+      p.id = ++spawnId;
+      Object.assign(p, { state: 'in', fade: 0, life: P.life[0] + rnd() * (P.life[1] - P.life[0]), extra: 0, en, ex, gain: Math.round((tx - te) * LEN) });
+      for (const c of ctx.crit) if (inRun(c, tx) || inRunUp(c, te)) { c.active = false; c.respawn = 0.5; } // burrow away (out of sight)
+      why.spawns++; syncTs(); return true;
+    }
+    p.state = 'off'; p.timer = 1; return false; // no good spot right now: retry in a second
+  };
+  const reset = () => {
+    rnd = scAln_rng((Math.random() * 4e9) >>> 0);
+    pairs.forEach((p, k) => { p.state = 'off'; p.timer = k * 3; p.fade = 0; p.en = p.ex = null; });
+    cd.clear(); prevA.clear(); aim.clear(); syncTs(); humT = 0; stats.n = 0; stats.log.length = 0; for (const k in stats.miss) stats.miss[k] = 0; stats.aim.seen = stats.aim.go = stats.aim.hit = 0;
+  };
+  // ---- per-car crossing detection + teleport ----
+  const cd = new Map(), prevA = new Map(); let clock = 0, humT = 0;
+  let fwx = 0, fwz = 0; // road direction at the exit being tested (clearAt looks 10 m ahead for obstacles)
+  const clearAt = (x, z, car) => {
+    for (const c of cars) if (c !== car && Math.hypot(c.x - x, c.z - z) < 5) return false;
+    for (const c of ctx.crit) if (c.active && Math.hypot(c.x - x, c.z - z) < c.R + 3) return false;
+    for (const o of api.obstacles) if (!o.off && (Math.hypot(o.x - x, o.z - z) < o.radius + 2.5 || Math.hypot(o.x - (x + fwx * 10), o.z - (z + fwz * 10)) < o.radius + 2)) return false;
+    return true;
+  };
+  const teleport = (car, p, latOff, fx) => {
+    const en = p.en, ex = p.ex;
+    // exit candidates: same lateral offset just past the exit arch, then shifted sideways / further on if someone is there
+    const cands = [[2, latOff], [2, -latOff], [2, latOff > 0 ? latOff - 3 : latOff + 3], [8, latOff], [8, -latOff], [14, 0]];
+    let s = null, lat = 0;
+    for (const [fw, lo] of cands) {
+      const ss = trackSample(ex.t + fw / LEN), l = Math.max(-HW + 2, Math.min(HW - 2, ex.lat + Math.max(-2.6, Math.min(2.6, lo)))), x = ss.x - ss.dz * l, z = ss.z + ss.dx * l;
+      fwx = ss.dx; fwz = ss.dz;
+      if (clearAt(x, z, car)) { s = ss; lat = l; break; }
+    }
+    if (!s) return false; // every exit spot is taken this instant: the car simply drives through
+    const x = s.x - s.dz * lat, z = s.z + s.dx * lat, roadIn = en.y, roadOut = s.y;
+    const dYaw = (car.angle - en.yaw), newAngle = Math.atan2(s.dx, s.dz) + dYaw, d = newAngle - car.angle, cs = Math.cos(d), sn = Math.sin(d);
+    // keep the speed and the heading relative to the road (velocity turns with the car), and the height above the road
+    const vx = car.vx * cs + car.vz * sn, vz = car.vz * cs - car.vx * sn;
+    car.vx = vx; car.vz = vz; car.y = roadOut + Math.max(0, car.y - roadIn);
+    if (!car.airborne) car.vy = 0;
+    // v6.11 shared helper: moves the car + mesh, credits exactly the distance jumped (prog / lastT / lastGoodT), clears the
+    // off-track and stuck timers, snaps the player's camera and opens the no-overtake-points window. Returns metres gained.
+    { const a = aim.get(car); if (a && a.go && a.id === p.id) stats.aim.hit++; }
+    const gained = fx.teleport(car, x, z, newAngle);
+    cd.set(car, clock + P.cooldown); prevA.delete(car); aim.delete(car);
+    const nt = trackQuery(car.x, car.z).t;
+    stats.n++; stats.log.push({ name: car.name, k: p.k, gain: Math.round(gained), t0: en.t, t1: nt }); if (stats.log.length > 200) stats.log.shift();
+    const col = P.colors[p.k];
+    ctx.burst.spawnDrops(en.x, en.y + 2, en.z, en.y, 40, [col, 0xffffff], 7, 4); ctx.burst.spawnGas(en.x, en.y + 2.5, en.z, 2, col);
+    ctx.burst.spawnDrops(car.x, car.y + 1.5, car.z, roadOut, 50, [col, 0xffffff], 8, 5); ctx.burst.spawnGas(car.x, car.y + 2, car.z, 3, col);
+    const Pl = fx.player;
+    if (car.isPlayer || (Pl && (Math.hypot(Pl.x - en.x, Pl.z - en.z) < 50 || Math.hypot(Pl.x - car.x, Pl.z - car.z) < 50))) fx.cue('alnPortal');
+    if (car.isPlayer) { fx.toast(car, P.names[p.k] + ' PORTAL  +' + Math.round(gained) + ' m', P.css[p.k]); fx.score(car, P.score, P.names[p.k] + ' PORTAL', P.css[p.k]); }
+    return true;
+  };
+  // rivals aim for a gate sometimes: when an open entry lies 25–150 m ahead within reach of its lane, a rival decides once
+  // per gate (P_AIM) whether to go for it; if so its lane target (the classic AI's own aiLane) is held on the arch until it
+  // passes or the gate closes. The AI keeps steering itself (and still dodges obstacles first).
+  const aim = new Map(); // car -> { id: pair spawn id, go: bool, prevLane }
+  const steerRivals = (cs) => {
+    for (const car of cs) {
+      if (car.isPlayer || car.finished || car.aiLane === undefined || (car.rlAlgo && car.rlAlgo !== 'classic')) continue;
+      const a = aim.get(car);
+      // a rival that decided to go for a gate stays lined up until it is through (or the gate closes)
+      if (a && a.go) {
+        const p = pairs.find((q) => q.id === a.id && q.state !== 'off' && q.en);
+        const along = p ? (car.x - p.en.x) * p.en.dx + (car.z - p.en.z) * p.en.dz : 1;
+        if (p && along < 1) { // lane target on the arch, corrected by how far off the car actually runs (it lags on curves)
+          const off = (car.x - p.en.x) * p.en.rx + (car.z - p.en.z) * p.en.rz, k = along > -60 ? 0.9 : 0.3;
+          car.aiLane = Math.max(-HW + 2.5, Math.min(HW - 2.5, p.en.lat - off * k)); continue;
+        }
+        if (a.prevLane != null && !(along < 1)) car.aiLane = a.prevLane;
+        aim.delete(car);
+      }
+      // otherwise: is an open entry 25–150 m ahead within reach of its lane? decide once per gate
+      let tp = null, best = -1e9;
+      for (const p of pairs) {
+        if (p.state === 'off' || p.fade < 0.5) continue;
+        const en = p.en, rx = car.x - en.x, rz = car.z - en.z, along = rx * en.dx + rz * en.dz, lat = rx * en.rx + rz * en.rz;
+        if (along < -150 || along > -25 || Math.abs(lat) > P.aimReach) continue;
+        if (along > best) { best = along; tp = p; }
+      }
+      if (!tp) continue;
+      const b = aim.get(car);
+      if (b && b.id === tp.id) continue; // already decided (not going)
+      const go = rnd() < P.aimP; aim.set(car, { id: tp.id, go, prevLane: car.aiLane }); stats.aim.seen++; if (go) stats.aim.go++;
+    }
+  };
+  const step = (dt, cs, fx) => {
+    cars = cs;
+    if (!enabled) return;
+    steerRivals(cs);
+    for (const car of cs) {
+      if (!car || car.finished || car.penaltyT > 0 || car.held || (cd.get(car) || 0) > clock) { prevA.delete(car); continue; }
+      let pa = prevA.get(car); if (!pa) { pa = new Float32Array(NP).fill(NaN); prevA.set(car, pa); }
+      for (const p of pairs) {
+        if (p.state === 'off' || p.fade < 0.35) { pa[p.k] = NaN; continue; }
+        const en = p.en, rx = car.x - en.x, rz = car.z - en.z, along = rx * en.dx + rz * en.dz, lat = rx * en.rx + rz * en.rz;
+        const prev = pa[p.k]; pa[p.k] = along;
+        if (!(prev < 0) || along < 0 || along > 8) continue;                            // must cross the arch plane going forwards
+        if (Math.abs(lat) > P.open) { stats.miss.open++; continue; }                     // through the opening...
+        if (car.y - en.y > P.CY + P.R - 1.2) { stats.miss.high++; continue; }           // ...not over the top
+        if (car.vx * en.dx + car.vz * en.dz < 2) { stats.miss.slow++; continue; }
+        if (teleport(car, p, lat, fx)) break;
+        stats.miss.noExit++;
+      }
+    }
+    // the hum: when the player is near an open entry arch
+    humT -= dt; const Pl = fx.player;
+    if (Pl && humT <= 0) {
+      let best = 1e9; for (const p of pairs) if (p.state !== 'off' && p.fade > 0.5) best = Math.min(best, Math.hypot(Pl.x - p.en.x, Pl.z - p.en.z));
+      if (best < 90) { fx.cue('alnHum' + (best < 30 ? 3 : best < 60 ? 2 : 1)); humT = 1.1; } else humT = 0.5;
+    }
+  };
+  const update = (dt, time) => {
+    clock += dt;
+    const focus = ctx.getFocus();
+    for (const p of pairs) {
+      if (p.state === 'off') { p.timer -= dt; if (p.timer <= 0) spawn(p); continue; }
+      if (p.state === 'in') { p.fade = Math.min(1, p.fade + dt / P.fade); if (p.fade >= 1) p.state = 'on'; }
+      else if (p.state === 'on') {
+        p.life -= dt;
+        if (p.life <= 0) {
+          // never close an arch the player is about to reach (up to 4 s extra)
+          let near = false; if (focus && p.extra < 4) { const rx = focus.x - p.en.x, rz = focus.z - p.en.z, along = rx * p.en.dx + rz * p.en.dz; near = along < 0 && along > -110 && Math.abs(rx * p.en.rx + rz * p.en.rz) < HW + 4; }
+          if (near) p.extra += dt; else p.state = 'out';
+        }
+      } else if (p.state === 'out') { p.fade = Math.max(0, p.fade - dt / P.fade); if (p.fade <= 0) { p.state = 'off'; p.timer = P.gap[0] + rnd() * (P.gap[1] - P.gap[0]); p.en = p.ex = null; syncTs(); } }
+    }
+    // draw
+    let pi = 0;
+    for (const p of pairs) for (let e = 0; e < 2; e++, pi++) {
+      const i = p.k * 2 + e, g = p.state === 'off' ? null : (e ? p.ex : p.en);
+      if (!g) { ringIM.setMatrixAt(i, Z4); horIM.setMatrixAt(i, Z4); glowIM.setMatrixAt(i, Z4); beamIM.setMatrixAt(i, Z4); for (let j = 0; j < PPG; j++) ptPos[(i * PPG + j) * 3 + 1] = -9999; continue; }
+      const f = p.fade, rise = (1 - f) * (P.R + P.CY + 0.5), sc = e ? 0.9 : 1;
+      scAln_E.set(0, g.yaw, 0, 'YXZ'); scAln_Q.setFromEuler(scAln_E);
+      ringIM.setMatrixAt(i, M4.compose(scAln_P.set(g.x, g.y - rise, g.z), scAln_Q, scAln_S.set(sc, sc, sc)));
+      horIM.setMatrixAt(i, M4.compose(scAln_P.set(g.x, g.y + P.CY * sc - rise, g.z), scAln_Q, scAln_S.set(sc, sc, sc)));
+      iP.setX(i, f * (e ? 0.75 : 1));
+      glowIM.setMatrixAt(i, M4.compose(scAln_P.set(g.x, g.y + 0.06, g.z), scAln_Q, scAln_S.set(1, 1, 1)));
+      glowIM.setColorAt(i, tmpC.set(P.colors[p.k]).multiplyScalar(f * (0.75 + 0.25 * Math.sin(time * 5 + i))));
+      beamIM.setMatrixAt(i, M4.compose(scAln_P.set(g.x, g.y + P.CY + P.R * sc - 0.3 - rise, g.z), scAln_Q, scAln_S.set(1, 1, 1)));
+      beamIM.setColorAt(i, tmpC.set(P.colors[p.k]).multiplyScalar(f * (e ? 0.55 : 0.8)));
+      // particles: drawn into the entry, streaming out of the exit
+      tmpC.set(P.colors[p.k]);
+      for (let j = 0; j < PPG; j++) {
+        let u = (time * 0.55 + j / PPG) % 1; if (e) u = 1 - u;
+        const r = 0.3 + (P.R + 1.2) * (1 - u) * sc, a = j * 2.39996 + u * 5 * (e ? -1 : 1), off = (e ? 1 : -1) * (1 - u) * 4;
+        const lx = Math.cos(a) * r, ly = Math.max(0.2, P.CY * sc + Math.sin(a) * r) - rise, o = (i * PPG + j) * 3;
+        ptPos[o] = g.x + g.rx * lx + g.dx * off; ptPos[o + 1] = g.y + ly; ptPos[o + 2] = g.z + g.rz * lx + g.dz * off;
+        const b = f * Math.sin(u * Math.PI) * 1.2; ptCol[o] = tmpC.r * b; ptCol[o + 1] = tmpC.g * b; ptCol[o + 2] = tmpC.b * b;
+      }
+    }
+    ringIM.instanceMatrix.needsUpdate = horIM.instanceMatrix.needsUpdate = glowIM.instanceMatrix.needsUpdate = beamIM.instanceMatrix.needsUpdate = true;
+    glowIM.instanceColor.needsUpdate = beamIM.instanceColor.needsUpdate = true; iP.needsUpdate = true;
+    ptG.attributes.position.needsUpdate = ptG.attributes.color.needsUpdate = true;
+  };
+  reset();
+  return { step, update, reset, pairs, stats, why, get enabled() { return enabled; }, set enabled(v) { enabled = !!v; if (!enabled) { for (const p of pairs) { p.state = 'off'; p.timer = 1e9; p.en = p.ex = null; } syncTs(); } }, okAt };
+}

@@ -696,3 +696,17 @@ New `fx` helpers for a scene's `step(dt, cars, fx)` (main.js; `window.__game._te
 - **The star marks the rival leading the race**, live by `car.place`, not the algorithm with the best saved lap
   (user: "the first car in each game, not keeping the last one"). `race.bestModel` now carries `{ name, car, color, lap }`
   and is null outside a race; the HUD calls it "LEADING RIVAL" and the 3D tag says "· LEADER".
+
+## v6.11 (2026-12-26): teleporting a car, and the star on whoever is 1st
+- **`fx.teleport(car, x, z, angle)`** moves a car along the track (portal gates) and keeps the bookkeeping right:
+  `prog` advances by exactly the distance jumped, `lastT`/`lastGoodT` follow, the off-track and stuck timers clear, and
+  the mesh moves with it. Returns the metres gained. For the player it also snaps the chase camera (`cameraSnap()` in
+  hud_camera.js) instead of letting it swoop across the map.
+  - It sets `car.portalT = 2`, a window in which passes earn NO overtake points, the same rule as an off-track reset:
+    you did not drive past them, the portal did.
+  - Scenes must still choose a SAFE exit themselves (no obstacle, hazard, jump, tunnel wall or other car) and apply their
+    own cooldown so two gates cannot ping-pong a car.
+  - Never teleport across the finish line: keep gates inside the lap so a jump cannot credit a lap that was not driven.
+- **The star marks whoever is 1st, the player included** (user: "when I'm the first car, I didn't have any star on my
+  hat"). The player gets a gold star sprite over their own car (a name tag would fade out, being close to the camera);
+  rivals keep the "· LEADER" tag. The HUD label is "★ 1st: <name>", with "YOU" when it is the player.

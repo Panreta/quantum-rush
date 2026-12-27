@@ -6,6 +6,9 @@ const hud_camLook = new THREE.Vector3();
 const hud_camTarget = new THREE.Vector3();
 const hud_lookTarget = new THREE.Vector3();
 
+// [orchestrator v6.11] cameraSnap(): the next updateCamera jumps straight to the car instead of easing in.
+// Used after a teleport (portal gates), so the camera does not swoop across the map for half a second.
+function cameraSnap() { hud_camPlaced = false; }
 function updateCamera(camera, car, dt) {
   const fx = Math.sin(car.angle), fz = Math.cos(car.angle);
   const cy = car.y || 0;
@@ -338,7 +341,7 @@ function hudUpdate(hud, s) {
   const bm = s.bestModel, bmPulse = 0.5 + 0.5 * Math.sin(performance.now() / 180);
   for (let i = 0; i < cars.length; i++) {
     const c = cars[i];
-    if (!c.isBest || c.isPlayer) continue;
+    if (!c.isBest) continue; // v6.11: the player gets the star too when they lead
     const x = hud.mx(c.x), y = hud.my(c.z);
     ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2; ctx.shadowColor = '#ffd24a'; ctx.shadowBlur = 8;
     ctx.beginPath(); ctx.arc(x, y, 6 + 3 * bmPulse, 0, Math.PI * 2); ctx.stroke(); ctx.shadowBlur = 0;
@@ -348,7 +351,7 @@ function hudUpdate(hud, s) {
   }
   if (bm) {
     ctx.font = 'bold 11px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-    const txt = '★ LEADING RIVAL: ' + bm.name, w = ctx.measureText(txt).width; // v6.10: the rival in front right now
+    const txt = '★ 1st: ' + bm.name, w = ctx.measureText(txt).width; // v6.11: whoever leads right now, 'YOU' included
     ctx.fillStyle = 'rgba(8,12,28,0.75)'; ctx.fillRect(4, HUD_MM - 20, w + 10, 16);
     ctx.fillStyle = '#ffd24a'; ctx.fillText(txt, 9, HUD_MM - 6);
   }

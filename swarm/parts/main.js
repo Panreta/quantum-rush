@@ -117,6 +117,21 @@ function main_applySlots(ids) {
   menuSetRivals(menu, rivals.map((c, i) => ({ name: c.name, color: MAIN_HEX(RACERS.filter((r) => !r.isPlayer)[i].color), algo: c.rlAlgo, short: main_algoDef(c.rlAlgo).short || c.rlAlgo })));
 }
 main_applySlots(rlGetSlots(rl));
+// v6.11 (user: "when I'm the first car, I didn't have any star on my hat"): the player's own star, above their roof.
+// The player's car sits close to the chase camera, so a name tag would fade out; this is a plain star sprite instead.
+function main_makePlayerStar(car) {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
+  const g = cv.getContext('2d');
+  g.font = 'bold 104px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = 'rgba(0,0,0,0.85)'; g.shadowBlur = 10;
+  g.fillStyle = '#ffd24a'; g.fillText('★', 64, 70);
+  g.shadowBlur = 0; g.lineWidth = 3; g.strokeStyle = 'rgba(40,24,0,0.9)'; g.strokeText('★', 64, 70);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false }));
+  spr.scale.set(3.0, 3.0, 1); spr.position.y = 3.5; spr.renderOrder = 6; spr.visible = false;
+  car.mesh.add(spr); car._star = spr;
+}
+main_makePlayerStar(player);
 let main_bestT = 0;
 lab.onSlotsChange = (ids) => main_applySlots(ids);
 lab.onClose = () => { labHide(lab); menu.root.style.visibility = ''; main_applySlots(rlGetSlots(rl)); };
@@ -138,14 +153,20 @@ function main_algoLap(st) {
 function main_updateBest() {
   let lead = null;
   if (race.state !== 'MENU') {
-    for (const c of rivals) { // best place = lowest number; before the first rank pass, fall back to progress
+    for (const c of cars) { // v6.11 user: the star belongs to whoever is 1st, INCLUDING the player
       if (!lead) { lead = c; continue; }
       const a = c.place || 99, b = lead.place || 99;
       if (a < b || (a === b && (c.prog || 0) > (lead.prog || 0))) lead = c;
     }
   }
-  race.bestModel = lead ? { name: main_algoDef(lead.rlAlgo).name, car: lead.name, color: main_algoDef(lead.rlAlgo).color || '#ffd24a', lap: main_algoLap(rlGetStats(rl).algos[lead.rlAlgo]) } : null;
-  for (const c of rivals) { const on = c === lead; if (on !== !!c.isBest) { c.isBest = on; if (c._tag) main_drawTag(c); } }
+  race.bestModel = lead ? { name: lead.isPlayer ? 'YOU' : main_algoDef(lead.rlAlgo).name, car: lead.name,
+    isPlayer: !!lead.isPlayer, color: lead.isPlayer ? '#ffd24a' : (main_algoDef(lead.rlAlgo).color || '#ffd24a') } : null;
+  for (const c of cars) {
+    const on = c === lead;
+    if (on === !!c.isBest) continue;
+    c.isBest = on;
+    if (c.isPlayer) { if (c._star) c._star.visible = on; } else if (c._tag) main_drawTag(c);
+  }
 }
 const MAIN_DIFF_SCALE = { easy: 1.3, standard: 0, hard: 0.8 };
 const MAIN_DIFF_NITRO = { easy: 1.6 }; // v5.8: Easy = 1.3× speed, but nitro bursts boost to 1.6×
@@ -218,6 +239,24 @@ const main_sceneFx = {
   status(key, text, color) { if (!race.sceneChips) race.sceneChips = {}; if (text == null) delete race.sceneChips[key]; else race.sceneChips[key] = { text: String(text), color }; },
   // fail(car, reason): the PLAYER loses the race right now (scene rule, e.g. crushed three times). Ignored for rivals.
   fail(car, reason) { if (car && car.isPlayer && race.state === 'RACING' && !race.failReason) race.failReason = String(reason || 'Race failed'); },
+  // v6.11: teleport(car, x, z, angle) — move a car along the track (portal gates) without breaking lap bookkeeping.
+  // Keeps prog consistent with the jump, so no lap is gained or lost, and snaps the camera for the player.
+  // Passes made BY the jump earn no overtake points (same rule as an off-track reset). Returns the metres gained.
+  teleport(car, x, z, angle) {
+    if (!car || car.finished || car.failed) return 0;
+    const before = trackQuery(car.x, car.z).t;
+    car.x = x; car.z = z;
+    if (angle != null) car.angle = angle;
+    const q = trackQuery(x, z);
+    car.y = Math.max(car.y, groundHeight(x, z));
+    car.mesh.position.set(car.x, car.y, car.z); car.mesh.rotation.y = car.angle;
+    const d = main_wrapT(q.t - car.lastT);
+    car.prog += d; car.lastT = q.t; car.lastGoodT = q.t;
+    car.offT = 0; car.stuckT = 0;
+    car.portalT = 2.0;                       // no overtake points from the jump itself
+    if (car.isPlayer && typeof cameraSnap === 'function') cameraSnap();
+    return main_wrapT(q.t - before) * TRACK.length;
+  },
   get raceTime() { return race.time; },
   get player() { return player; },
 };
@@ -254,11 +293,11 @@ function main_checkOvertakes(dt) {
   if (race.comboT > 0) { race.comboT = Math.max(0, race.comboT - dt); if (race.comboT === 0) race.combo = 1; }
   if (player.finished) return;
   // a pass doesn't count while either car is frozen/ghosted after an off-track reset (that's a jump, not a pass)
-  const playerClean = !(player.penaltyT > 0) && !(player.ghostT > 0);
+  const playerClean = !(player.penaltyT > 0) && !(player.ghostT > 0) && !(player.portalT > 0); // v6.11: a portal jump is not a pass
   for (const c of cars) {
     if (c.isPlayer || c.finished) continue;
     const d = player.prog - c.prog; // laps you are ahead of this car
-    const fair = playerClean && !(c.penaltyT > 0) && !(c.ghostT > 0) && race.time >= MAIN_START_GRACE;
+    const fair = playerClean && !(c.penaltyT > 0) && !(c.ghostT > 0) && !(c.portalT > 0) && race.time >= MAIN_START_GRACE;
     if (d > c._lead + 1 + MAIN_PASS_HYST) {
       c._lead++;
       const x = Math.max(0, c._lead); // full laps you were already ahead of it when you passed it
@@ -417,7 +456,7 @@ function resetRace() {
   if (race.state === 'WARMUP') rlTrainStop(rl);
   race.recorded = false;
   race.failReason = null; race.sceneChips = {}; // v6.4
-  for (const c of cars) { c.held = null; c.failed = false; }
+  for (const c of cars) { c.held = null; c.failed = false; c.isBest = false; c.portalT = 0; if (c._star) c._star.visible = false; } // v6.11: clear the leader star
   main_placeGrid();
   if (world.resetNitros) world.resetNitros();
   if (world.resetScene) world.resetScene(); // v6: scene hazards back to their start state // [v5.7] random canisters: each race starts from the layout spots
@@ -623,6 +662,7 @@ function step(dt) {
   if (race.goShownT > 0) { race.goShownT -= dt; if (race.goShownT <= 0) hudHideMessage(hud); }
 
   for (const car of cars) {
+    if (car.portalT > 0) car.portalT -= dt; // v6.11: window where a pass earns no points
     if (car.ghostT > 0) {
       car.ghostT -= dt;
       // blink during the last 0.6 s so it's clear the ghost is about to end

@@ -17,7 +17,7 @@ No install. Runs in any modern desktop browser.
 | M | Mute music |
 
 ## Features
-- **11 scenes, each with its own track and its own music:** Alien Pass (morbid alien creatures to crush with nitro), Moscow (snow and ice), Arabian Desert, Great Wall,
+- **11 scenes, each with its own track and its own music:** Alien Pass (morbid alien creatures to crush with nitro, plus coloured portal gates that open at random and throw you forward), Moscow (snow and ice), Arabian Desert, Great Wall,
   Sakura Japan (torii tunnel, pagoda, an erupting Mt Fuji, giant samurai sweeping katana across the road, then a night-time
   Tokyo district with neon, LED screens, wet-road reflections, and a 165 m kaiju smashing a tower so the rubble lands
   on the road: nitro through it, or steer around), Seashore (island coast road, crashing waves), African Savanna (elephants,
