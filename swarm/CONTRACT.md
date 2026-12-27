@@ -708,5 +708,6 @@ New `fx` helpers for a scene's `step(dt, cars, fx)` (main.js; `window.__game._te
     own cooldown so two gates cannot ping-pong a car.
   - Never teleport across the finish line: keep gates inside the lap so a jump cannot credit a lap that was not driven.
 - **The star marks whoever is 1st, the player included** (user: "when I'm the first car, I didn't have any star on my
-  hat"). The player gets a gold star sprite over their own car (a name tag would fade out, being close to the camera);
-  rivals keep the "· LEADER" tag. The HUD label is "★ 1st: <name>", with "YOU" when it is the player.
+  hat"). It lives on the MINIMAP only: a gold star on the leader's dot plus the label "★ 1st: <name>", showing "YOU"
+  when it is the player. A star sprite over the player's own car was tried and removed the same day ("sooooo ugly. Just
+  put on the map"). Rivals keep the "· LEADER" text in their name tag.

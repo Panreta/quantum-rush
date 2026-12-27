@@ -23295,21 +23295,6 @@ function main_applySlots(ids) {
   menuSetRivals(menu, rivals.map((c, i) => ({ name: c.name, color: MAIN_HEX(RACERS.filter((r) => !r.isPlayer)[i].color), algo: c.rlAlgo, short: main_algoDef(c.rlAlgo).short || c.rlAlgo })));
 }
 main_applySlots(rlGetSlots(rl));
-// v6.11 (user: "when I'm the first car, I didn't have any star on my hat"): the player's own star, above their roof.
-// The player's car sits close to the chase camera, so a name tag would fade out; this is a plain star sprite instead.
-function main_makePlayerStar(car) {
-  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
-  const g = cv.getContext('2d');
-  g.font = 'bold 104px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.shadowColor = 'rgba(0,0,0,0.85)'; g.shadowBlur = 10;
-  g.fillStyle = '#ffd24a'; g.fillText('★', 64, 70);
-  g.shadowBlur = 0; g.lineWidth = 3; g.strokeStyle = 'rgba(40,24,0,0.9)'; g.strokeText('★', 64, 70);
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false }));
-  spr.scale.set(3.0, 3.0, 1); spr.position.y = 3.5; spr.renderOrder = 6; spr.visible = false;
-  car.mesh.add(spr); car._star = spr;
-}
-main_makePlayerStar(player);
 let main_bestT = 0;
 lab.onSlotsChange = (ids) => main_applySlots(ids);
 lab.onClose = () => { labHide(lab); menu.root.style.visibility = ''; main_applySlots(rlGetSlots(rl)); };
@@ -23343,7 +23328,7 @@ function main_updateBest() {
     const on = c === lead;
     if (on === !!c.isBest) continue;
     c.isBest = on;
-    if (c.isPlayer) { if (c._star) c._star.visible = on; } else if (c._tag) main_drawTag(c);
+    if (!c.isPlayer && c._tag) main_drawTag(c); // v6.11b: the star lives on the minimap only (user: the one on the car was ugly)
   }
 }
 const MAIN_DIFF_SCALE = { easy: 1.3, standard: 0, hard: 0.8 };
@@ -23634,7 +23619,7 @@ function resetRace() {
   if (race.state === 'WARMUP') rlTrainStop(rl);
   race.recorded = false;
   race.failReason = null; race.sceneChips = {}; // v6.4
-  for (const c of cars) { c.held = null; c.failed = false; c.isBest = false; c.portalT = 0; if (c._star) c._star.visible = false; } // v6.11: clear the leader star
+  for (const c of cars) { c.held = null; c.failed = false; c.isBest = false; c.portalT = 0; } // v6.11: clear the leader star
   main_placeGrid();
   if (world.resetNitros) world.resetNitros();
   if (world.resetScene) world.resetScene(); // v6: scene hazards back to their start state // [v5.7] random canisters: each race starts from the layout spots
