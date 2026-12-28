@@ -991,3 +991,54 @@ the stump leans and sinks.
   that no amount of tuning the current one would have found.
 - **Losing a builder mid-round is survivable if builders own whole files and never commit.** The substitution trick
   (build with the live version of the in-flight file) let three releases ship past a half-finished feature.
+
+## Follow-up 14 (2026-12-28): climb straight out of the lava, and no jump scares
+
+**User:** "Every time I come out from the lava or water from heaven, my car will directly be able to run, not stuck
+there. ... By the way, delete the jump scare in Deep Sea. That's not what I want."
+
+### 1. Shape of the round
+Both items are small and well understood, so the orchestrator did them alone (SWARM rule 7) and shipped them as their
+own release while a builder started on the larger Hell request from the same message. Rule 15 again: ship the finished
+slice, do not make the user wait for the slow half.
+
+### 2. The frozen second and a half
+Falling into Hell's lava or Heaven's holy water called `fx.respawn`, which applied the **off-track** rules: `penaltyT =
+1.5` (the frame loop `continue`s past the car entirely while it counts down), then 2.5 s of ghosting, −150 and a reset.
+That freeze is right for cutting a corner — it is the price of a shortcut. It is wrong after a fall, because the fall
+has already been paid for twice: the 1.2 s sink animation plays first, and `placeCar` zeroes all speed. The player was
+being punished three times for one mistake, and the third one took away the controls.
+
+**Contract v6.12.** `fx.respawn(car, label, opts)` gained two options rather than changing the rule for everybody:
+
+| option | default | meaning |
+|---|---|---|
+| `freeze` | `1.5` | seconds frozen on the road; `0` = driveable on the frame it reappears |
+| `roll` | `0` | the speed in m/s it rolls away with, so a respawn is never a standing start |
+
+The ghost window is always added on top of `freeze`, so a 0-freeze car still cannot be rammed while it blinks back in,
+and the player still pays −150. Hell and Heaven each pass `{ freeze: 0, roll: 18 }`; every other respawn in the game,
+including the ordinary off-track reset, is untouched.
+
+### 3. The jump scare
+Deep Sea had a drowned face that lunged out of the murk at the camera every 45–80 s, with a shriek cue. Deleted: the
+`face` group, the `scare` state and its step, the animation push, the reset line, and the `scare` cue in
+`audio_undersea.js`. The *red eyes that open at the roadside* in the same block are not a jump scare
+and stayed. Written into the contract as a standing rule: dread comes from what is always there — silhouettes, scale,
+eyes in the dark — never from something thrown at the camera.
+
+### 4. Tests
+
+| Check | Result |
+|---|---|
+| Hell + Heaven, 160 s each, autopilot steered off the bridge on purpose | 72 falls: every one `penaltyT 0`, `ghostT 2.5`, back on the road at exactly 18 m/s |
+| Ordinary off-track reset, same races | still `penaltyT 1.5`, speed 0 — unchanged |
+| Both races | FINISHED, 0 page errors |
+| All 11 maps | load clean, 0 errors, memory still falls 229→86 geometries / 32→15 textures over two passes |
+| `scare` references anywhere in the repo | 0 |
+
+### 5. Lessons
+- **An option beats a new rule.** The freeze is correct for the case it was written for. Adding `freeze`/`roll` to the
+  one shared function let two scenes opt out without nine other scenes silently changing behaviour.
+- **Count how many times one mistake is charged.** Sink animation, lost speed, frozen seconds, score, ghost: five
+  penalties for one fall. The user felt the one that took the controls away.
