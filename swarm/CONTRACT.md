@@ -711,3 +711,21 @@ New `fx` helpers for a scene's `step(dt, cars, fx)` (main.js; `window.__game._te
   hat"). It lives on the MINIMAP only: a gold star on the leader's dot plus the label "★ 1st: <name>", showing "YOU"
   when it is the player. A star sprite over the player's own car was tried and removed the same day ("sooooo ugly. Just
   put on the map"). Rivals keep the "· LEADER" text in their name tag.
+
+## v6.12 (2026-12-28): respawning without the freeze, and no jump scares
+- **`fx.respawn(car, label, opts)`** takes a third argument:
+  - `opts.freeze` — seconds frozen on the road, default `1.5` (`MAIN_PENALTY`). **`0` means the car drives the instant
+    it is back.** Use it when the fall was already its own punishment (a slow sink animation plus all the lost speed),
+    so the player is not also parked for a second and a half. The ghost window (2.5 s, see-through, no collisions) is
+    always added on top, so a car can never be rammed while it blinks back in.
+  - `opts.roll` — the speed in m/s the car rolls away with, default `0`. A respawn in the middle of a straight should
+    never be a standing start.
+  - Everything else is unchanged: it goes back 6 m behind its last good spot on the centre line, lap progress stays
+    consistent, nitro charges are kept, and the player still pays −150 and a reset.
+  - In use: Hell's lava and Heaven's holy water both respawn with `{ freeze: 0, roll: 18 }` (user: "every time I come
+    out from the lava or water from heaven, my car will directly be able to run, not stuck there"). The ordinary
+    off-track reset still freezes for 1.5 s — that rule did not change.
+- **No jump scares.** Deep Sea's drowned face that lunged at the camera has been deleted, with its `scare` audio cue
+  (user: "delete the jump scare in Deep Sea. That's not what I want"). Dread is built from what is always there —
+  silhouettes in the murk, red eyes at the roadside, scale — never from something thrown at the camera. Do not add a
+  startle effect to any scene.

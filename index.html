@@ -11533,33 +11533,7 @@ function scDeep_build(root, api) {
     shogGlow.k = 0.5 + 0.5 * near;
   });
 
-  // ---- jump scares: a drowned face lunges out of the murk at the camera (rare); red eyes open in the dark ----
-  const face = new THREE.Group(); face.visible = false; root.add(face);
-  {
-    const fp = [{ g: scDeep_sphere(1, 16, 12), m: scDeep_mat(0, 0, 0, 0, 0, 0, 1.25, 1.6, 1.2), c: 0xaab8b4 }];
-    for (const sx of [-1, 1]) { fp.push({ g: scDeep_sphere(0.36, 10, 8), m: scDeep_mat(sx * 0.45, 0.35, 1.0, 0, 0, 0, 1, 1.25, 0.6), c: 0x020202 }); fp.push({ g: scDeep_sphere(0.07, 6, 4), m: scDeep_mat(sx * 0.45, 0.33, 1.23), c: 0xff2010 }); fp.push({ g: BOX, m: scDeep_mat(sx * 1.15, -0.2, 0.2, 0, sx * 0.3, 0, 0.05, 0.05, 0.5), c: 0x223030 }); }
-    fp.push({ g: scDeep_sphere(0.42, 10, 8), m: scDeep_mat(0, -0.75, 0.95, 0, 0, 0, 1, 1.6, 0.6), c: 0x050303 });
-    for (let k = 0; k < 7; k++) fp.push({ g: new THREE.ConeGeometry(0.05, 0.25, 3), m: scDeep_mat(-0.3 + k * 0.1, -0.18, 1.12, Math.PI, 0, 0), c: 0xd8d0b8 });
-    face.add(new THREE.Mesh(scDeep_merge(fp), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, fog: false, depthWrite: false })));
-  }
-  const scare = { next: 40 + Math.random() * 25, t: -1, side: 1 };
-  const scareStep = (dt, fx) => {
-    scare.next -= dt;
-    if (scare.next > 0 || scare.t >= 0) return;
-    const busy = drop.state !== 'wait' || fwalls.some((w) => w.state !== 'down') || pillars.some((p) => p.state === 'crack' || p.state === 'fall');
-    if (busy) { scare.next = 4; return; }
-    scare.t = 0; scare.side = Math.random() < 0.5 ? -1 : 1; scare.next = 45 + Math.random() * 35; fx.cue('scare');
-  };
-  upd.push((dt) => {
-    if (scare.t < 0) { face.visible = false; return; }
-    scare.t += dt; const k = scare.t / 0.85;
-    if (k >= 1) { scare.t = -1; face.visible = false; return; }
-    const fdx = Math.sin(focus.a), fdz = Math.cos(focus.a), rx = -fdz, rz = fdx, fd = 24 - 15 * k * k, lt = scare.side * (5.5 - 3 * k);
-    face.visible = true; face.position.set(focus.x + fdx * fd + rx * lt, focus.y + 3.4 - 0.5 * k, focus.z + fdz * fd + rz * lt);
-    face.rotation.y = focus.a + Math.PI + scare.side * 0.35 * (1 - k);
-    face.scale.setScalar(1.3 + 1.6 * k * k);
-    face.children[0].material.opacity = Math.min(1, k * 7) * (1 - scDeep_ss(0.7, 1, k)) * 0.92;
-  });
+  // ---- red eyes open in the dark at the roadside ----
   const RE_N = 46, reIM = new THREE.InstancedMesh(scDeep_merge([-0.45, 0.45].map((x) => ({ g: scDeep_sphere(0.22, 7, 5), m: scDeep_mat(x, 0, 0, 0, 0, 0, 1, 0.7, 1), c: 0xffffff }))), scDeep_hook(new THREE.MeshBasicMaterial({ color: 0xff2a14 }), 'redEyes', '', 2.0), RE_N);
   reIM.frustumCulled = false; root.add(reIM);
   const reD = [];
@@ -11656,10 +11630,10 @@ function scDeep_build(root, api) {
       critStep(dt, cars, fx);
       lurStep(dt, cars, fx);
       dagonStep(dt, fx);
-      relicStep(fx); fwStep(dt, cars, fx); pilStep(dt, cars, fx); smashStep(dt, fx); chaseStep(dt, cars, fx); scareStep(dt, fx);
+      relicStep(fx); fwStep(dt, cars, fx); pilStep(dt, cars, fx); smashStep(dt, fx); chaseStep(dt, cars, fx);
     },
     dispose() { for (const t of ownTex) t.dispose(); },
-    reset() { resetSites(); dropReset(); critReset(); lurReset(); dagonReset(); fwReset(); pilReset(); obReset(); smashQ.length = 0; for (const c of crw) c.life = 0; chaseReset(); relicSaid = false; scare.t = -1; scare.next = 40 + Math.random() * 25; for (const c of chk) c.life = 0; blk.clear(); slam.clear(); for (let i = 0; i < BN; i++) { bLife[i] = 0; bPos[i * 3 + 1] = -9999; } },
+    reset() { resetSites(); dropReset(); critReset(); lurReset(); dagonReset(); fwReset(); pilReset(); obReset(); smashQ.length = 0; for (const c of crw) c.life = 0; chaseReset(); relicSaid = false; for (const c of chk) c.life = 0; blk.clear(); slam.clear(); for (let i = 0; i < BN; i++) { bLife[i] = 0; bPos[i * 3 + 1] = -9999; } },
     _sites: sites, _drop: drop, _crit: crit, _lur: lur, _lurkers: lurkers, _dagon: dagon, _dropBegin: dropBegin, _fwalls: fwalls, _pillars: pillars, _chase: chase, _chunks: chk, _obs: obs, _crawlers: crw, // (for tests)
     buildInfo: { ms: performance.now() - T0 }
   };
@@ -11713,6 +11687,9 @@ const SCHVN_LAYOUT = {
 // round 3: one holy-water sea on the straightest stretch (the low southern straight), crossed by a single narrow holy bridge.
 // The whole road width becomes luminous water; only the 6 m marble deck crosses it. Off the deck = fall in = respawn.
 const SCHVN_BRIDGE = [0.840, 0.890];
+// v6.12 (user: "every time I come out from the lava or water from heaven ... directly be able to run"):
+// no frozen seconds after a fall into the holy water; the car is lifted back out already rolling at 18 m/s.
+const SCHVN_BACK = { freeze: 0, roll: 18 };
 const SCHVN_FUN_IN = 12, SCHVN_FUN_OUT = 7; // metres over which the water closes in from the road edges to the deck (fair entry)
 const SCHVN_BR_HW = 3.0;                   // deck half-width; a car whose centre passes |lat| > solid half-width + 0.45 falls in
 // half-width of solid ground at track position t (funnels at both ends, the deck in between; the full road outside)
@@ -12619,7 +12596,7 @@ function scHvn_build(root, api) {
         S.k += dt; const k = Math.min(1, S.k / 0.6);
         fx.hold(car, { x: S.x, y: S.y - 2.2 * k, z: S.z, angle: S.a + 0.4 * k });
         if (R() < 0.5) splash.emit(S.x, S.y, S.z, 2);
-        if (S.k >= 0.6) { sink.delete(car); stats.waterFalls++; if (car.isPlayer) stats.playerFalls++; if (!fx.respawn(car, 'FELL INTO THE HOLY WATER')) fx.release(car, 0); }
+        if (S.k >= 0.6) { sink.delete(car); stats.waterFalls++; if (car.isPlayer) stats.playerFalls++; if (!fx.respawn(car, 'FELL INTO THE HOLY WATER', SCHVN_BACK)) fx.release(car, 0); }
         continue;
       }
       if (car.held || car.airborne || car.finished || car.penaltyT > 0) continue;
@@ -12830,6 +12807,9 @@ const SCHEL_DEMON = [[0.250, 0.408], [0.482, 0.556], [0.865, 0.978]];
 // (rageAfter). A flat-out leader is caught now and then; a sloppy one much sooner.
 const SCHEL_DT = { vd: 50, start: 24, band: 40, bandK: 0.5, cornerK: 15, grabD: 6, hold: 1.0, warnD: 14, overrun: 30,
   rageV: 1.5, rageO: 5, rageMax: 5, rageAfter: -3 };
+// v6.12 (user: "every time I come out from the lava ... directly be able to run, not stuck there"):
+// climbing out costs the sink and the lost speed, nothing more - no frozen seconds, and it rolls away at 18 m/s.
+const SCHEL_BACK = { freeze: 0, roll: 18 };
 const SCHEL_D_FILL = 3.75, SCHEL_D_DRAIN = 2.5, SCHEL_D_CARRY = 1.9, SCHEL_D_LIFT = 25;
 // half-width of solid ground at track position t inside bridge bi (funnels at both ends, the bridge deck in between)
 function scHel_brW(bi, t, L, hw) {
@@ -14359,7 +14339,7 @@ function scHel_build(root, api) {
         S.k += dt; const k = Math.min(1, S.k / 0.6);
         fx.hold(car, { x: S.x, y: S.y - 2.4 * k, z: S.z, angle: S.a + 0.5 * k });
         if (R() < 0.8) { sparkP.emit(S.x + (R() - 0.5) * 3, S.y + 0.2, S.z + (R() - 0.5) * 3, (R() - 0.5) * 3, 4 + R() * 6, (R() - 0.5) * 3, 0.6, 1, 0.5, 0.1); smokeP.emit(S.x + (R() - 0.5) * 2, S.y + 0.6, S.z + (R() - 0.5) * 2, 0, 3 + R() * 2, 0, 1.2, 0.1, 0.06, 0.05); }
-        if (S.k >= 0.6) { sink.delete(car); stats.lavaFalls++; if (!fx.respawn(car, 'FELL INTO THE LAVA')) fx.release(car, 0); car.burn = 0; }
+        if (S.k >= 0.6) { sink.delete(car); stats.lavaFalls++; if (!fx.respawn(car, 'FELL INTO THE LAVA', SCHEL_BACK)) fx.release(car, 0); car.burn = 0; }
         continue;
       }
       if (car.held || car.airborne || car.finished || car.penaltyT > 0) continue;
@@ -20717,13 +20697,6 @@ function aud_deepCue(m, name, t, bus) {
     aud_tone(m, bus, { type: 'sine', f: 55, f2: 38, fd: 1.6, t, dur: 1.6, vol: 0.3, a: 0.4, r: 0.6 });
     return true;
   }
-  if (name === 'scare') { // a face out of the murk: a shriek, whispers, a hit
-    aud_tone(m, bus, { type: 'sawtooth', f: 880, f2: 1480, fd: 0.35, t, dur: 0.5, vol: 0.12, a: 0.01, r: 0.3, ft: 'bandpass', cut: 1700, q: 3, vib: 60, vf: 9 });
-    aud_tone(m, bus, { type: 'sawtooth', f: 932, f2: 1400, fd: 0.35, t, dur: 0.5, vol: 0.08, a: 0.01, r: 0.3, ft: 'bandpass', cut: 2600, q: 4 });
-    aud_tone(m, bus, { type: 'sine', f: 90, f2: 40, fd: 0.3, t, dur: 0.12, vol: 0.5, a: 0.002, r: 0.3 });
-    aud_deepWhisper(m, bus, t + 0.05, 0.12);
-    return true;
-  }
   if (name === 'impact') { // a heavy underwater thud + muffled debris
     aud_tone(m, bus, { type: 'sine', f: 95, f2: 24, fd: 0.7, t, dur: 0.25, vol: 0.9, a: 0.002, r: 0.8 });
     aud_tone(m, bus, { type: 'triangle', f: 160, f2: 45, fd: 0.25, t, dur: 0.06, vol: 0.3, a: 0.002, r: 0.3 });
@@ -23915,9 +23888,13 @@ const main_sceneFx = {
   hold(car, p) { if (car && p && !car.finished) { car.held = { x: p.x, y: p.y, z: p.z, angle: p.angle }; car.offT = 0; } },
   // release(car, vy): let go; the car falls from where it is (vy = initial vertical speed, negative = thrown down).
   release(car, vy) { if (car && car.held) { car.held = null; car.airborne = true; car.vy = vy || 0; } },
-  // respawn(car, label): put the car back on the centre line a little behind its last good spot (off-track rules:
+  // respawn(car, label, opts): put the car back on the centre line a little behind its last good spot (off-track rules:
   // short freeze + ghost, −150 for the player). label replaces the toast, e.g. 'FELL INTO THE LAVA'.
-  respawn(car, label) { if (!car || car.finished || car.penaltyT > 0) return false; car.held = null; car._keepNitro = car.nitro; main_respawn(car, label); return true; },
+  // [orchestrator v6.12] opts.freeze = seconds frozen on the road (default MAIN_PENALTY; 0 = the car drives the instant
+  // it is back, which is what a scene wants after a fall that was already slow enough to be a punishment);
+  // opts.roll = the speed in m/s it rolls away with (default 0). The ghost window is always kept, so a car cannot be
+  // rammed while it blinks back in, and a 0-freeze respawn still costs the player the usual −150.
+  respawn(car, label, opts) { if (!car || car.finished || car.penaltyT > 0) return false; car.held = null; car._keepNitro = car.nitro; main_respawn(car, label, opts); return true; },
   // status(key, text, color): a persistent HUD chip for the player (text null removes it), e.g. ('crush', '☠ 1/3', '#ff4d4d').
   status(key, text, color) { if (!race.sceneChips) race.sceneChips = {}; if (text == null) delete race.sceneChips[key]; else race.sceneChips[key] = { text: String(text), color }; },
   // fail(car, reason): the PLAYER loses the race right now (scene rule, e.g. crushed three times). Ignored for rivals.
@@ -24073,7 +24050,9 @@ function main_setGhost(car, on) {
   car.ghostOn = on;
 }
 
-function main_respawn(car, label) {
+function main_respawn(car, label, opts) {
+  // v6.12: a scene may ask for no freeze (opts.freeze = 0) and a rolling restart (opts.roll m/s)
+  const freeze = opts && opts.freeze != null ? Math.max(0, opts.freeze) : MAIN_PENALTY;
   const tBack = car.lastGoodT - 6 / TRACK.length; // a little behind the last good spot, on the centerline
   const s = trackSample(tBack);
   placeCar(car, s.x, s.z, Math.atan2(s.dx, s.dz));
@@ -24083,12 +24062,15 @@ function main_respawn(car, label) {
   car.lastT = newT;
   car.offT = 0;
   car.nitro = car._keepNitro;          // placeCar clears charges; keep what was earned
-  car.penaltyT = MAIN_PENALTY;
+  car.penaltyT = freeze;
   car.resets = (car.resets || 0) + 1;
-  car.ghostT = MAIN_PENALTY + MAIN_GHOST;
+  car.ghostT = freeze + MAIN_GHOST;
   main_setGhost(car, true);
+  if (opts && opts.roll > 0) { // v6.12: back on the road already moving, so it is never a standing start
+    car.speed = opts.roll; car.vx = Math.sin(car.angle) * opts.roll; car.vz = Math.cos(car.angle) * opts.roll;
+  }
   if (car.isPlayer) {
-    hudToast(hud, label ? `${label}: ${MAIN_PENALTY}s PENALTY` : `TOO LONG OFF TRACK: ${MAIN_PENALTY}s PENALTY`, '#ff4d4d');
+    hudToast(hud, freeze > 0 ? (label ? `${label}: ${freeze}s PENALTY` : `TOO LONG OFF TRACK: ${MAIN_PENALTY}s PENALTY`) : (label || 'BACK ON THE ROAD'), '#ff4d4d');
     race.lapResets++; race.nResets++; race.combo = 1; race.comboT = 0;
     main_addScore(-150, 'resets', label || 'OFF-TRACK RESET');
   }

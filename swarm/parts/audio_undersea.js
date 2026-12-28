@@ -415,13 +415,6 @@ function aud_deepCue(m, name, t, bus) {
     aud_tone(m, bus, { type: 'sine', f: 55, f2: 38, fd: 1.6, t, dur: 1.6, vol: 0.3, a: 0.4, r: 0.6 });
     return true;
   }
-  if (name === 'scare') { // a face out of the murk: a shriek, whispers, a hit
-    aud_tone(m, bus, { type: 'sawtooth', f: 880, f2: 1480, fd: 0.35, t, dur: 0.5, vol: 0.12, a: 0.01, r: 0.3, ft: 'bandpass', cut: 1700, q: 3, vib: 60, vf: 9 });
-    aud_tone(m, bus, { type: 'sawtooth', f: 932, f2: 1400, fd: 0.35, t, dur: 0.5, vol: 0.08, a: 0.01, r: 0.3, ft: 'bandpass', cut: 2600, q: 4 });
-    aud_tone(m, bus, { type: 'sine', f: 90, f2: 40, fd: 0.3, t, dur: 0.12, vol: 0.5, a: 0.002, r: 0.3 });
-    aud_deepWhisper(m, bus, t + 0.05, 0.12);
-    return true;
-  }
   if (name === 'impact') { // a heavy underwater thud + muffled debris
     aud_tone(m, bus, { type: 'sine', f: 95, f2: 24, fd: 0.7, t, dur: 0.25, vol: 0.9, a: 0.002, r: 0.8 });
     aud_tone(m, bus, { type: 'triangle', f: 160, f2: 45, fd: 0.25, t, dur: 0.06, vol: 0.3, a: 0.002, r: 0.3 });

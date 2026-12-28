@@ -43,6 +43,9 @@ const SCHEL_DEMON = [[0.250, 0.408], [0.482, 0.556], [0.865, 0.978]];
 // (rageAfter). A flat-out leader is caught now and then; a sloppy one much sooner.
 const SCHEL_DT = { vd: 50, start: 24, band: 40, bandK: 0.5, cornerK: 15, grabD: 6, hold: 1.0, warnD: 14, overrun: 30,
   rageV: 1.5, rageO: 5, rageMax: 5, rageAfter: -3 };
+// v6.12 (user: "every time I come out from the lava ... directly be able to run, not stuck there"):
+// climbing out costs the sink and the lost speed, nothing more - no frozen seconds, and it rolls away at 18 m/s.
+const SCHEL_BACK = { freeze: 0, roll: 18 };
 const SCHEL_D_FILL = 3.75, SCHEL_D_DRAIN = 2.5, SCHEL_D_CARRY = 1.9, SCHEL_D_LIFT = 25;
 // half-width of solid ground at track position t inside bridge bi (funnels at both ends, the bridge deck in between)
 function scHel_brW(bi, t, L, hw) {
@@ -1572,7 +1575,7 @@ function scHel_build(root, api) {
         S.k += dt; const k = Math.min(1, S.k / 0.6);
         fx.hold(car, { x: S.x, y: S.y - 2.4 * k, z: S.z, angle: S.a + 0.5 * k });
         if (R() < 0.8) { sparkP.emit(S.x + (R() - 0.5) * 3, S.y + 0.2, S.z + (R() - 0.5) * 3, (R() - 0.5) * 3, 4 + R() * 6, (R() - 0.5) * 3, 0.6, 1, 0.5, 0.1); smokeP.emit(S.x + (R() - 0.5) * 2, S.y + 0.6, S.z + (R() - 0.5) * 2, 0, 3 + R() * 2, 0, 1.2, 0.1, 0.06, 0.05); }
-        if (S.k >= 0.6) { sink.delete(car); stats.lavaFalls++; if (!fx.respawn(car, 'FELL INTO THE LAVA')) fx.release(car, 0); car.burn = 0; }
+        if (S.k >= 0.6) { sink.delete(car); stats.lavaFalls++; if (!fx.respawn(car, 'FELL INTO THE LAVA', SCHEL_BACK)) fx.release(car, 0); car.burn = 0; }
         continue;
       }
       if (car.held || car.airborne || car.finished || car.penaltyT > 0) continue;

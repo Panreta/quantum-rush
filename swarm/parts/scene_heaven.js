@@ -35,6 +35,9 @@ const SCHVN_LAYOUT = {
 // round 3: one holy-water sea on the straightest stretch (the low southern straight), crossed by a single narrow holy bridge.
 // The whole road width becomes luminous water; only the 6 m marble deck crosses it. Off the deck = fall in = respawn.
 const SCHVN_BRIDGE = [0.840, 0.890];
+// v6.12 (user: "every time I come out from the lava or water from heaven ... directly be able to run"):
+// no frozen seconds after a fall into the holy water; the car is lifted back out already rolling at 18 m/s.
+const SCHVN_BACK = { freeze: 0, roll: 18 };
 const SCHVN_FUN_IN = 12, SCHVN_FUN_OUT = 7; // metres over which the water closes in from the road edges to the deck (fair entry)
 const SCHVN_BR_HW = 3.0;                   // deck half-width; a car whose centre passes |lat| > solid half-width + 0.45 falls in
 // half-width of solid ground at track position t (funnels at both ends, the deck in between; the full road outside)
@@ -941,7 +944,7 @@ function scHvn_build(root, api) {
         S.k += dt; const k = Math.min(1, S.k / 0.6);
         fx.hold(car, { x: S.x, y: S.y - 2.2 * k, z: S.z, angle: S.a + 0.4 * k });
         if (R() < 0.5) splash.emit(S.x, S.y, S.z, 2);
-        if (S.k >= 0.6) { sink.delete(car); stats.waterFalls++; if (car.isPlayer) stats.playerFalls++; if (!fx.respawn(car, 'FELL INTO THE HOLY WATER')) fx.release(car, 0); }
+        if (S.k >= 0.6) { sink.delete(car); stats.waterFalls++; if (car.isPlayer) stats.playerFalls++; if (!fx.respawn(car, 'FELL INTO THE HOLY WATER', SCHVN_BACK)) fx.release(car, 0); }
         continue;
       }
       if (car.held || car.airborne || car.finished || car.penaltyT > 0) continue;

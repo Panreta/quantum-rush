@@ -2548,33 +2548,7 @@ function scDeep_build(root, api) {
     shogGlow.k = 0.5 + 0.5 * near;
   });
 
-  // ---- jump scares: a drowned face lunges out of the murk at the camera (rare); red eyes open in the dark ----
-  const face = new THREE.Group(); face.visible = false; root.add(face);
-  {
-    const fp = [{ g: scDeep_sphere(1, 16, 12), m: scDeep_mat(0, 0, 0, 0, 0, 0, 1.25, 1.6, 1.2), c: 0xaab8b4 }];
-    for (const sx of [-1, 1]) { fp.push({ g: scDeep_sphere(0.36, 10, 8), m: scDeep_mat(sx * 0.45, 0.35, 1.0, 0, 0, 0, 1, 1.25, 0.6), c: 0x020202 }); fp.push({ g: scDeep_sphere(0.07, 6, 4), m: scDeep_mat(sx * 0.45, 0.33, 1.23), c: 0xff2010 }); fp.push({ g: BOX, m: scDeep_mat(sx * 1.15, -0.2, 0.2, 0, sx * 0.3, 0, 0.05, 0.05, 0.5), c: 0x223030 }); }
-    fp.push({ g: scDeep_sphere(0.42, 10, 8), m: scDeep_mat(0, -0.75, 0.95, 0, 0, 0, 1, 1.6, 0.6), c: 0x050303 });
-    for (let k = 0; k < 7; k++) fp.push({ g: new THREE.ConeGeometry(0.05, 0.25, 3), m: scDeep_mat(-0.3 + k * 0.1, -0.18, 1.12, Math.PI, 0, 0), c: 0xd8d0b8 });
-    face.add(new THREE.Mesh(scDeep_merge(fp), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, fog: false, depthWrite: false })));
-  }
-  const scare = { next: 40 + Math.random() * 25, t: -1, side: 1 };
-  const scareStep = (dt, fx) => {
-    scare.next -= dt;
-    if (scare.next > 0 || scare.t >= 0) return;
-    const busy = drop.state !== 'wait' || fwalls.some((w) => w.state !== 'down') || pillars.some((p) => p.state === 'crack' || p.state === 'fall');
-    if (busy) { scare.next = 4; return; }
-    scare.t = 0; scare.side = Math.random() < 0.5 ? -1 : 1; scare.next = 45 + Math.random() * 35; fx.cue('scare');
-  };
-  upd.push((dt) => {
-    if (scare.t < 0) { face.visible = false; return; }
-    scare.t += dt; const k = scare.t / 0.85;
-    if (k >= 1) { scare.t = -1; face.visible = false; return; }
-    const fdx = Math.sin(focus.a), fdz = Math.cos(focus.a), rx = -fdz, rz = fdx, fd = 24 - 15 * k * k, lt = scare.side * (5.5 - 3 * k);
-    face.visible = true; face.position.set(focus.x + fdx * fd + rx * lt, focus.y + 3.4 - 0.5 * k, focus.z + fdz * fd + rz * lt);
-    face.rotation.y = focus.a + Math.PI + scare.side * 0.35 * (1 - k);
-    face.scale.setScalar(1.3 + 1.6 * k * k);
-    face.children[0].material.opacity = Math.min(1, k * 7) * (1 - scDeep_ss(0.7, 1, k)) * 0.92;
-  });
+  // ---- red eyes open in the dark at the roadside ----
   const RE_N = 46, reIM = new THREE.InstancedMesh(scDeep_merge([-0.45, 0.45].map((x) => ({ g: scDeep_sphere(0.22, 7, 5), m: scDeep_mat(x, 0, 0, 0, 0, 0, 1, 0.7, 1), c: 0xffffff }))), scDeep_hook(new THREE.MeshBasicMaterial({ color: 0xff2a14 }), 'redEyes', '', 2.0), RE_N);
   reIM.frustumCulled = false; root.add(reIM);
   const reD = [];
@@ -2671,10 +2645,10 @@ function scDeep_build(root, api) {
       critStep(dt, cars, fx);
       lurStep(dt, cars, fx);
       dagonStep(dt, fx);
-      relicStep(fx); fwStep(dt, cars, fx); pilStep(dt, cars, fx); smashStep(dt, fx); chaseStep(dt, cars, fx); scareStep(dt, fx);
+      relicStep(fx); fwStep(dt, cars, fx); pilStep(dt, cars, fx); smashStep(dt, fx); chaseStep(dt, cars, fx);
     },
     dispose() { for (const t of ownTex) t.dispose(); },
-    reset() { resetSites(); dropReset(); critReset(); lurReset(); dagonReset(); fwReset(); pilReset(); obReset(); smashQ.length = 0; for (const c of crw) c.life = 0; chaseReset(); relicSaid = false; scare.t = -1; scare.next = 40 + Math.random() * 25; for (const c of chk) c.life = 0; blk.clear(); slam.clear(); for (let i = 0; i < BN; i++) { bLife[i] = 0; bPos[i * 3 + 1] = -9999; } },
+    reset() { resetSites(); dropReset(); critReset(); lurReset(); dagonReset(); fwReset(); pilReset(); obReset(); smashQ.length = 0; for (const c of crw) c.life = 0; chaseReset(); relicSaid = false; for (const c of chk) c.life = 0; blk.clear(); slam.clear(); for (let i = 0; i < BN; i++) { bLife[i] = 0; bPos[i * 3 + 1] = -9999; } },
     _sites: sites, _drop: drop, _crit: crit, _lur: lur, _lurkers: lurkers, _dagon: dagon, _dropBegin: dropBegin, _fwalls: fwalls, _pillars: pillars, _chase: chase, _chunks: chk, _obs: obs, _crawlers: crw, // (for tests)
     buildInfo: { ms: performance.now() - T0 }
   };

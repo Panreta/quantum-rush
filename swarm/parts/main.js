@@ -217,9 +217,13 @@ const main_sceneFx = {
   hold(car, p) { if (car && p && !car.finished) { car.held = { x: p.x, y: p.y, z: p.z, angle: p.angle }; car.offT = 0; } },
   // release(car, vy): let go; the car falls from where it is (vy = initial vertical speed, negative = thrown down).
   release(car, vy) { if (car && car.held) { car.held = null; car.airborne = true; car.vy = vy || 0; } },
-  // respawn(car, label): put the car back on the centre line a little behind its last good spot (off-track rules:
+  // respawn(car, label, opts): put the car back on the centre line a little behind its last good spot (off-track rules:
   // short freeze + ghost, −150 for the player). label replaces the toast, e.g. 'FELL INTO THE LAVA'.
-  respawn(car, label) { if (!car || car.finished || car.penaltyT > 0) return false; car.held = null; car._keepNitro = car.nitro; main_respawn(car, label); return true; },
+  // [orchestrator v6.12] opts.freeze = seconds frozen on the road (default MAIN_PENALTY; 0 = the car drives the instant
+  // it is back, which is what a scene wants after a fall that was already slow enough to be a punishment);
+  // opts.roll = the speed in m/s it rolls away with (default 0). The ghost window is always kept, so a car cannot be
+  // rammed while it blinks back in, and a 0-freeze respawn still costs the player the usual −150.
+  respawn(car, label, opts) { if (!car || car.finished || car.penaltyT > 0) return false; car.held = null; car._keepNitro = car.nitro; main_respawn(car, label, opts); return true; },
   // status(key, text, color): a persistent HUD chip for the player (text null removes it), e.g. ('crush', '☠ 1/3', '#ff4d4d').
   status(key, text, color) { if (!race.sceneChips) race.sceneChips = {}; if (text == null) delete race.sceneChips[key]; else race.sceneChips[key] = { text: String(text), color }; },
   // fail(car, reason): the PLAYER loses the race right now (scene rule, e.g. crushed three times). Ignored for rivals.
@@ -375,7 +379,9 @@ function main_setGhost(car, on) {
   car.ghostOn = on;
 }
 
-function main_respawn(car, label) {
+function main_respawn(car, label, opts) {
+  // v6.12: a scene may ask for no freeze (opts.freeze = 0) and a rolling restart (opts.roll m/s)
+  const freeze = opts && opts.freeze != null ? Math.max(0, opts.freeze) : MAIN_PENALTY;
   const tBack = car.lastGoodT - 6 / TRACK.length; // a little behind the last good spot, on the centerline
   const s = trackSample(tBack);
   placeCar(car, s.x, s.z, Math.atan2(s.dx, s.dz));
@@ -385,12 +391,15 @@ function main_respawn(car, label) {
   car.lastT = newT;
   car.offT = 0;
   car.nitro = car._keepNitro;          // placeCar clears charges; keep what was earned
-  car.penaltyT = MAIN_PENALTY;
+  car.penaltyT = freeze;
   car.resets = (car.resets || 0) + 1;
-  car.ghostT = MAIN_PENALTY + MAIN_GHOST;
+  car.ghostT = freeze + MAIN_GHOST;
   main_setGhost(car, true);
+  if (opts && opts.roll > 0) { // v6.12: back on the road already moving, so it is never a standing start
+    car.speed = opts.roll; car.vx = Math.sin(car.angle) * opts.roll; car.vz = Math.cos(car.angle) * opts.roll;
+  }
   if (car.isPlayer) {
-    hudToast(hud, label ? `${label}: ${MAIN_PENALTY}s PENALTY` : `TOO LONG OFF TRACK: ${MAIN_PENALTY}s PENALTY`, '#ff4d4d');
+    hudToast(hud, freeze > 0 ? (label ? `${label}: ${freeze}s PENALTY` : `TOO LONG OFF TRACK: ${MAIN_PENALTY}s PENALTY`) : (label || 'BACK ON THE ROAD'), '#ff4d4d');
     race.lapResets++; race.nResets++; race.combo = 1; race.comboT = 0;
     main_addScore(-150, 'resets', label || 'OFF-TRACK RESET');
   }
