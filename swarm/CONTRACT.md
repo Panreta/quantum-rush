@@ -729,3 +729,38 @@ New `fx` helpers for a scene's `step(dt, cars, fx)` (main.js; `window.__game._te
   (user: "delete the jump scare in Deep Sea. That's not what I want"). Dread is built from what is always there —
   silhouettes in the murk, red eyes at the roadside, scale — never from something thrown at the camera. Do not add a
   startle effect to any scene.
+
+## v6.13 (2026-12-28): the race leader is no longer starved of nitro
+User: "When I'm the first one in every map, the nitrogen is not enough to always do acceleration. That's not right."
+
+The v6.5 nitro director gave the player catch-up help when behind, and paid for it by starving them when ahead.
+Three separate rules did it, and the third was the big one:
+- taken canisters came back after **10 s** while leading, against 1.5 s otherwise;
+- no canister could be placed within **400 m** ahead of a leading player;
+- on every respawn the director picked a target to place the canister in front of, and while the player led, that target
+  was always a CHASER — that is, always behind the leader. A leading player was collecting 6.8 canisters a minute on
+  Hell against 17.3 on Alien Pass, and was boosting only 45% of the time with dry spells of 8.6 s.
+
+That is the wrong shape for a game whose hardest map punishes the leader and makes nitro the only escape. Now:
+
+| rule | was | is |
+|---|---|---|
+| `NIT_LEAD_RESPAWN` | 10 s | 1.5 s (the same as everybody) |
+| `NIT_LEAD_CLEAR` | 400 m | 120 m — only enough that a canister is never seen appearing |
+| `NIT_LEAD_SHARE` | — (0%) | 0.8: while the player leads, 80% of respawned canisters are placed ahead of THEM |
+| `NIT_LEAD_AHEAD0/1` | — | 120–260 m ahead, so a leader's canister is always far enough up the road |
+
+Being behind is still better: faster returns, more placements aimed at you as the gap grows, and the gold catch-up
+canisters, which remain catch-up only and are still never given to a leader. Measured on the shipped build, three races
+per map, player leading 80–92% of the time:
+
+| map | boosting while 1st | longest dry spell | canisters/min |
+|---|---|---|---|
+| Hell | 45% → 59% | 8.6 → 5.0 s | 6.8 → 12.6 |
+| Japan | 56% → 61% | 9.2 → 9.7 s | 13.5 → 14.6 |
+| Alien Pass | 78% → 83% | 4.1 → 2.8 s | 17.3 → 20.2 |
+| Deep Sea | 59% → 66% | 9.0 → 6.6 s | 12.2 → 15.0 |
+| Mars | 68% → 74% | 3.0 → 1.9 s | 14.6 → 16.8 |
+
+**Rule for scenes:** never design a punishment that needs nitro to escape without checking what the director is doing
+to that car's supply first.

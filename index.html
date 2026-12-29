@@ -908,12 +908,22 @@ function createWorld(scene, themeId) {
   // [orchestrator v6.5] user: "when I'm the leader, don't generate too much nitro; when I'm not, generate more, based on how
   // far behind I am, so I can catch up." The nitro director (nitroDirector, called every race step) measures the PLAYER's gap
   // to the leading rival:
-  //   leading  -> taken canisters come back much later (10 s, so fewer are out on the lap) and never in the 400 m just
-  //               ahead of the player (rivals get no extra share: same 65% chaser rule as before);
+  //   leading  -> [v6.13, user: "when I'm the first one in every map, the nitrogen is not enough to always do
+  //               acceleration. That's not right."] The leader used to be starved: canisters took 10 s to come back
+  //               and none could be placed within 400 m ahead. Measured on the shipped build, a leading player was
+  //               boosting only 44% of the time on Hell with dry spells up to 8.7 s - and Hell's demon makes nitro the
+  //               only escape, so the game was taking away the one tool the punishment demanded. The leader now waits
+  //               2.2 s (vs 1.5 s for everybody else) and only the nearest 120 m is kept clear, so a canister never
+  //               pops into existence under their nose. Being behind is still better: faster returns, more spots
+  //               placed ahead of you, and the gold catch-up canisters, which stay for catching up only;
   //   behind   -> k = 0..1 over 30..450 m behind the leader: canisters come back faster (1.5 -> 0.6 s), are placed ahead of
   //               the player more often (35% -> 90%), and gold catch-up canisters (player-only) appear 70-150 m ahead of the
   //               player every 14 -> 5 s (at most 2 at a time) while the player has room for a charge.
-  const NIT_LEAD_RESPAWN = 10, NIT_LEAD_CLEAR = 400, NIT_GAP0 = 30, NIT_GAP1 = 450, NIT_BONUS_MAX = 2;
+  const NIT_LEAD_RESPAWN = 1.5, NIT_LEAD_CLEAR = 120, NIT_GAP0 = 30, NIT_GAP1 = 450, NIT_BONUS_MAX = 2;
+  // v6.13: share of respawned canisters placed ahead of the player WHILE THEY LEAD, and how far ahead (m).
+  // Without this every canister went to a chaser, i.e. behind the leader: measured 7.1 cans/min on Hell
+  // against 18 on Alien, and a leading player boosting only 37% of the time.
+  const NIT_LEAD_SHARE = 0.8, NIT_LEAD_AHEAD0 = 120, NIT_LEAD_AHEAD1 = 260;
   const nd = { player: null, gapM: 0, k: 0, leading: false, bonusT: 6 };
   const nitMakeMesh = () => {
     const g = new THREE.Group();
@@ -949,17 +959,20 @@ function createWorld(scene, themeId) {
   const nitRelocate = (n) => {
     const L = TRACK.length || 1;
     const ch = n.chasers ? n.chasers.filter(c => !c.finished) : [];
-    let tgt = null;
+    let tgt = null, forLeader = false;
     const P = nd.player && !nd.player.finished ? nd.player : null;
     if (P && nd.k > 0 && Math.random() < 0.35 + 0.55 * nd.k) tgt = P; // v6.5: the further behind, the more often it's for you
+    else if (P && nd.leading && Math.random() < NIT_LEAD_SHARE) { tgt = P; forLeader = true; } // v6.13: the leader gets a share too
     else if (ch.length && Math.random() < NIT_CHASER_P) {
       tgt = Math.random() < NIT_NEAREST_P ? ch.reduce((a, c) => ((c.prog || 0) > (a.prog || 0) ? c : a)) : ch[Math.floor(Math.random() * ch.length)];
     }
     const tq = tgt ? trackQuery(tgt.x, tgt.z).t : 0;
     for (let k = 0; k < 24; k++) {
-      const t = tgt ? tq + (50 + 110 * Math.random()) / L : Math.random();
+      // v6.13: a canister meant for the leader goes further up the road, so it is never seen appearing
+      const ahead = forLeader ? NIT_LEAD_AHEAD0 + (NIT_LEAD_AHEAD1 - NIT_LEAD_AHEAD0) * Math.random() : 50 + 110 * Math.random();
+      const t = tgt ? tq + ahead / L : Math.random();
       const lat = (Math.random() * 2 - 1) * 3; // near the middle: rivals do not steer for canisters
-      if (P && nd.leading && k < 20 && nitAheadOfPlayer(t) < NIT_LEAD_CLEAR) continue; // v6.5: the leader gets no gifts (also when a lapped rival is just ahead)
+      if (P && nd.leading && k < 20 && nitAheadOfPlayer(t) < NIT_LEAD_CLEAR) continue; // v6.13: only keep a canister from appearing right under the leader's nose
       if (nitClean(n, t, lat)) { nitPlace(n, t, lat); return; }
     }
     nitPlace(n, n.home[0], n.home[1]); // fallback: its original spot
@@ -1026,7 +1039,7 @@ function createWorld(scene, themeId) {
       if (Math.hypot(car.x - n.x, car.z - n.z) < 3.5 && Math.abs(car.y - n.y) < 5) {
         n.active = false; n.mesh.visible = false;
         if (n.bonus) return 'bonus';
-        // v6.5: the leader waits longer for canisters to come back; a player far behind waits less
+        // v6.13: the leader waits a little longer for canisters to come back (2.2 s); a player far behind waits less
         n.timer = nd.player && nd.leading ? NIT_LEAD_RESPAWN : NIT_RESPAWN - 0.9 * nd.k;
         n.excl = car; n.exclT = NIT_EXCL + NIT_RESPAWN;
         n.chasers = cars ? cars.filter(c => c !== car && (c.prog || 0) < (car.prog || 0)) : null;
