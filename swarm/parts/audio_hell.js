@@ -311,6 +311,32 @@ function aud_helCue(m, name, t, bus) {
     aud_helChina(m, bus, t, 0.3);
     return true;
   }
+  if (name === 'hel_gore') { // round 7: the wet half of the demon's bite - bone snapping, meat tearing, blood hitting the road
+    aud_noise(m, bus, { t, dur: 0.1, type: 'lowpass', f: 1500, f2: 260, q: 2.8, vol: 0.5, a: 0.002 });               // the body gives
+    for (let k = 0; k < 5; k++) aud_tone(m, bus, { type: 'square', f: 420 + Math.random() * 700, t: t + 0.01 + k * 0.022, dur: 0.012, vol: 0.1, a: 0.001, r: 0.045, cut: 2600 }); // bones
+    aud_noise(m, bus, { t: t + 0.05, dur: 0.34, type: 'lowpass', f: 900, f2: 180, q: 3.2, vol: 0.34, a: 0.004 });     // the tear
+    aud_tone(m, bus, { type: 'sine', f: 150, f2: 52, t: t + 0.04, dur: 0.18, vol: 0.3, a: 0.002, r: 0.2 });
+    for (let k = 0; k < 7; k++) aud_noise(m, bus, { t: t + 0.18 + k * 0.045 + Math.random() * 0.03, dur: 0.03, type: 'bandpass', f: 500 + Math.random() * 900, q: 4, vol: 0.09 }); // spatter
+    return true;
+  }
+  if (name === 'hel_doom') { // the damnation ladder steps up: a cast-iron toll under a rising choir and a far-off chorus of screams
+    aud_helBell(m, bus, t, 46, 0.2);
+    aud_helBell(m, bus, t + 0.06, 52, 0.11);
+    for (const n of [40, 46, 53]) aud_helChoir(m, bus, t + 0.1, n, 2.4, 0.055, 'o');
+    aud_tone(m, bus, { type: 'sine', f: aud_mtof(28), t, dur: 1.8, vol: 0.22, a: 0.02, r: 1.2 });
+    for (let k = 0; k < 3; k++) {
+      const f0 = 480 + Math.random() * 260;
+      aud_tone(m, bus, { type: 'sawtooth', f: f0, f2: f0 * 1.5, fd: 0.4, t: t + 0.2 + k * 0.22, dur: 1.0, vol: 0.028, a: 0.12, r: 0.5, vib: 45, vf: 6.5, ft: 'bandpass', cut: 1300, q: 4.5 });
+    }
+    return true;
+  }
+  if (name === 'hel_wail') { // round 7: a nearer scream than hel_scream - someone being worked on just off the road
+    const f0 = 380 + Math.random() * 160;
+    aud_tone(m, bus, { type: 'sawtooth', f: f0, f2: f0 * 2.1, fd: 0.25, t, dur: 1.5, vol: 0.055, a: 0.06, r: 0.7, vib: 55, vf: 5.2, ft: 'bandpass', cut: 900, q: 3.5 });
+    aud_tone(m, bus, { type: 'sawtooth', f: f0 * 1.49, t: t + 0.18, dur: 1.1, vol: 0.03, a: 0.08, r: 0.6, vib: 70, vf: 7.5, ft: 'bandpass', cut: 1700, q: 5 });
+    aud_noise(m, bus, { t: t + 0.05, dur: 0.6, type: 'bandpass', f: 2200, q: 2.5, vol: 0.03, a: 0.1 });
+    return true;
+  }
   if (name === 'hel_chain') { // chains clanking overhead
     for (let k = 0; k < 5; k++) {
       const tt = t + k * 0.09 + Math.random() * 0.04, f = 1700 + Math.random() * 900;

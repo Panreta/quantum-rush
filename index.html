@@ -12809,27 +12809,91 @@ const SCHEL_GEYSER_T = [0.245, 0.457, 0.745];
 const SCHEL_BRIDGES = [[0.632, 0.680]];
 const SCHEL_FUN_IN = 12, SCHEL_FUN_OUT = 7; // metres over which the lava closes in from the road edges to the bridge (fair entry)
 const SCHEL_BR_HW = 3.0;       // bridge half-width (6 m deck); a car whose centre passes |lat| > 3.45 falls in
-// round 6: three hunting grounds, each ending in a place where a leader must slow down: the caldera plunge into the
-// hairpin-A braking zone, leg 2 (past its nitro pad) into hairpin B, and the run from the bone bridge to the bend before the line
+// round 6: three stretches, each ending in a place where a leader must slow down: the caldera plunge into the
+// hairpin-A braking zone, leg 2 (past its nitro pad) into hairpin B, and the run from the bone bridge to the bend before the line.
+// round 7: they are no longer the only places the demon exists - they are the KILLING FLOORS where it presses hardest.
 const SCHEL_DEMON = [[0.250, 0.408], [0.482, 0.556], [0.865, 0.978]];
-// round 6 (user: "make it much more extreme for the first car"): the demon is a pursuer. It starts behind the leader and
-// flies along the road at vd (a little faster than a car's road top speed of 50 m/s, slower than nitro at 80); if it stays
-// within grabD metres for hold seconds, it grabs. band: beyond this gap it flies faster, so it never drops out of sight.
-// cornerK: it flies the short way across a bend (chord, not arc), so along the road it gains about (1 + cornerK / radius) there.
-// fury: every hunt a car escapes makes the demon angrier at it (rageV m/s faster, rageO m more overrun); a grab calms it
-// (rageAfter). A flat-out leader is caught now and then; a sloppy one much sooner.
-const SCHEL_DT = { vd: 50, start: 24, band: 40, bandK: 0.5, cornerK: 15, grabD: 6, hold: 1.0, warnD: 14, overrun: 30,
-  rageV: 1.5, rageO: 5, rageMax: 5, rageAfter: -3 };
+// a fourth killing floor, open from ENRAGED: out of the bend after the lava bridge into the tight left at t 0.765
+const SCHEL_DEMON4 = [0.700, 0.782];
+// round 7 (user: "The leading punishment in hell is totally a bug. I didn't accelerate for almost five seconds but got no
+// punishment. Make it so that once you are the first one, you are always caught by the demon, and if you don't accelerate
+// in three seconds, you are immediately thrown."). Three rules changed:
+//   1. The demon is PERMANENTLY on whoever is 1st, anywhere on the track. There is no longer any stretch where nothing
+//      hunts the leader. When the lead changes the demon changes target; the old leader is released.
+//   2. Three seconds without the throttle while leading and it is on you, wherever you are (SCHEL_LIFT).
+//   3. It flies a little FASTER than a car's road top speed (50 m/s), so a leader who merely drives well is run down in
+//      the end. Nitro (80 m/s) is the only thing that actually breaks a chase.
+// round 8 (user: "Make the demon just drag the first car, make it slower. Don't even throw it, delete all the throw the
+// car into the air."): it no longer lifts, carries or drops anything. It latches on and hauls the car back (SCHEL_DRAG).
+// The old "speed > 8" fairness guard is gone: it meant a car that stopped could not be grabbed, so slowing down was the
+// perfect defence. Only guards that protect a car which genuinely cannot react remain (held, stunned, respawning,
+// airborne, just landed).
+// band: beyond this gap it flies faster, so it never drops out of sight (it can never grab from out there).
+// cornerK: it flies the short way across a bend (chord, not arc), so along the road it gains about (1 + cornerK / radius).
+// shield: how long a spent nitro CHARGE holds the demon off. Only a charge counts - the six nitro PADS a lap set
+// car.nitroT too, and while they did, a leader got eighteen free escapes a race and could not be caught at all.
+const SCHEL_DT = { band: 40, bandK: 0.5, cornerK: 10, warnD: 16, vcap: 64, lead: 0.6, recover: 3.0, recoverGap: 40, nitroEdge: 12, shield: 2.0 };
+// THE DIAL: how many demon drags end the PLAYER's race. round 8 (user: "Make the demon just drag the first car, make it
+// slower. Don't even throw it") - the demon no longer ends anybody's race, so this is OFF (0). Set it to 3 (or whatever)
+// to bring back a race-ending limit. Rivals never fail out of the race whatever this says.
+let SCHEL_CRUSH_FAIL = 0;
+// round 8: the demon LATCHES ON instead of lifting the car. No car ever leaves the ground because of the demon, and it
+// never takes control of one: steering, brake and throttle all keep working, the car is simply hauled back.
+//   cap  = the top speed while dragged, as a fraction of the car's normal road top speed (50 m/s). Gentle at
+//          HUNTED (52%) and brutal at DAMNED (32%): the escalation does the work, not tier 1.
+//   time = how long it holds on before it has to let go (a driver with no charge is never dragged forever)
+//   tug  = the speed left the instant it bites (the lurch), pull = how hard it hauls back (m/s^2)
+//   cool = how long before it can latch again, squat = how far the car's body visibly sags while it is on
+//   bite = nitro charges the talons tear out as they go in. Nitro is still the only escape, but LEADING now burns your
+//          supply: shaking it off costs a charge you then do not have for the next one.
+const SCHEL_DRAG = { tug: 0.62, pull: 26, cool: 1.2, bite: 1, squat: 0.86 };
+// the lift-off rule. The timer runs only for the car the demon is on, pauses (without resetting) while that car cannot
+// react, and resets the instant the throttle is held again. warn = when the countdown chip starts, shriek = the last call.
+const SCHEL_LIFT = { time: 3.0, warn: 1.5, shriek: 2.1, arm: 5 };
+// A permanent chase fires messages constantly, and six of them overlapping hid the road. Every demon toast now goes
+// through say(): at most one on screen (a toast lives 1.25 s), and the same line never repeats inside `repeat` seconds.
+// The warnings themselves were deleted outright - the HUNTED chip and the TAKEN IN / DRAGGED countdown already say it.
+const SCHEL_SAY = { gap: 1.6, repeat: 10 };
+// the DAMNATION ladder: a meter that fills while a car is 1st and drains much faster when it is not. Four named tiers,
+// each adding a DIFFERENT punishment. Being dragged knocks the meter back, so getting caught is also a small relief.
+const SCHEL_DAMN = {
+  fill: 1 / 32,        // full after 32 s of leading
+  drain: 1 / 9,        // 4.4x faster the other way: full -> empty in 9 s of not leading
+  crushDrop: 0.18,     // the meter lost to a drag. At 0.55 it cost two tiers, and with a permanent chase the
+                       // ladder never left HUNTED: nobody ever saw MARKED, ENRAGED or DAMNED.
+  up: [0.02, 0.33, 0.62, 0.88],   // entry thresholds for tiers 1..4
+  hyst: 0.05,                      // a tier is left this far below its own entry
+  names: ['WATCHED', 'HUNTED', 'MARKED', 'ENRAGED', 'DAMNED'],
+  cols: ['#c0a090', '#ffd060', '#ff9a30', '#ff5a20', '#ff2010'],
+  msg: ['HELL LOSES INTEREST', 'HUNTED · A DEMON IS ON THE LEADER', 'MARKED · THE GEYSERS NOW WAIT FOR YOU',
+    'ENRAGED · IT ENTERS CLOSER, A FOURTH KILLING FLOOR OPENS', 'DAMNED · A SECOND DEMON, AND IT LEAVES YOU BURNING']
+};
+// per-tier demon tuning. vd = flight speed (m/s), start = how far behind it enters, grabD / hold = the grab, press = extra
+// speed on a killing floor, g4 = the fourth floor is open, two = a second demon joins from the other side.
+// The flight speed is capped at SCHEL_DT.vcap = 64 m/s, well under a car's 80 m/s nitro, so nitro always escapes.
+const SCHEL_TIERS = [
+  { vd: 0, start: 0, grabD: 0, hold: 9, press: 0, g4: 0, two: 0, cap: 0.5, time: 0 },        // 0 WATCHED: not leading, no demon
+  { vd: 52, start: 30, grabD: 6.0, hold: 1.00, press: 3, g4: 0, two: 0, cap: 0.52, time: 3.0 },  // 1 HUNTED
+  { vd: 53, start: 26, grabD: 6.0, hold: 1.00, press: 3, g4: 0, two: 0, cap: 0.50, time: 3.2 },  // 2 MARKED  (+ aimed geysers)
+  { vd: 56, start: 18, grabD: 6.5, hold: 0.90, press: 5, g4: 1, two: 0, cap: 0.38, time: 4.5 },  // 3 ENRAGED (+ closer, faster, 4th floor)
+  { vd: 58, start: 13, grabD: 7.0, hold: 0.85, press: 6, g4: 1, two: 1, cap: 0.32, time: 5.5 }   // 4 DAMNED  (+ a second demon, and it leaves the car burning)
+];
 // v6.12 (user: "every time I come out from the lava ... directly be able to run, not stuck there"):
 // climbing out costs the sink and the lost speed, nothing more - no frozen seconds, and it rolls away at 18 m/s.
 const SCHEL_BACK = { freeze: 0, roll: 18 };
-const SCHEL_D_FILL = 3.75, SCHEL_D_DRAIN = 2.5, SCHEL_D_CARRY = 1.9, SCHEL_D_LIFT = 25;
+const SCHEL_ROADCAP = 50;   // a car's normal road top speed (VEH_MAX_ROAD), the drag cap is a fraction of it
 // half-width of solid ground at track position t inside bridge bi (funnels at both ends, the bridge deck in between)
 function scHel_brW(bi, t, L, hw) {
   const b = SCHEL_BRIDGES[bi], a = (t - b[0]) * L / SCHEL_FUN_IN, e = (b[1] - t) * L / SCHEL_FUN_OUT, k = Math.max(0, 1 - Math.min(a, e));
   return SCHEL_BR_HW + (hw - SCHEL_BR_HW) * Math.min(1, k);
 }
 function scHel_inBridge(t, pad) { for (let i = 0; i < SCHEL_BRIDGES.length; i++) { const b = SCHEL_BRIDGES[i]; if (t >= b[0] - (pad || 0) && t <= b[1]) return i; } return -1; }
+// inside one of the demon's killing floors: the gore is three times as thick there, so the stretches read as killing
+// floors before anything happens on them (free foreshadowing for the hunt)
+function scHel_hotT(t) {
+  for (const g of SCHEL_DEMON) if (t >= g[0] - 0.02 && t <= g[1] + 0.01) return true;
+  return t >= SCHEL_DEMON4[0] - 0.02 && t <= SCHEL_DEMON4[1] + 0.01;
+}
 const SCHEL_GEYSER_LANE = [-0.5, 0, 0.5]; // lanes as a fraction of the half-width
 const SCHEL_GR = 4.8;          // geyser radius (m): covers ~10 of the 25 m road width
 const SCHEL_WARN = 1.2, SCHEL_ERUPT = 1.5, SCHEL_HITWIN = 1.25;
@@ -13394,10 +13458,90 @@ function scHel_stakeGeo() { // a body impaled on a stake
   return scHel_merge(parts);
 }
 
+// ---------- round 7 (user: "generate more corpse and bloods and some 断肢 in hell"): severed limbs, roadside dead, blood ----------
+// Low-poly and stylised, dark crimson, lit by the scene's fire - readable in the half-second you get at 80 m/s, with no
+// attempt at viscera detail. Each prefab is merged once and drawn as ONE InstancedMesh.
+function scHel_gibStump(parts, x, y, z, r, rx) { // a torn end: dark meat with a pale bone core
+  parts.push({ g: new THREE.SphereGeometry(r, 6, 4), m: scHel_m4(x, y, z, rx || 0, 0, 0, 1, 0.6, 1), c: 0x5a0a06 });
+  parts.push({ g: new THREE.CylinderGeometry(r * 0.3, r * 0.3, r * 0.95, 4), m: scHel_m4(x, y, z, rx || 0, 0, 0), c: SCHEL_BONE });
+}
+function scHel_armGeo() {
+  // a severed arm lying along +z (about 1.5 m), torn off at the shoulder, in its own smear of blood.
+  // Kept deliberately cheap (about 110 triangles): it is scattered by the dozen and only ever seen for half a second.
+  const parts = [], sk = SCHEL_SKIN, rt = SCHEL_ROT;
+  parts.push({ g: new THREE.CircleGeometry(0.62, 7), m: scHel_m4(0, 0.012, 0, -Math.PI / 2, 0.4, 0, 1, 1, 1.7), c: 0x3a0303 });
+  parts.push({ g: new THREE.CylinderGeometry(0.105, 0.125, 0.56, 5), m: scHel_m4(0, 0.12, -0.42, Math.PI / 2, 0, 0), c: sk });
+  parts.push({ g: new THREE.CylinderGeometry(0.085, 0.1, 0.56, 5), m: scHel_m4(0.05, 0.1, 0.14, Math.PI / 2, 0.12, 0), c: rt });
+  parts.push({ g: new THREE.BoxGeometry(0.2, 0.18, 0.2), m: scHel_m4(0.02, 0.11, -0.13, 0, 0.3, 0), c: sk });            // elbow
+  parts.push({ g: new THREE.BoxGeometry(0.15, 0.07, 0.22), m: scHel_m4(0.1, 0.09, 0.49, 0, 0.25, 0), c: rt });           // hand
+  parts.push({ g: new THREE.BoxGeometry(0.17, 0.045, 0.15), m: scHel_m4(0.11, 0.085, 0.64, 0.2, 0.15, 0), c: rt });      // splayed fingers
+  parts.push({ g: new THREE.BoxGeometry(0.034, 0.034, 0.1), m: scHel_m4(0.19, 0.085, 0.52, 0, 0.9, 0), c: rt });         // thumb
+  parts.push({ g: new THREE.BoxGeometry(0.24, 0.2, 0.12), m: scHel_m4(0, 0.13, -0.72, 0, 0.2, 0), c: 0x5a0a06 });        // the torn end
+  parts.push({ g: new THREE.CylinderGeometry(0.038, 0.038, 0.13, 4), m: scHel_m4(0, 0.13, -0.74, Math.PI / 2, 0, 0), c: SCHEL_BONE });
+  parts.push({ g: new THREE.BoxGeometry(0.09, 0.02, 0.45), m: scHel_m4(0.01, 0.024, -1.0, 0, 0.18, 0), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_legGeo() {
+  // a severed leg lying along +z (about 1.8 m), torn off at the hip
+  const parts = [], sk = SCHEL_SKIN, rt = SCHEL_ROT;
+  parts.push({ g: new THREE.CircleGeometry(0.8, 7), m: scHel_m4(0, 0.012, 0, -Math.PI / 2, -0.3, 0, 1, 1, 1.6), c: 0x3a0303 });
+  parts.push({ g: new THREE.CylinderGeometry(0.14, 0.18, 0.72, 5), m: scHel_m4(0, 0.17, -0.48, Math.PI / 2, 0, 0), c: sk });
+  parts.push({ g: new THREE.BoxGeometry(0.26, 0.26, 0.24), m: scHel_m4(-0.02, 0.15, -0.08, 0, 0.3, 0), c: sk });         // knee
+  parts.push({ g: new THREE.CylinderGeometry(0.1, 0.135, 0.68, 5), m: scHel_m4(-0.06, 0.13, 0.3, Math.PI / 2, -0.1, 0), c: rt });
+  parts.push({ g: new THREE.BoxGeometry(0.16, 0.12, 0.3), m: scHel_m4(-0.09, 0.1, 0.74, -0.25, -0.12, 0), c: rt });      // foot
+  parts.push({ g: new THREE.BoxGeometry(0.34, 0.3, 0.14), m: scHel_m4(0, 0.18, -0.86, 0, 0.15, 0), c: 0x5a0a06 });       // the torn end
+  parts.push({ g: new THREE.CylinderGeometry(0.055, 0.055, 0.15, 4), m: scHel_m4(0, 0.18, -0.88, Math.PI / 2, 0, 0), c: SCHEL_BONE });
+  parts.push({ g: new THREE.BoxGeometry(0.03, 0.02, 0.5), m: scHel_m4(0.09, 0.024, -0.3, 0, 0.2, 0), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_ribsGeo() {
+  // a ripped-open ribcage with a length of spine (about 1.1 m), lying on its side. Flat boxes, not tori: a torus arc
+  // costs 54 triangles each and this prefab is instanced dozens of times.
+  const parts = [];
+  parts.push({ g: new THREE.CircleGeometry(0.85, 8), m: scHel_m4(0, 0.012, 0, -Math.PI / 2, 0, 0, 1.3, 1, 1), c: 0x3a0303 });
+  parts.push({ g: new THREE.CylinderGeometry(0.075, 0.09, 0.95, 4), m: scHel_m4(0, 0.17, 0, Math.PI / 2, 0, 0), c: SCHEL_BONE });
+  for (let k = 0; k < 4; k++) {
+    const z = -0.33 + k * 0.22, w = 0.42 - 0.05 * Math.abs(k - 1.5);
+    for (const sx of [-1, 1]) {
+      parts.push({ g: new THREE.BoxGeometry(0.05, 0.3, 0.05), m: scHel_m4(sx * w * 0.5, 0.26, z, 0, 0, sx * 0.85), c: k % 2 ? SCHEL_BONE : 0xd8c8a4 });
+      parts.push({ g: new THREE.BoxGeometry(0.05, 0.05, 0.05), m: scHel_m4(sx * w, 0.12, z, 0, 0, 0, 1, 1, 1), c: SCHEL_BONE });
+    }
+  }
+  parts.push({ g: new THREE.BoxGeometry(0.3, 0.16, 0.42), m: scHel_m4(0.04, 0.12, 0.06, 0.1, 0.2, 0), c: 0x5a0a06 });
+  parts.push({ g: new THREE.BoxGeometry(0.26, 0.14, 0.2), m: scHel_m4(-0.12, 0.1, 0.3, 0, 0.4, 0), c: 0x6e1008 });
+  parts.push({ g: new THREE.BoxGeometry(0.05, 0.02, 0.5), m: scHel_m4(0.2, 0.022, 0.4, 0, 0.3, 0), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_deadGeo() {
+  // a body on a short spike (about 3.3 m): the roadside dead. Laid on its side it also serves as a corpse slumped on the rocks.
+  const parts = [];
+  parts.push({ g: new THREE.CylinderGeometry(0.055, 0.13, 3.0, 5), m: scHel_m4(0, 1.5, 0), c: 0x241a16 });
+  parts.push({ g: new THREE.ConeGeometry(0.055, 0.35, 5), m: scHel_m4(0, 3.1, 0), c: 0x6a1010 });
+  scHel_corpseParts(parts, scHel_m4(0, 2.95, 0.04, 0, 0.35, 0.08, 1, 1.02, 1));
+  for (let k = 0; k < 3; k++) parts.push({ g: new THREE.BoxGeometry(0.045, 1.0 + k * 0.45, 0.02), m: scHel_m4(0.05 - k * 0.04, 1.7 - k * 0.2, 0.09 + k * 0.02), c: SCHEL_BLOOD });
+  parts.push({ g: new THREE.CircleGeometry(0.85, 9), m: scHel_m4(0, 0.03, 0, -Math.PI / 2, 0, 0, 1, 1, 1.3), c: SCHEL_BLOOD });
+  return scHel_merge(parts);
+}
+function scHel_splatGeo() {
+  // the mark the demon leaves where it bites a car: a blood pool with two talon drag gouges running out of it (along +z)
+  const parts = [];
+  const g0 = new THREE.CircleGeometry(1, 16), pa = g0.attributes.position;
+  for (let i = 1; i < pa.count; i++) { const k = 0.55 + 0.75 * Math.abs(Math.sin(i * 2.3) * Math.sin(i * 0.9)); pa.setX(i, pa.getX(i) * k); pa.setY(i, pa.getY(i) * k); }
+  g0.rotateX(-Math.PI / 2);
+  parts.push({ g: g0, m: scHel_m4(0, 0, 0, 0, 0, 0, 2.6, 1, 2.0), c: 0x4a0202 });
+  for (const sx of [-1.1, -0.45, 0.45, 1.1]) parts.push({ g: new THREE.PlaneGeometry(0.28, 4.6).rotateX(-Math.PI / 2), m: scHel_m4(sx, 0.004, 2.6 + Math.abs(sx) * 0.3, 0, sx * 0.05, 0), c: 0x300101 });
+  for (let k = 0; k < 7; k++) { const a = k * 1.4, r = 2.4 + (k % 3) * 1.1; parts.push({ g: new THREE.CircleGeometry(0.2 + (k % 2) * 0.16, 7).rotateX(-Math.PI / 2), m: scHel_m4(Math.cos(a) * r * 0.8, 0.003, Math.sin(a) * r), c: 0x3a0202 }); }
+  return scHel_merge(parts);
+}
+
 // ---------- build ----------
 function scHel_build(root, api) {
   const R = scHel_rng(666), TR = api.TRACK, L = TR.length, hw = TR.halfWidth;
   const upd = [], colliders = [];
+  // round 7: the damnation ladder, shared between the geysers (MARKED aims them) and the demon (every other tier).
+  // Written by damnStep, which runs first in step(). `hunted` is true while the demon is actually closing on the marked
+  // car, so a geyser never stacks a second punishment on top of a chase that is already happening.
+  const DAMN = { car: null, tier: 0, meter: 0, hunted: false, msgT: 0 };
   let gateChains = [], hangers = [];
   const mistSpots = [], props = [];
   const reserve = []; // [x, z, r] spots already used by big scenery
@@ -13735,19 +13879,23 @@ function scHel_build(root, api) {
   // ===== gallows with hanging chains =====
   const chains = gateChains;
   {
-    const spots = [[0.050, 1], [0.160, -1], [0.232, 1], [0.315, -1], [0.480, -1], [0.615, 1], [0.690, -1], [0.785, 1], [0.905, -1], [0.975, -1]];
+    // round 7: more of them, and the ones marked `1` lean right out over the verge inside the killing floors, so a body
+    // swings over the road edge about 5 m up (well clear of a car) instead of standing back in the dark
+    const spots = [[0.050, 1, 0], [0.160, -1, 0], [0.232, 1, 0], [0.315, -1, 0], [0.480, -1, 0], [0.615, 1, 0], [0.690, -1, 0],
+      [0.785, 1, 0], [0.905, -1, 0], [0.975, -1, 0],
+      [0.296, -1, 1], [0.386, -1, 1], [0.534, -1, 1], [0.752, -1, 1], [0.884, 1, 1], [0.920, -1, 1]];
     const M = [];
-    for (const [t, sd] of spots) {
-      const p = scHel_at(api, t, sd * (hw + 6.5));
-      if (!clearOfRoad(p.x, p.z, hw + 5) || !free(p.x, p.z, 2)) continue;
+    for (const [t, sd, close] of spots) {
+      const p = scHel_at(api, t, sd * (hw + (close ? 5.0 : 6.5)));
+      if (!clearOfRoad(p.x, p.z, hw + (close ? 4.2 : 5)) || !free(p.x, p.z, close ? 1.4 : 2)) continue;
       const y = Math.min(scHel_terrY(p.x, p.z), p.y + 0.3) - 0.3;
       // local -x must point at the road: lateral direction toward the road is -sd
       const yaw = p.yaw + (sd > 0 ? Math.PI : 0);
-      M.push(scHel_m4(p.x, y, p.z, 0, yaw, 0));
+      M.push(scHel_m4(p.x, y, p.z, 0, yaw, close ? 0.09 + R() * 0.06 : 0));
       colliders.push({ kind: 'circle', x: p.x, z: p.z, r: 1.4, top: y + 13 });
-      const tip = scHel_at(api, t, sd * (hw + 1.4));
-      chains.push({ x: tip.x, z: tip.z, y: y + 12.0, n: 6 + (R() * 3 | 0), hang: M.length % 2 ? 'cage' : 'body', yaw: p.yaw + R() * 3 });
-      reserve.push([p.x, p.z, 3]);
+      const tip = scHel_at(api, t, sd * (hw + (close ? 0.6 : 1.4)));
+      chains.push({ x: tip.x, z: tip.z, y: y + (close ? 11.2 : 12.0), n: (close ? 4 : 6) + (R() * 3 | 0), hang: M.length % 3 === 1 ? 'cage' : 'body', yaw: p.yaw + R() * 3 });
+      reserve.push([p.x, p.z, close ? 2 : 3]);
     }
     const inst = new THREE.InstancedMesh(scHel_gallowsGeo(), vcMat, M.length);
     M.forEach((m, i) => inst.setMatrixAt(i, m)); inst.castShadow = true; root.add(inst);
@@ -13860,12 +14008,24 @@ function scHel_build(root, api) {
     const pm = new THREE.InstancedMesh(scHel_pikeGeo(), gMat, Math.max(1, pikes.length)); pm.count = pikes.length; pikes.forEach((m, i) => pm.setMatrixAt(i, m)); root.add(pm);
     // glossy blood pools on the ground (devices, under the gallows bodies)
     for (const c of hangers) if (api.trackQuery(c.x, c.z).dist > hw) bloodPools.push([c.x + (R() - 0.5), c.z + (R() - 0.5), 1.2 + R()]);
+    // round 7: far more of it, and closer - pools along the shoulder and rivulets running off the rock toward the lava,
+    // three times as thick on the demon's killing floors. Entry = [x, z, halfX, halfZ?, yaw?]; same mesh, no new draw call.
+    for (let i = 0; i < 2000 && bloodPools.length < 360; i++) {
+      const t = R(), hot = scHel_hotT(t);
+      if (!hot && R() > 0.34) continue;
+      const sd = R() < 0.5 ? -1 : 1, riv = R() < 0.42;
+      const lat = sd * (hw + 1.4 + R() * (riv ? 3.4 : 5.0));
+      const p = scHel_at(api, t, lat);
+      if (!clearOfRoad(p.x, p.z, hw + 1.3)) continue;
+      if (riv) { const yaw = Math.atan2(-p.dz * sd, p.dx * sd); bloodPools.push([p.x, p.z, 0.22 + R() * 0.2, 1.8 + R() * 4.2, yaw]); }
+      else bloodPools.push([p.x, p.z, 0.7 + R() * 1.6]);
+    }
     const pg = new THREE.CircleGeometry(1, 12), pa = pg.attributes.position;
     for (let i = 1; i < pa.count; i++) { const k = 0.7 + 0.5 * Math.sin(i * 2.7) * Math.sin(i * 1.3); pa.setX(i, pa.getX(i) * k); pa.setY(i, pa.getY(i) * k); }
     pg.rotateX(-Math.PI / 2);
     const poolMat = world_polyOff(new THREE.MeshStandardMaterial({ color: 0x2e0202, roughness: 0.12, metalness: 0.35, emissive: 0x120000 }), 2);
     const pools = new THREE.InstancedMesh(pg, poolMat, bloodPools.length);
-    bloodPools.forEach((b, i) => pools.setMatrixAt(i, scHel_m4(b[0], scHel_terrY(b[0], b[1]) + 0.07, b[1], 0, R() * 6, 0, b[2], 1, b[2] * (0.6 + R() * 0.5))));
+    bloodPools.forEach((b, i) => pools.setMatrixAt(i, scHel_m4(b[0], scHel_terrY(b[0], b[1]) + 0.07, b[1], 0, b[4] != null ? b[4] : R() * 6, 0, b[2], 1, b[3] != null ? b[3] : b[2] * (0.6 + R() * 0.5))));
     root.add(pools);
     // blood on the road: under the hanging bodies, smeared along the edges, drag marks
     const bt = scHel_bloodTex(api), geos = [];
@@ -13873,6 +14033,15 @@ function scHel_build(root, api) {
     for (const [t0, t1] of [[0.02, 0.06], [0.205, 0.235], [0.30, 0.335], [0.70, 0.74], [0.875, 0.90], [0.925, 0.955]]) {
       geos.push(api.strip(t0, t1, -hw, -hw + 3, 0.1, Math.ceil((t1 - t0) * L / 3), 12));
       geos.push(api.strip(t0 + 0.004, t1 - 0.002, hw - 3, hw, 0.1, Math.ceil((t1 - t0) * L / 3), 12));
+    }
+    // round 7: blood-slicked patches and drag smears on the road itself, heaviest on the killing floors. VISUAL ONLY -
+    // the road surface and its grip are untouched. Every range is clear of the nitro pads (t 0.060 0.140 0.350 0.498
+    // 0.790 0.955), the geyser warnings (0.245 0.457 0.745), the jump crests (0.190 0.845) and the lava bridge.
+    for (const [t0, t1, l0, l1] of [
+      [0.262, 0.296, -hw, 1], [0.310, 0.342, -2, hw], [0.362, 0.396, -hw + 1, 4],
+      [0.506, 0.540, -5, hw], [0.712, 0.738, -hw, 2], [0.756, 0.782, -1, hw],
+      [0.872, 0.902, -hw, 3], [0.908, 0.944, -4, hw], [0.100, 0.128, -hw, -2], [0.600, 0.624, 2, hw]]) {
+      geos.push(api.strip(t0, t1, l0, l1, 0.1, Math.max(4, Math.ceil((t1 - t0) * L / 3.5)), Math.round(l1 - l0)));
     }
     const bm = world_polyOff(new THREE.MeshStandardMaterial({ map: bt, transparent: true, depthWrite: false, roughness: 0.25, metalness: 0.2, color: 0xffffff }), 3);
     root.add(new THREE.Mesh(scHel_cat(geos), bm));
@@ -14070,25 +14239,43 @@ function scHel_build(root, api) {
       const km = new THREE.MeshBasicMaterial({ map: colTex, color: 0xffe0a0, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
       const col = new THREE.Mesh(colGeo, cm), core = new THREE.Mesh(coreGeo, km);
       col.visible = core.visible = false; root.add(col, core);
-      geysers.push({ t, geos, decal, dm, col, core, cm, km, li: 1, x: 0, y: 0, z: 0, st: 'idle', timer: 0, hit: new Set(), gi });
+      geysers.push({ t, geos, decal, dm, col, core, cm, km, li: 1, x: 0, y: 0, z: 0, st: 'idle', timer: 0, aim: 0, hit: new Set(), gi });
     });
-    const place = (G) => {
-      G.li = (R() * 3) | 0;
+    const place = (G, aimLat) => {
+      // round 7 MARKED: an aimed geyser opens in the lane the marked car is actually in; otherwise a random lane.
+      if (aimLat == null) G.li = (R() * 3) | 0;
+      else { let b = 0; for (let i = 1; i < 3; i++) if (Math.abs(SCHEL_GEYSER_LANE[i] * hw - aimLat) < Math.abs(SCHEL_GEYSER_LANE[b] * hw - aimLat)) b = i; G.li = b; }
       const p = scHel_at(api, G.t, SCHEL_GEYSER_LANE[G.li] * hw);
       G.x = p.x; G.y = p.y; G.z = p.z;
       G.decal.geometry = G.geos[G.li];
       G.col.position.set(p.x, p.y, p.z); G.core.position.set(p.x, p.y, p.z);
     };
     const resetAll = () => {
-      geysers.forEach((G, i) => { G.st = 'idle'; G.timer = 2.5 + i * 1.4 + R() * 1.5; G.hit.clear(); G.dm.opacity = 0; G.col.visible = G.core.visible = false; place(G); });
+      geysers.forEach((G, i) => { G.st = 'idle'; G.timer = 2.5 + i * 1.4 + R() * 1.5; G.aim = 0; G.hit.clear(); G.dm.opacity = 0; G.col.visible = G.core.visible = false; place(G); });
     };
     resetAll();
     scHel_build.reset = resetAll;
     // advance every geyser by dt. cars/fx only in a race step
     const advance = (dt, cars, fx) => {
       const pl = fx ? fx.player : null;
+      const M = fx && DAMN.tier >= 2 && DAMN.car && !DAMN.hunted ? DAMN.car : null;  // MARKED: the geysers wait for this car
+      let mq = null;
+      if (M) { mq = api.trackQuery(M.x, M.z); DAMN.msgT = Math.max(0, DAMN.msgT - dt); }
       for (const G of geysers) {
         G.timer -= dt;
+        if (G.aim > 0) G.aim -= dt;
+        // MARKED: instead of running on its own clock, a geyser in front of the marked car times itself to erupt as that
+        // car arrives. The warning window is unchanged (SCHEL_WARN = 1.2 s of flashing cracks), so it is still dodgeable.
+        if (M && G.st === 'idle' && G.aim <= 0) {
+          let d = G.t - mq.t; if (d < -0.5) d += 1; if (d > 0.5) d -= 1;
+          const eta = d * L / Math.max(14, M.speed);
+          if (d > 0 && eta <= SCHEL_WARN + 0.1 && eta > SCHEL_WARN - 0.3) {
+            G.st = 'warn'; G.timer = SCHEL_WARN; G.aim = 9; place(G, mq.lateral);
+            if (pl && Math.hypot(pl.x - G.x, pl.z - G.z) < 200) fx.cue('hel_rumble');
+            if (M.isPlayer && DAMN.msgT <= 0) { DAMN.msgT = 14; say(fx, 'mark', 'MARKED: THE GROUND OPENS FOR YOU', '#ff9a30', 1); }
+            continue;
+          }
+        }
         if (G.st === 'idle' && G.timer <= 0) {
           G.st = 'warn'; G.timer = SCHEL_WARN; place(G);
           if (fx && pl && Math.hypot(pl.x - G.x, pl.z - G.z) < 160) fx.cue('hel_rumble');
@@ -14172,50 +14359,77 @@ function scHel_build(root, api) {
   // --- the demon (body, legs with talons, two bat wings, burning eyes, a red halo so it reads through the fog) ---
   const DG = scHel_demonGeos();
   const dMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.1, emissive: 0x1c0402, emissiveIntensity: 1, side: THREE.DoubleSide });
-  const demon = new THREE.Group(), dIn = new THREE.Group(); demon.rotation.order = 'YXZ'; demon.visible = false;
-  const dBody = new THREE.Mesh(DG.body, dMat), dLegs = new THREE.Mesh(DG.legs, dMat); dLegs.position.y = -1.05;
-  const wingR = new THREE.Mesh(DG.wing, dMat), wingL = new THREE.Mesh(DG.wing, dMat);
-  wingR.position.set(0.75, 1.3, -0.35); wingL.position.set(-0.75, 1.3, -0.35); wingL.scale.x = -1;
-  dBody.castShadow = wingR.castShadow = wingL.castShadow = true;
   const dEyeMat = new THREE.MeshBasicMaterial({ color: 0xffd040 });
-  for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 5), dEyeMat); e.position.set(sx * 0.2, 2.02, 0.8); dIn.add(e); }
-  dIn.add(dBody, dLegs, wingR, wingL); dIn.scale.setScalar(1.15);
-  const dHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff2a10, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
-  dHalo.scale.set(16, 12, 1); dHalo.position.set(0, 1, -1.5);
-  demon.add(dIn, dHalo); root.add(demon);
-  const D = { st: 'off', timer: 0, meter: 0, idx: -1, done: new Map(), T: null, cd: 0, crush: 0, carry: null, wingT: 0, bar: -1, dropT: 0, leaveT: 0, P: null,
+  // one flyer: body + legs + two wings + burning eyes + a red halo so it reads through the fog. The DAMNED tier adds a
+  // second one from the other side; it shares every geometry and material, and costs no draw calls while it is hidden.
+  const mkDemon = () => {
+    const g = new THREE.Group(), inner = new THREE.Group(); g.rotation.order = 'YXZ'; g.visible = false;
+    const body = new THREE.Mesh(DG.body, dMat), legs = new THREE.Mesh(DG.legs, dMat); legs.position.y = -1.05;
+    const wR = new THREE.Mesh(DG.wing, dMat), wL = new THREE.Mesh(DG.wing, dMat);
+    wR.position.set(0.75, 1.3, -0.35); wL.position.set(-0.75, 1.3, -0.35); wL.scale.x = -1;
+    body.castShadow = wR.castShadow = wL.castShadow = true;
+    for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 5), dEyeMat); e.position.set(sx * 0.2, 2.02, 0.8); inner.add(e); }
+    inner.add(body, legs, wR, wL); inner.scale.setScalar(1.15);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff2a10, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
+    halo.scale.set(16, 12, 1); halo.position.set(0, 1, -1.5);
+    g.add(inner, halo); root.add(g);
+    return { g, legs, wR, wL, halo, pos: new THREE.Vector3(), yaw: 0, pitch: 0 };
+  };
+  const demon = mkDemon(), demon2 = mkDemon();
+  demon2.halo.material = new THREE.SpriteMaterial({ map: glowTex, color: 0xff6a10, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending });
+  const D = { st: 'off', timer: 0, meter: 0, idx: -1, T: null, cd: 0, crush: 0, wingT: 0, bar: -1, damBar: -1, leaveT: 0, P: null,
+    gap: 99, gap2: 99, sd2: 0, two: false, switchT: 0, noGrab: 0, lift: 0, liftBar: -1, liftWarn: 0,
+    dragT: 0, dragMax: 0, dragTotal: 0, liftLatch: false,
     pos: new THREE.Vector3(), from: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, pitch: 0, lastStep: -1 };
-  let squash = null;
+  let squat = null;      // the car's visible squat while it is being dragged (restored on release)
   const sink = new Map();
-  const thrOf = (c) => 0.75 * 50 * (c.capScale || 1);
   // round 5 (user: "implement the demon chasing on the first car"): the demon hunts whoever LEADS the race.
-  // Re-targeting rule: the demon locks on to whoever leads when the hunt starts (at the entry of a demon stretch) and
-  // stays on that car until it grabs it or the stretch ends; at the next stretch it picks the current leader again.
-  // (Switching mid-chase meant a slowing leader was overtaken at once and the demon never caught anybody but the player.)
-  // A car it has already hunted in the current stretch is not hunted again in the same pass.
+  // round 7 re-targeting rule: the demon is on whoever is 1st, always. When the lead changes it switches target (after
+  // SCHEL_DT.lead seconds, so two cars swapping places don't make it flicker) and re-enters behind the new leader.
+  // It only lets go when that car finishes or fails. Mid-bite it finishes the job first (there is no carry or drop
+  // any more: round 7 replaced the throw with the drag, user: "don't even throw it").
   const crushBy = new Map();                                            // rivals' crush counts (the player's is D.crush)
-  const rage = new Map();                                               // escaped hunts in a row, per car (fury)
+  const dam = new Map(), tierC = new Map(), liftT = new Map(), airM = new Map(), nitroPrev = new Map(), shieldM = new Map();
+  // a spent CHARGE (car.nitro went down), not a nitro pad, is what holds the demon off
+  const shielded = (c) => (shieldM.get(c) || 0) > 0;
+  const airOf = (c) => { const v = airM.get(c); return v == null ? 9 : v; };
+  const damOf = (c) => dam.get(c) || 0;
+  const tierOf = (c) => tierC.get(c) || 0;
+  const tuneOf = (c) => SCHEL_TIERS[Math.max(1, tierOf(c))];
   const nameOf = (c) => c.isPlayer ? 'PLAYER' : (c.name || 'RIVAL');
   const leaderOf = (cars) => {
     let L = null;
-    for (const c of cars) if (c.place === 1) { L = c; break; }
-    if (!L) for (const c of cars) if (!L || (c.prog || 0) > (L.prog || 0)) L = c;
+    for (const c of cars) if (c.place === 1 && !c.finished && !c.failed) { L = c; break; }
+    if (!L) for (const c of cars) if (!c.finished && !c.failed && (!L || (c.prog || 0) > (L.prog || 0))) L = c;
     return L;
   };
-  const stretchOf = (c, fx) => {
+  // the killing floors: where the demon presses hardest. The fourth one opens at ENRAGED.
+  const floorOf = (c) => {
     const q = api.trackQuery(c.x, c.z);
-    let si = -1; for (let i = 0; i < SCHEL_DEMON.length; i++) if (q.t >= SCHEL_DEMON[i][0] && q.t <= SCHEL_DEMON[i][1]) si = i;
-    if (si === 0 && fx.raceTime < 8) si = -1;                          // never right off the starting grid
+    let si = -1;
+    for (let i = 0; i < SCHEL_DEMON.length; i++) if (q.t >= SCHEL_DEMON[i][0] && q.t <= SCHEL_DEMON[i][1]) si = i;
+    if (si < 0 && tierOf(c) >= 3 && q.t >= SCHEL_DEMON4[0] && q.t <= SCHEL_DEMON4[1]) si = 3;
     return { q, si };
   };
+  // only the guards that protect a car which genuinely CANNOT react. The old `speed > 8` floor is gone on purpose:
+  // slowing down used to be the perfect defence, which was exactly backwards.
   const isBlocked = (c) => !!(c.held || c.stun > 0 || c.penaltyT > 0 || c.ghostT > 0 || c.finished || c.failed || sink.has(c));
   const nearP = (fx, c) => { const P = fx.player; return !!P && (c === P || Math.hypot(P.x - c.x, P.z - c.z) < 160); };
-  const leave = (fx) => { if ((D.st === 'chase' || D.st === 'swoop') && D.T) rage.set(D.T, Math.min(SCHEL_DT.rageMax, (rage.get(D.T) || 0) + 1)); if (D.st !== 'off') { D.leaveT = 2.5; D.vel.set(Math.sin(D.yaw) * 18, 16, Math.cos(D.yaw) * 18); } D.st = 'off'; D.meter = 0; D.bar = -1; fx.status('demon', null); };
   const showMeter = (fx) => {
-    const b = Math.round(D.meter * 10), m = Math.max(0, Math.round(D.gap || 0)), key = b + ':' + m + (D.T ? nameOf(D.T) : '');
+    const b = Math.round(D.meter * 10), m = Math.max(0, Math.round(Math.min(D.gap, D.two ? D.gap2 : 1e9) || 0));
+    const key = b + ':' + m + (D.two ? 'x2' : '') + (D.T ? nameOf(D.T) : '');
     if (key === D.bar) return; D.bar = key;
     const bars = '■'.repeat(b) + '□'.repeat(10 - b), col = b >= 8 ? '#ff3020' : b >= 5 ? '#ff9a30' : '#ffd060';
-    fx.status('demon', D.T && D.T.isPlayer ? 'DEMON ' + m + ' m BEHIND ' + bars : 'DEMON ▸ ' + nameOf(D.T) + ' ' + m + ' m ' + bars, col);
+    const two = D.two ? '×2 ' : '';
+    fx.status('demon', D.T && D.T.isPlayer ? 'DEMON ' + two + m + ' m BEHIND ' + bars : 'DEMON ' + two + '▸ ' + nameOf(D.T) + ' ' + m + ' m ' + bars, col);
+  };
+  // the damnation chip: whoever Hell is working on right now, with the tier named in words
+  const showDamn = (fx, lead) => {
+    const P = fx.player, C = (damOf(P) > 0.004 || !lead) ? P : lead;
+    const v = damOf(C), tr = tierOf(C), b = Math.round(v * 10);
+    const txt = '☠ ' + (C === P ? '' : nameOf(C) + ' ') + SCHEL_DAMN.names[tr] + ' ' + '■'.repeat(b) + '□'.repeat(10 - b);
+    if (txt === D.damBar) return; D.damBar = txt;
+    fx.status('damn', txt, SCHEL_DAMN.cols[tr]);
   };
   const burst = (x, y, z, n, fire) => {
     for (let i = 0; i < n; i++) {
@@ -14224,63 +14438,189 @@ function scHel_build(root, api) {
       if (i % 2 === 0) smokeP.emit(x + (R() - 0.5) * 2, y + 0.5, z + (R() - 0.5) * 2, Math.cos(a) * v * 0.5, 2 + R() * 6, Math.sin(a) * v * 0.5, 0.8 + R() * 0.8, 0.12 + R() * 0.1, 0.04, 0.03);
     }
   };
-  const crush = (T, fx) => {
-    const P = fx.player, nm = nameOf(T);
-    D.cd = 6; D.st = 'off';
+  // round 8: the demon LATCHES ON to the back of the car and hauls it back. The car stays on its wheels, on the road and
+  // fully under its driver's control - it is just much slower. Nothing here freezes, holds, teleports or takes input away.
+  const latch = (T, fx, why) => {
+    const P = fx.player, nm = nameOf(T), tr = tierOf(T), Kt = tuneOf(T);
+    dam.set(T, Math.max(0, damOf(T) - SCHEL_DAMN.crushDrop));            // being caught is the relief valve for the ladder
+    liftT.set(T, 0);
+    D.st = 'drag'; D.dragT = 0; D.dragMax = Kt.time; D.close = 0; D.bar = -1; fx.status('demon', null);
+    stats.grabs++; stats.grabsBy[nm] = (stats.grabsBy[nm] || 0) + 1;
     stats.crushBy[nm] = (stats.crushBy[nm] || 0) + 1;
+    // the tug: it bites and the car lurches back at once, then settles into the drag
+    T.vx *= SCHEL_DRAG.tug; T.vz *= SCHEL_DRAG.tug; T.speed *= SCHEL_DRAG.tug;
+    T.nitro = Math.max(0, (T.nitro || 0) - SCHEL_DRAG.bite);            // the talons tear a charge out as they go in
+    if (T.mesh) { if (squat && squat.car !== T && squat.car.mesh) squat.car.mesh.scale.y = squat.base; squat = { car: T, base: squat && squat.car === T ? squat.base : T.mesh.scale.y }; T.mesh.scale.y = squat.base * SCHEL_DRAG.squat; }
     if (T === P) {
       D.crush++; stats.crushes = D.crush;
-      const label = 'CRUSHED ' + D.crush + '/3';
-      if (!fx.hit(T, { stun: 1.3, keep: 0, label, color: '#ff2a2a', cooldown: 1.0 })) fx.toast(T, label, '#ff2a2a');
-      fx.status('crush', '☠ ' + D.crush + '/3', '#ff4d4d');
-      if (D.crush >= 3) fx.fail(T, 'Crushed by a demon three times');   // only the player can lose the race to the demon
+      say(fx, 'latch', why === 'lift' ? 'THREE SECONDS OFF THE THROTTLE: IT HAS YOU' : 'THE DEMON IS ON YOUR BACK', '#ff2a2a', 3);
+      if (SCHEL_CRUSH_FAIL > 0) {
+        fx.status('crush', '\u2620 ' + D.crush + '/' + SCHEL_CRUSH_FAIL, '#ff4d4d');
+        if (D.crush >= SCHEL_CRUSH_FAIL) fx.fail(T, 'Dragged by a demon ' + SCHEL_CRUSH_FAIL + ' times');
+      }
     } else {
       crushBy.set(T, (crushBy.get(T) || 0) + 1); stats.rivalCrushes++;
-      fx.hit(T, { stun: 1.3, keep: 0, cooldown: 1.0 });                  // it loses its speed and places, then races on
-      calmAI(T, 3.0);
-      if (nearP(fx, T)) fx.toast(P, nm + ' CRUSHED BY THE DEMON!', '#ff7a3a');
+      calmAI(T, Kt.time + 2.0);
+      if (nearP(fx, T)) say(fx, 'latchR', 'THE DEMON DRAGS ' + nm, '#ff9a30', 1);
     }
-    if (nearP(fx, T)) fx.cue('hel_crush');
-    burst(T.x, T.y, T.z, 60, false);
-    if (T.mesh) { if (squash && squash.car !== T && squash.car.mesh) squash.car.mesh.scale.y = squash.base; squash = { car: T, k: 0, base: squash && squash.car === T ? squash.base : T.mesh.scale.y }; }
+    if (nearP(fx, T)) { fx.cue('hel_crush'); fx.cue('hel_gore'); }
+    burst(T.x, T.y + 0.4, T.z, 26, false);
+    goreBurst(T.x, T.y, T.z, T.angle, 0.8);                              // claws into the bodywork: blood and a mark on the road
   };
-  const hunt = (T, si, fx, swoopT) => { // start (or switch) the hunt on car T in stretch si
-    const P = fx.player, first = D.st === 'off';
-    D.T = T; D.idx = si; D.done.set(T, si); D.st = 'swoop'; D.timer = swoopT; D.meter = 0; D.bar = -1; D.wingT = 0.3;
-    { const q0 = api.trackQuery(T.x, T.z); D.endS = null; D.tPrev = q0.t; D.sT = q0.t * L; D.sd = D.sT - SCHEL_DT.start; D.gap = SCHEL_DT.start; D.close = 0; D.latT = q0.lateral; D.warned = false; D.airT = 9; }
+  const unlatch = (T, fx, how) => {
+    const P = fx.player, tr = tierOf(T);
+    D.dragTotal = (D.dragTotal || 0) + D.dragT; stats.dragTime = +(D.dragTotal || 0).toFixed(1);
+    if (squat && squat.car === T && T.mesh) T.mesh.scale.y = squat.base;
+    squat = null;
+    // DAMNED: it leaves the car burning for three seconds (30% off its cap). It never takes the charges away - nitro has
+    // to stay the escape at every tier.
+    if (tr >= 4) { T.burn = Math.max(T.burn || 0, 3.0); stats.damnedDrags = (stats.damnedDrags || 0) + 1; }
+    D.two = false; D.noGrab = SCHEL_DRAG.cool; D.cd = 0;
+    enter(T, fx, Math.max(12, tuneOf(T).start * 0.55), 1.2, 'again');   // it comes straight back, not half a lap later
+    if (T === P) say(fx, 'free', how === 'nitro' ? 'NITRO TEARS IT OFF' : 'IT LETS GO', how === 'nitro' ? '#9fe8ff' : '#ffd060', 2);
+    else if (nearP(fx, T)) say(fx, 'freeR', nameOf(T) + (how === 'nitro' ? ' TEARS IT OFF' : ' SHAKES IT OFF'), '#ffd060', 0);
+    if (nearP(fx, T)) fx.cue('hel_shriek');
+    stats.dragsBy = stats.dragsBy || {}; stats.dragsBy[how] = (stats.dragsBy[how] || 0) + 1;
+  };
+  // enter (or re-enter) the chase on car T. gap0 = how far behind it comes in.
+  const enter = (T, fx, gap0, swoopT, why) => {
+    const P = fx.player, first = D.st === 'off' && D.leaveT <= 0;
+    D.T = T; D.st = 'swoop'; D.timer = swoopT; D.meter = 0; D.bar = -1; D.wingT = 0.3; D.cd = 0; D.close = 0;
+    { const q0 = api.trackQuery(T.x, T.z); D.tPrev = q0.t; D.sT = q0.t * L; D.sd = D.sT - gap0; D.gap = gap0; D.close = 0; D.latT = q0.lateral; D.warned = false; D.airT = 9; }
+    D.two = !!tuneOf(T).two; D.sd2 = D.sd - 9; D.gap2 = gap0 + 9;
     if (first) { const fx0 = Math.sin(T.angle), fz0 = Math.cos(T.angle); D.from.set(T.x - fx0 * 50, T.y + 42, T.z - fz0 * 50); D.pos.copy(D.from); }
     else D.from.copy(D.pos);
     if (nearP(fx, T)) fx.cue('hel_shriek');
-    const fury = Math.max(0, rage.get(T) || 0); stats.fury = fury;
-    if (T === P) fx.toast(P, fury >= 2 ? 'THE DEMON IS ENRAGED (FURY ' + fury + '): NITRO!' : 'A DEMON HUNTS YOU: GO FAST!', '#ff3a2a');
-    else fx.toast(P, 'A DEMON HUNTS THE LEADER: ' + nameOf(T) + '!', '#ff9a30');
+    if (why === 'new') {
+      if (T === P) say(fx, 'mine', 'YOU LEAD: THE DEMON IS YOURS NOW', '#ff3a2a', 2);
+      else say(fx, 'turns', 'THE DEMON TURNS ON ' + nameOf(T), '#ff9a30', 1);
+    }
     stats.hunts++;
   };
-  // a rival's AI must not think it is stuck while the demon holds it (or while it is stunned after the drop),
+  // a rival's AI must not think it is stuck while the demon is dragging it back to half speed,
   // otherwise it starts reversing when it lands: clear its stuck counter until it is driving again
   const calm = new Map();
   const calmAI = (c, s) => { if (!c.isPlayer) calm.set(c, Math.max(calm.get(c) || 0, s)); };
+  // ---- the damnation ladder: fills while a car is 1st, drains when it is not ----
+  const SAY = { t: -99, pri: 0, last: new Map() };
+  const say = (fx, key, text, col, pri) => {
+    const P = fx.player; if (!P) return;
+    const now = fx.raceTime, p = pri || 0;
+    if (now - SAY.t < SCHEL_SAY.gap && p <= SAY.pri) return;            // one is still on screen and this is no more urgent
+    if (now - (SAY.last.get(key) == null ? -99 : SAY.last.get(key)) < SCHEL_SAY.repeat) return;
+    SAY.t = now; SAY.pri = p; SAY.last.set(key, now);
+    fx.toast(P, text, col);
+  };
+  const announce = (c, tr, prev, fx) => {
+    const P = fx.player;
+    if (c === P) {
+      if (tr > prev) { say(fx, 'tier' + tr, SCHEL_DAMN.msg[tr], SCHEL_DAMN.cols[tr], 4); fx.cue(tr >= 3 ? 'hel_doom' : 'hel_shriek'); }
+      else say(fx, 'fall', 'DAMNATION FALLS: ' + SCHEL_DAMN.names[tr], '#9fe8ff', 1);
+    } else if (tr > prev && tr >= 2) say(fx, 'rtier', nameOf(c) + ' IS ' + SCHEL_DAMN.names[tr] + ' FOR LEADING', '#ff9a30', 1);
+  };
+  const damnStep = (dt, cars, fx) => {
+    const P = fx.player; if (!P) return;
+    const lead = leaderOf(cars);
+    for (const c of cars) {
+      airM.set(c, c.airborne ? 0 : airOf(c) + dt);                     // seconds since it last landed
+      const pv = nitroPrev.get(c);
+      if (pv != null && (c.nitro || 0) < pv) shieldM.set(c, SCHEL_DT.shield);   // a charge was spent: the escape is lit
+      nitroPrev.set(c, c.nitro || 0);
+      const sh = shieldM.get(c) || 0; if (sh > 0) shieldM.set(c, Math.max(0, sh - dt));
+      const first = c === lead && !c.finished && !c.failed;
+      let v = damOf(c) + (first ? SCHEL_DAMN.fill : -SCHEL_DAMN.drain) * dt;
+      v = Math.max(0, Math.min(1, v)); dam.set(c, v);
+      let tr = tierOf(c); const prev = tr;
+      while (tr < 4 && v >= SCHEL_DAMN.up[tr]) tr++;
+      while (tr > 0 && v < Math.max(0.001, SCHEL_DAMN.up[tr - 1] - SCHEL_DAMN.hyst)) tr--;
+      if (tr !== prev) { tierC.set(c, tr); announce(c, tr, prev, fx); }
+    }
+    DAMN.car = lead; DAMN.tier = lead ? tierOf(lead) : 0; DAMN.meter = lead ? damOf(lead) : 0;
+    DAMN.hunted = !!(lead && D.T === lead && D.st !== 'off' && D.gap < 45);
+    stats.tier = DAMN.tier; stats.damn = +DAMN.meter.toFixed(3); stats.tierName = SCHEL_DAMN.names[DAMN.tier];
+    showDamn(fx, lead);
+  };
+  // ---- the three-second lift-off rule: the headline punishment ----
+  // While the demon is on a car, a timer runs whenever that car's driver is NOT holding the throttle (coasting and
+  // braking both count). It pauses, without resetting, while the car cannot react, and resets the moment the throttle
+  // comes back. At SCHEL_LIFT.time the demon takes it on the spot, wherever it is and whatever the gap.
+  const liftStep = (dt, fx, lead) => {
+    const P = fx.player;
+    // it runs for the car the demon is on; during the short re-approach after a crush the demon is 'off' but the leader
+    // is still on the clock, so lifting off then is punished exactly the same.
+    let T = (D.st === 'swoop' || D.st === 'chase') ? D.T : null;
+    if (!T) {
+      // the demon is busy (re-approaching, or biting / dragging somebody else). The rule is absolute, so the clock keeps
+      // running on the leader anyway and the demon drops whatever it has when it fires. Only the car it is already
+      // dragging is exempt - it has that one.
+      const C = (D.T && !D.T.finished && !D.T.failed && (liftT.get(D.T) || 0) > 0.5) ? D.T : lead;
+      if (C && !(D.T === C && (D.st === 'bite' || D.st === 'drag'))) T = C;
+    }
+    if (!T || fx.raceTime < SCHEL_LIFT.arm) {
+      if (D.liftBar !== null) { D.liftBar = null; fx.status('lift', null); }
+      return false;
+    }
+    let t0 = liftT.get(T) || 0;
+    const frozen = isBlocked(T) || T.airborne || airOf(T) <= 0.6;       // cannot react: pause, do not reset, do not fire
+    if (!frozen) {
+      // v6.15: the driver's INTENT, the same way for the player, a classic AI and an RL agent.
+      if (fx.throttle(T) && !fx.braking(T)) t0 = 0; else t0 += dt;
+    }
+    liftT.set(T, t0); stats.lift = +t0.toFixed(2);
+    if (t0 >= SCHEL_LIFT.shriek && D.liftWarn < 2) { D.liftWarn = 2; if (nearP(fx, T)) fx.cue('hel_shriek'); }
+    else if (t0 >= SCHEL_LIFT.warn && D.liftWarn < 1) {
+      D.liftWarn = 1;
+      // no toast: the "TAKEN IN x.x s" chip is already counting down in front of the player
+      if (T !== P && nearP(fx, T)) say(fx, 'stopR', nameOf(T) + ' HAS STOPPED DRIVING', '#ff9a30', 0);
+    }
+    if (t0 < SCHEL_LIFT.warn) D.liftWarn = 0;
+    // the countdown chip, from about 1.5 s in
+    const show = t0 >= SCHEL_LIFT.warn ? Math.max(0, SCHEL_LIFT.time - t0).toFixed(1) : null;
+    const key = show == null ? null : (T.isPlayer ? '' : nameOf(T) + ' ') + show;
+    if (key !== D.liftBar) { D.liftBar = key; fx.status('lift', key == null ? null : '☠ ' + (T.isPlayer ? '' : nameOf(T) + ' ') + 'TAKEN IN ' + show + ' s', '#ff2010'); }
+    if (t0 >= SCHEL_LIFT.time) {
+      liftT.set(T, 0); D.liftBar = null; fx.status('lift', null);
+      // the demon comes in wherever it is: the rule is absolute, so the gap does not matter. It LATCHES - it does not throw.
+      // If it was dragging somebody else, it lets that car go: the leader comes first.
+      if ((D.st === 'bite' || D.st === 'drag') && D.T && D.T !== T) {
+        const V = D.T;
+        if (squat && squat.car === V && V.mesh) V.mesh.scale.y = squat.base;
+        squat = null; D.dragTotal = (D.dragTotal || 0) + D.dragT;
+        if (V === P) say(fx, 'free', 'IT LETS YOU GO: THE LEADER IS WORSE', '#ffd060', 2);
+      }
+      const q = api.trackQuery(T.x, T.z);
+      D.T = T; D.cd = 0; D.tPrev = q.t; D.sT = q.t * L; D.latT = q.lateral; D.airT = 9; D.warned = true;
+      D.sd = D.sT - 1; D.gap = 1; D.sd2 = D.sd; D.gap2 = 1; D.close = 9; D.st = 'bite'; D.timer = 0.25; D.liftLatch = true;
+      D.pos.set(T.x - Math.sin(T.angle) * 4, T.y + 3.5, T.z - Math.cos(T.angle) * 4);
+      stats.lifts = (stats.lifts || 0) + 1;
+      fx.status('demon', null); D.bar = -1;
+      if (nearP(fx, T)) fx.cue('hel_shriek');
+      if (T !== P) say(fx, 'liftR', 'THE DEMON TAKES ' + nameOf(T) + ': NO THROTTLE', '#ff9a30', 1);
+      return true;
+    }
+    return false;
+  };
   const demonStep = (dt, cars, fx) => {
     const P = fx.player; if (!P) return;
     D.P = P; D.lastStep = performance.now();
     for (const [c, s] of calm) { if (c._ai) { c._ai.stuck = 0; c._ai.rev = 0; } if (s - dt <= 0) calm.delete(c); else calm.set(c, s - dt); }
     if (D.cd > 0) D.cd -= dt;
-    for (const [c, si] of D.done) if (stretchOf(c, fx).si !== si) D.done.delete(c); // left that stretch: it can be hunted next time
     const lead = leaderOf(cars);
+    // permanent presence: the demon is on whoever is 1st. It only stops for the short re-approach after a crush.
+    if (D.st === 'off') {
+      if (lead && D.cd <= 0 && fx.raceTime > 0.5) enter(lead, fx, D.T === lead ? SCHEL_DT.recoverGap : tuneOf(lead).start, 1.2, D.T === lead ? 'again' : 'new');
+    } else if ((D.st === 'swoop' || D.st === 'chase') && lead && lead !== D.T) {
+      D.switchT += dt;                                                   // hysteresis: ignore a lead that keeps swapping
+      // but it never abandons a car whose lift-off clock is already running: a leader that stops is not first for long,
+      // and dropping it there is exactly the hole the user found ("I didn't accelerate for five seconds, no punishment")
+      const committed = (liftT.get(D.T) || 0) >= 0.5;
+      if (!committed && (D.switchT >= SCHEL_DT.lead || isBlocked(D.T))) { D.switchT = 0; liftT.set(D.T, 0); enter(lead, fx, tuneOf(lead).start, 0.9, 'new'); }
+    } else D.switchT = 0;
     switch (D.st) {
-      case 'off': {
-        if (!lead || D.cd > 0 || isBlocked(lead)) break;
-        const { q, si } = stretchOf(lead, fx);
-        if (si >= 0 && D.done.get(lead) !== si && q.t - SCHEL_DEMON[si][0] < 0.4 * (SCHEL_DEMON[si][1] - SCHEL_DEMON[si][0])) hunt(lead, si, fx, 1.2);
-        break;
-      }
       case 'swoop': case 'chase': {
-        const T = D.T, st0 = stretchOf(T, fx), si = st0.si, blocked = isBlocked(T), K = SCHEL_DT;
-        // past the end of its stretch the demon gives up, unless it is already on the car's tail: then it may follow
-        // it up to overrun metres further (into the corner the stretch leads to) to finish the job
-        if (si === D.idx) D.endS = D.sT;
-        const over = si !== D.idx && D.gap <= K.warnD && D.endS != null && D.sT - D.endS < K.overrun + K.rageO * Math.max(0, rage.get(T) || 0) && scHel_inBridge(st0.q.t, 20 / L) < 0;
-        if ((si !== D.idx && !over) || T.finished || T.failed) { leave(fx); break; }
+        const T = D.T, st0 = floorOf(T), si = st0.si, blocked = isBlocked(T), K = SCHEL_DT, Kt = tuneOf(T);
+        if (T.finished || T.failed) { D.st = 'off'; D.cd = 0.5; D.leaveT = 2.5; D.vel.set(Math.sin(D.yaw) * 18, 16, Math.cos(D.yaw) * 18); fx.status('demon', null); D.bar = -1; break; }
+        D.idx = si;
         // the pursuit: the leader's distance along the road vs the demon's
         let dtt = st0.q.t - D.tPrev; if (dtt < -0.5) dtt += 1; if (dtt > 0.5) dtt -= 1;
         D.tPrev = st0.q.t; D.sT += dtt * L; D.latT += (st0.q.lateral - D.latT) * Math.min(1, 4 * dt);
@@ -14290,50 +14630,77 @@ function scHel_build(root, api) {
           const g0 = D.sT - D.sd, a = api.trackSample(D.sd / L - 6 / L), b = api.trackSample(D.sd / L + 6 / L);
           let dh = Math.abs(Math.atan2(b.dx, b.dz) - Math.atan2(a.dx, a.dz)); if (dh > Math.PI) dh = 2 * Math.PI - dh;
           const rad = 12 / Math.max(dh, 1e-4), corner = 1 + Math.min(1.2, K.cornerK / rad);   // cuts across bends
-          const fury = Math.max(0, rage.get(T) || 0), vd = ((K.vd + K.rageV * fury) * corner + Math.max(0, g0 - K.band) * K.bandK) * (T.capScale || 1);
+          // base flight speed: the tier's, plus the killing-floor press, hard-capped at K.vcap (= 64 m/s, far under nitro)
+          const base = Math.min(K.vcap, Kt.vd + (si >= 0 ? Kt.press : 0)) * (T.capScale || 1);
+          let vd = base * corner + Math.max(0, g0 - K.band) * K.bandK;     // the band term only ever closes it back into sight
+          // NITRO ALWAYS ESCAPES. While a spent CHARGE is lit the demon can only fly slower than the car is actually
+          // moving, so the gap grows at every tier, at any speed and in any corner - and the lock it had is broken.
+          const shd = shielded(T);
+          if (shd) { vd = Math.min(vd, Math.max(0, T.speed) - K.nitroEdge); D.close = 0; D.nitroBreaks = (D.nitroBreaks || 0) + dt; }
           D.sd = Math.min(D.sd + vd * dt, D.sT - 0.5);
+          if (D.two) D.sd2 = Math.min(D.sd2 + Math.min(shd ? Math.max(0, T.speed) - K.nitroEdge : 1e9, base * 0.99 * corner + Math.max(0, (D.sT - D.sd2) - K.band) * K.bandK) * dt, D.sT - 0.5);
         }
-        D.gap = D.sT - D.sd;
-        // never grab a car that can't react: just respawned (ghost / penalty), stunned, in the air or just landed, stuck
-        const fair = !blocked && D.airT > 0.6 && T.speed > 8;
-        D.close = D.gap <= K.grabD && fair && D.st === 'chase' ? D.close + dt : Math.max(0, D.close - 2 * dt);
-        D.meter = Math.max(0, Math.min(1, 1 - (D.gap - K.grabD) / (K.band - K.grabD)));
-        if (D.gap < K.warnD && !D.warned) { D.warned = true; if (nearP(fx, T)) fx.cue('hel_shriek'); if (T === P) fx.toast(P, 'THE DEMON IS ON YOU: NITRO!', '#ff3020'); }
-        if (D.gap > K.warnD + 8) D.warned = false;
+        D.gap = D.sT - D.sd; D.gap2 = D.two ? D.sT - D.sd2 : 1e9;
+        // DAMNED: the second demon joins mid-chase if the ladder gets there
+        if (!D.two && Kt.two) { D.two = true; D.sd2 = D.sd - 24; D.gap2 = D.gap + 24; if (nearP(fx, T)) fx.cue('hel_shriek'); say(fx, 'two', T === P ? 'A SECOND DEMON COMES FROM THE OTHER SIDE' : 'A SECOND DEMON JOINS THE HUNT', '#ff2010', 3); }
+        else if (D.two && !Kt.two) D.two = false;
+        const gm = Math.min(D.gap, D.gap2);
+        // only guards that protect a car which genuinely cannot react (the speed floor is gone on purpose)
+        if (D.noGrab > 0) D.noGrab -= dt;
+        const fair = !blocked && D.airT > 0.6 && D.noGrab <= 0;
+        D.close = gm <= Kt.grabD && fair && D.st === 'chase' ? D.close + dt : Math.max(0, D.close - 2 * dt);
+        D.meter = Math.max(0, Math.min(1, 1 - (gm - Kt.grabD) / (K.band - Kt.grabD)));
+        // no toast: the DEMON chip is showing the gap in metres and the bar is filling
+        if (gm < K.warnD && !D.warned) { D.warned = true; if (nearP(fx, T)) fx.cue('hel_shriek'); stats.warns = (stats.warns || 0) + 1; }
+        if (gm > K.warnD + 4) D.warned = false;                          // re-arm soon, so every new approach warns again
         showMeter(fx);
-        D.wingT -= dt; if (D.wingT <= 0) { D.wingT = 0.25 + Math.min(0.6, D.gap / 60); if (nearP(fx, T)) fx.cue('hel_wing'); }
-        if (D.close >= K.hold) { D.st = 'dive'; D.timer = 0.35; fx.status('demon', null); if (nearP(fx, T)) fx.cue('hel_shriek'); }
+        D.wingT -= dt; if (D.wingT <= 0) { D.wingT = 0.25 + Math.min(0.6, gm / 60); if (nearP(fx, T)) fx.cue('hel_wing'); }
+        if (D.close >= Kt.hold) { if (D.gap2 < D.gap) D.pos.copy(demon2.pos); D.st = 'bite'; D.timer = 0.3; fx.status('demon', null); D.bar = -1; if (nearP(fx, T)) fx.cue('hel_shriek'); }
         break;
       }
-      case 'dive': {
+      case 'bite': {                                                     // the half-second it takes to sink the talons in
         const T = D.T;
-        if (isBlocked(T) || T.airborne) { D.st = 'chase'; D.close = 0; break; } // it can't grab now: back to the pursuit
+        if (isBlocked(T) || T.airborne) { D.st = 'chase'; D.close = 0; break; }
         D.timer -= dt;
-        if (D.timer <= 0) {
-          const q = api.trackQuery(T.x, T.z);
-          D.carry = { t0: q.t, lat0: q.lateral, k: 0, x: T.x, y: T.y, z: T.z, yaw: T.angle }; D.st = 'carry';
-          stats.grabs++; stats.grabsBy[nameOf(T)] = (stats.grabsBy[nameOf(T)] || 0) + 1; rage.set(T, SCHEL_DT.rageAfter);
-          if (T === P) fx.toast(P, 'THE DEMON HAS YOU!', '#ff3a2a'); else fx.toast(P, 'THE DEMON SEIZES ' + nameOf(T) + '!', '#ff9a30');
+        { const q = api.trackQuery(T.x, T.z); D.tPrev = q.t; D.sT = q.t * L; D.sd = D.sT - 1; D.gap = 1; D.latT = q.lateral; }
+        if (D.timer <= 0) latch(T, fx, D.liftLatch ? 'lift' : 'grab');
+        D.liftLatch = false;
+        break;
+      }
+      case 'drag': {
+        // the drag itself. The car drives normally - throttle, brake and steering all work - but its top speed is cut
+        // to about half. Implemented the v6.7 way: the scene scales the car's velocity in step(), nothing is held.
+        const T = D.T, Kt = tuneOf(T);
+        D.dragT += dt;
+        { const q = api.trackQuery(T.x, T.z); D.tPrev = q.t; D.sT = q.t * L; D.sd = D.sT - 1; D.gap = 1; D.latT = q.lateral; }
+        const vmax = SCHEL_ROADCAP * Kt.cap * (T.capScale || 1);
+        if (T.speed > vmax) {                                            // haul it back toward the cap at SCHEL_DRAG.pull m/s^2
+          const target = Math.max(vmax, T.speed - SCHEL_DRAG.pull * dt), k = target / Math.max(0.01, T.speed);
+          T.vx *= k; T.vz *= k; T.speed = target;
         }
-        break;
-      }
-      case 'carry': {
-        const T = D.T, C = D.carry; C.k += dt / SCHEL_D_CARRY;
-        const k = Math.min(1, C.k), e = k * k * (3 - 2 * k), lift = 1 - Math.pow(1 - Math.min(1, k * 1.25), 2);
-        const p = scHel_at(api, C.t0 + 36 * e / L, C.lat0 * (1 - e));   // fly along the road, drift to the centre line
-        C.x = p.x; C.z = p.z; C.y = p.y + 0.6 + SCHEL_D_LIFT * lift; C.yaw = p.yaw;
-        fx.hold(T, { x: C.x, y: C.y, z: C.z, angle: p.yaw + 0.3 * Math.sin(fx.raceTime * 5) }); calmAI(T, 0.5);
-        D.wingT -= dt; if (D.wingT <= 0) { D.wingT = 0.42; if (nearP(fx, T)) fx.cue('hel_wing'); }
-        if (C.k >= 1 || T.finished) { fx.release(T, -10); D.st = 'drop'; D.dropT = 0; D.leaveT = 2.5; D.vel.set(Math.sin(C.yaw) * 14, 18, Math.cos(C.yaw) * 14); if (nearP(fx, T)) fx.cue('hel_shriek'); }
-        break;
-      }
-      case 'drop': {
-        const T = D.T; D.dropT += dt; calmAI(T, 0.5);
-        if ((!T.airborne && !T.held && D.dropT > 0.1) || D.dropT > 4) { if (T.held) fx.release(T, 0); crush(T, fx); }
+        calmAI(T, 0.6);
+        D.wingT -= dt; if (D.wingT <= 0) { D.wingT = 0.2; if (nearP(fx, T)) fx.cue('hel_wing'); }
+        // claws grinding on the bodywork
+        if (R() < 0.75) { const bx = T.x - Math.sin(T.angle) * 2.2, bz = T.z - Math.cos(T.angle) * 2.2, a = R() * 6.28;
+          sparkP.emit(bx + (R() - 0.5) * 1.6, T.y + 0.7 + R() * 0.5, bz + (R() - 0.5) * 1.6, Math.cos(a) * 4 - T.vx * 0.25, 1 + R() * 5, Math.sin(a) * 4 - T.vz * 0.25, 0.35 + R() * 0.35, 1, 0.65, 0.25); }
+        if (T.isPlayer || nearP(fx, T)) {
+          const left = Math.max(0, D.dragMax - D.dragT).toFixed(1), key = (T.isPlayer ? '' : nameOf(T)) + left;
+          if (key !== D.bar) { D.bar = key; fx.status('demon', '\u2620 ' + (T.isPlayer ? 'DRAGGED' : nameOf(T) + ' DRAGGED') + ' ' + left + ' s \u00b7 NITRO!', '#ff2010'); }
+        }
+        // nitro tears it off at once; otherwise it lets go on its own, or when the car can no longer be dragged
+        // Once it is ON you, ANY boost tears it off - a spent charge or a nitro pad. (The chase shield above stays
+        // charge-only, which is where the free pad escapes were the problem.) updateCar will not ignite a charge while
+        // a pad boost is already running, so without this a player pressing nitro on a pad would press it and see
+        // nothing happen for up to 1.2 s.
+        if (shielded(T) || T.nitroT > 0) { fx.status('demon', null); D.bar = -1; unlatch(T, fx, 'nitro'); }
+        else if (D.dragT >= D.dragMax || T.finished || T.failed || isBlocked(T)) { fx.status('demon', null); D.bar = -1; unlatch(T, fx, D.dragT >= D.dragMax ? 'timeout' : 'lost'); }
         break;
       }
     }
+    liftStep(dt, fx, lead);
     stats.demon = D.st; stats.meter = D.meter; stats.target = D.T && D.st !== 'off' ? nameOf(D.T) : null;
+    stats.gap = +D.gap.toFixed(1); stats.two = D.two; stats.floor = D.idx;
+    stats.onLeader = !!(lead && D.T === lead && D.st !== 'off');
   };
   // --- lava-bridge falls (every car) + gentle steering help for the rivals on the bridges ---
   const nudge = (car, q, dt) => {
@@ -14366,38 +14733,46 @@ function scHel_build(root, api) {
     }
   };
   // --- ambient: distant screams, chains clanking under the arches ---
-  const amb = { scream: 6, arch: -1 };
+  const amb = { scream: 4, arch: -1, echo: 0 };
   const ambientStep = (dt, cars, fx) => {
     const P = fx.player; if (!P) return;
-    amb.scream -= dt; if (amb.scream <= 0) { amb.scream = 9 + R() * 8; fx.cue('hel_scream'); }
+    // round 7: many more screams, and closer ones on the killing floors, where the gore is thickest
+    if (amb.echo > 0) { amb.echo -= dt; if (amb.echo <= 0) fx.cue('hel_scream'); }
+    amb.scream -= dt;
+    if (amb.scream <= 0) {
+      const hot = scHel_hotT(api.trackQuery(P.x, P.z).t);
+      amb.scream = (hot ? 2.6 : 5.0) + R() * (hot ? 3.0 : 5.0);
+      fx.cue(hot && R() < 0.45 ? 'hel_wail' : 'hel_scream');
+      if (R() < 0.3) amb.echo = 0.35 + R() * 0.5;                       // a second voice answering from further off
+    }
     let near = -1; for (let i = 0; i < gantryT.length; i++) { const g = scHel_at(api, gantryT[i], 0); if (Math.hypot(g.x - P.x, g.z - P.z) < 28) near = i; }
     if (near >= 0 && near !== amb.arch) fx.cue('hel_chain');
     amb.arch = near;
   };
-  // --- visuals: demon flight, effects, crush squash ---
+  // --- visuals: demon flight, the drag pose, effects ---
   const dTmp = new THREE.Vector3();
   upd.push((dt, time) => {
     const d = Math.min(dt, 0.05);
     sparkP.update(d, 14); smokeP.update(d, -1.5);
-    if (squash) {
-      squash.k += d; const k = squash.k, s = k < 0.12 ? 1 - 0.5 * k / 0.12 : k < 1.3 ? 0.5 + 0.5 * (k - 0.12) / 1.18 : 1;
-      if (squash.car.mesh) squash.car.mesh.scale.y = squash.base * s;
-      if (k >= 1.3) squash = null;
-    }
-    const P = D.T || D.P, menu = D.st === 'off' && D.leaveT <= 0 && (D.lastStep < 0 || performance.now() - D.lastStep > 600); // the menu (or a pause between hunts)
-    let flap = 7, reach = 0;
+    const P = D.T || D.P, menu = D.st === 'off' && D.leaveT <= 0 && (D.lastStep < 0 || performance.now() - D.lastStep > 600); // the menu (or the short re-approach after a crush)
+    let flap = 7, reach = 0, drag = 0;
+    demon.g.visible = false;
     if (menu) { // the menu: the demon circles high over the gate of hell
       const g = scHel_at(api, 0.0, 0), a = time * 0.25;
-      demon.visible = true; D.pos.set(g.x + Math.cos(a) * 55, g.y + 42 + 4 * Math.sin(time * 0.9), g.z + Math.sin(a) * 55);
+      demon.g.visible = true; D.pos.set(g.x + Math.cos(a) * 55, g.y + 42 + 4 * Math.sin(time * 0.9), g.z + Math.sin(a) * 55);
       D.yaw = Math.atan2(-Math.sin(a), Math.cos(a)); D.pitch = 0.2; flap = 5;
-    } else if (D.st === 'off' || D.st === 'drop') {
-      if (D.leaveT > 0) { D.leaveT -= d; D.pos.addScaledVector(D.vel, d); D.vel.y += 6 * d; D.pitch = -0.3; demon.visible = true; flap = 10; }
-      else demon.visible = false;
+    } else if (D.st === 'off') {
+      if (D.leaveT > 0) { D.leaveT -= d; D.pos.addScaledVector(D.vel, d); D.vel.y += 6 * d; D.pitch = -0.3; demon.g.visible = true; flap = 10; }
     } else if (P) {
-      demon.visible = true;
-      const fx0 = Math.sin(P.angle), fz0 = Math.cos(P.angle), side = Math.sin(time * 0.8) * 3;
-      if (D.st === 'carry') {
-        const C = D.carry; D.pos.set(C.x + Math.sin(C.yaw) * 3.0, C.y + 4.0, C.z + Math.cos(C.yaw) * 3.0); D.yaw = C.yaw; D.pitch = 0.25; flap = 10; reach = 0.35;
+      demon.g.visible = true;
+      const side = Math.sin(time * 0.8) * 3;
+      if (D.st === 'drag') {
+        // latched on: it crouches on the car's tail, hauling back. It sits high and a little to one side, and its wings
+        // fold in - at full span right behind the car it filled the whole chase camera and the road vanished.
+        const T = D.T, fxd = Math.sin(T.angle), fzd = Math.cos(T.angle);
+        dTmp.set(T.x - fxd * 2.25 - fzd * -1.25, T.y + 2.45 + 0.1 * Math.sin(time * 12), T.z - fzd * 2.25 - fxd * 1.25);
+        D.pos.lerp(dTmp, 1 - Math.exp(-26 * d));
+        D.yaw = T.angle + 0.3; D.pitch = -0.42 + 0.05 * Math.sin(time * 7); flap = 15; reach = -0.95; drag = 1;
       } else {
         // the pursuer: at its own distance along the road behind the leader, sinking lower as it closes in
         const g = Math.max(0, D.gap || 0), dp = scHel_at(api, (D.sd || 0) / L, (D.latT || 0) + side * (1.6 - 0.6 * Math.min(1, g / 20))); // close in, it hangs off to one side so the car stays in view
@@ -14410,13 +14785,25 @@ function scHel_build(root, api) {
         D.pitch = D.st === 'dive' ? 0.6 : 0.25 + 0.25 * Math.max(0, 1 - g / 30);
       }
     }
-    if (demon.visible) {
-      demon.position.copy(D.pos); demon.rotation.set(D.pitch, D.yaw, 0.12 * Math.sin(time * 1.7));
-      const f = 0.15 + 0.7 * Math.sin(time * flap);
-      wingR.rotation.set(0, 0.25 * Math.cos(time * flap), f); wingL.rotation.set(0, -0.25 * Math.cos(time * flap), -f);
-      dLegs.rotation.x = reach + 0.1 * Math.sin(time * 3);
-      dEyeMat.color.setRGB(1, 0.7 + 0.3 * Math.sin(time * 9), 0.2);
-      dHalo.material.opacity = 0.35 + 0.15 * Math.sin(time * 5);
+    const poseD = (M, flap2, reach2, fold) => {
+      M.g.position.copy(M.pos); M.g.rotation.set(M.pitch, M.yaw, 0.12 * Math.sin(time * 1.7));
+      M.g.scale.setScalar(fold ? 0.74 : 1);                              // clinging to the car: smaller and hunched
+      const amp = fold ? 0.26 : 0.7, sweep = fold ? 1.15 : 0;            // wings folded back while it drags
+      const f = (fold ? 0.5 : 0.15) + amp * Math.sin(time * flap2);
+      M.wR.rotation.set(0, 0.25 * Math.cos(time * flap2) + sweep, f); M.wL.rotation.set(0, -0.25 * Math.cos(time * flap2) - sweep, -f);
+      M.legs.rotation.x = reach2 + 0.1 * Math.sin(time * 3);
+      M.halo.material.opacity = (fold ? 0.5 : 0.35) + 0.15 * Math.sin(time * 5);   // latched: it has to glow or it is a black blob at night
+    };
+    if (demon.g.visible) { demon.pos.copy(D.pos); demon.yaw = D.yaw; demon.pitch = D.pitch; poseD(demon, flap, reach, drag); dEyeMat.color.setRGB(1, 0.7 + 0.3 * Math.sin(time * 9), 0.2); }
+    // DAMNED: the second demon flies the mirror line, on the other side of the road
+    const two = D.two && P && (D.st === 'swoop' || D.st === 'chase');   // it peels away while the first one is latched on
+    demon2.g.visible = !!two;
+    if (two) {
+      const g2 = Math.max(0, D.gap2 || 0), side2 = -Math.sin(time * 0.8 + 2.1) * 3;
+      const dp2 = scHel_at(api, (D.sd2 || 0) / L, -(D.latT || 0) + side2 * (1.6 - 0.6 * Math.min(1, g2 / 20)));
+      dTmp.set(dp2.x, P.y + 5.2 + Math.min(g2, 40) * 0.2 + 0.8 * Math.sin(time * 1.7 + 1), dp2.z);
+      demon2.pos.lerp(dTmp, 1 - Math.exp(-6 * d)); demon2.yaw = dp2.yaw; demon2.pitch = 0.22 + 0.25 * Math.max(0, 1 - g2 / 30);
+      poseD(demon2, 7.8 + Math.max(0, 6 - g2 / 6), 0, 0);
     }
   });
   const steps0 = [], resets0 = [];
@@ -14510,16 +14897,107 @@ function scHel_build(root, api) {
       if (dirty) inst.imp.instanceMatrix.needsUpdate = true;
     });
   }
-  const steps = [scHel_build.step, demonStep, lavaStep, ambientStep, ...steps0];
+
+  // ===== round 7 (user: "generate more corpse and bloods and some 断肢 in hell"): the slaughterhouse pass =====
+  // Severed limbs scattered along the shoulder, the roadside dead on spikes and slumped on the rock, the damned
+  // half-buried with an arm still reaching out of the ash, and three times as much of all of it on the demon's killing
+  // floors. Four InstancedMeshes in total (arms, legs, ribcages, bodies) plus one for the splats the demon leaves.
+  // NONE of it carries a collider and none of it is on the racing line: every piece lies beyond the edge line (and,
+  // where the map has one, beyond the safety wall), so nothing new can be hit, hide a hazard or be mistaken for one.
+  let goreBurst = () => {};
+  {
+    const armM = [], legM = [], ribM = [], deadM = [];
+    const MAXA = 46, MAXL = 34, MAXR = 24, MAXD = 16;
+    for (let i = 0; i < 3000 && (armM.length < MAXA || legM.length < MAXL || ribM.length < MAXR); i++) {
+      const t = R(), hot = scHel_hotT(t);
+      if (!hot && R() > 0.34) continue;                                  // 3x the density on a killing floor
+      const sd = R() < 0.5 ? -1 : 1, lat = sd * (hw + 1.5 + R() * 4.5);
+      const p = scHel_at(api, t, lat);
+      if (!clearOfRoad(p.x, p.z, hw + 1.35)) continue;
+      const y = Math.min(scHel_terrY(p.x, p.z), p.y + 0.25) + 0.02, sc = 0.85 + R() * 0.7;
+      const k = R();
+      if (k < 0.08 && armM.length < MAXA) {                              // half-buried in the ash, one arm still reaching up
+        armM.push(scHel_m4(p.x, y - 0.42 * sc, p.z, -1.32 + (R() - 0.5) * 0.3, R() * 6.28, (R() - 0.5) * 0.4, sc));
+      } else if (k < 0.46) { if (armM.length < MAXA) armM.push(scHel_m4(p.x, y, p.z, (R() - 0.5) * 0.28, R() * 6.28, (R() - 0.5) * 0.28, sc)); }
+      else if (k < 0.78) { if (legM.length < MAXL) legM.push(scHel_m4(p.x, y, p.z, (R() - 0.5) * 0.28, R() * 6.28, (R() - 0.5) * 0.28, sc)); }
+      else if (ribM.length < MAXR) ribM.push(scHel_m4(p.x, y, p.z, (R() - 0.5) * 0.22, R() * 6.28, (R() - 0.5) * 0.22, sc));
+    }
+    for (let i = 0; i < 1400 && deadM.length < MAXD; i++) {
+      const t = R(), hot = scHel_hotT(t);
+      if (!hot && R() > 0.4) continue;
+      const sd = R() < 0.5 ? -1 : 1, lat = sd * (hw + 3.0 + R() * 2.8), p = scHel_at(api, t, lat);
+      if (!clearOfRoad(p.x, p.z, hw + 2.9) || !free(p.x, p.z, 1.5)) continue;
+      const y = Math.min(scHel_terrY(p.x, p.z), p.y + 0.25) - 0.1, sc = 0.9 + R() * 0.35;
+      const slump = R() < 0.42;                                          // the same body, laid on its side on the rock
+      deadM.push(slump ? scHel_m4(p.x, y + 0.22 * sc, p.z, -1.42 + (R() - 0.5) * 0.25, R() * 6.28, (R() - 0.5) * 0.3, sc)
+        : scHel_m4(p.x, y, p.z, (R() - 0.5) * 0.12, R() * 6.28, (R() - 0.5) * 0.12, sc));
+      reserve.push([p.x, p.z, 1.3]);
+    }
+    const mk = (geo, M) => { const im = new THREE.InstancedMesh(geo, gMat, Math.max(1, M.length)); im.count = M.length; M.forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = true; root.add(im); return im; };
+    mk(scHel_armGeo(), armM); mk(scHel_legGeo(), legM); mk(scHel_ribsGeo(), ribM); mk(scHel_deadGeo(), deadM);
+    stats.gore = { arms: armM.length, legs: legM.length, ribs: ribM.length, bodies: deadM.length };
+
+    // --- the blood the demon leaves: a burst where it drops a car, then a splat with talon drag marks that fades out ---
+    const NS = 10, SP = [];
+    const splats = new THREE.InstancedMesh(scHel_splatGeo(),
+      world_polyOff(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.14, metalness: 0.3, emissive: 0x0e0000 }), 4), NS);
+    const zeroM = new THREE.Matrix4().makeScale(0, 0, 0), splatCol = new THREE.Color();
+    for (let i = 0; i < NS; i++) { splats.setMatrixAt(i, zeroM); splats.setColorAt(i, splatCol.setRGB(0.35, 0.02, 0.02)); SP.push({ k: -1, x: 0, z: 0, y: 0, yaw: 0, sc: 1 }); }
+    root.add(splats);
+    let sNextSplat = 0;
+    const SPLAT_LIFE = 20, SPLAT_FADE = 6;
+    const poseSplat = (i) => {
+      const s = SP[i];
+      if (s.k < 0) { splats.setMatrixAt(i, zeroM); return; }
+      const f = Math.max(0, Math.min(1, (SPLAT_LIFE - s.k) / SPLAT_FADE));   // 14 s at full, then it dries away
+      splats.setMatrixAt(i, scHel_m4(s.x, s.y, s.z, 0, s.yaw, 0, s.sc * (0.55 + 0.45 * f), 1, s.sc * (0.55 + 0.45 * f)));
+      splats.setColorAt(i, splatCol.setRGB(0.35 * f, 0.02 * f, 0.02 * f));
+    };
+    goreBurst = (x, y, z, angle, k) => {
+      const n = Math.round(46 * (k || 1));
+      for (let i = 0; i < n; i++) {                                      // chunks: dark crimson, thrown forward and up
+        const a = R() * 6.28, v = 3 + R() * 10;
+        debrisP.emit(x + (R() - 0.5) * 1.4, y + 0.6 + R() * 1.2, z + (R() - 0.5) * 1.4, Math.cos(a) * v, 3 + R() * 9, Math.sin(a) * v,
+          0.7 + R() * 0.9, 0.22 + R() * 0.3, 0.012, 0.012);
+      }
+      for (let i = 0; i < 16; i++) {                                     // a low red mist over the mark
+        const a = R() * 6.28, v = 1 + R() * 4;
+        smokeP.emit(x + (R() - 0.5) * 2.4, y + 0.4 + R() * 0.8, z + (R() - 0.5) * 2.4, Math.cos(a) * v, 1 + R() * 2.5, Math.sin(a) * v, 1.1 + R() * 0.9, 0.3, 0.025, 0.02);
+      }
+      const i = sNextSplat++ % NS, S = SP[i];
+      S.k = 0; S.x = x; S.z = z; S.y = api.groundHeight(x, z) + 0.08; S.yaw = angle || 0; S.sc = 0.85 + 0.35 * (k || 1);
+      poseSplat(i); splats.instanceMatrix.needsUpdate = true; if (splats.instanceColor) splats.instanceColor.needsUpdate = true;
+    };
+    const clear = () => { for (let i = 0; i < NS; i++) { SP[i].k = -1; poseSplat(i); } splats.instanceMatrix.needsUpdate = true; if (splats.instanceColor) splats.instanceColor.needsUpdate = true; sNextSplat = 0; };
+    resets0.push(clear);
+    upd.push((dt) => {
+      let dirty = false;
+      for (let i = 0; i < NS; i++) {
+        const s = SP[i]; if (s.k < 0) continue;
+        s.k += dt; dirty = true;
+        if (s.k >= SPLAT_LIFE) s.k = -1;
+        poseSplat(i);
+      }
+      if (dirty) { splats.instanceMatrix.needsUpdate = true; if (splats.instanceColor) splats.instanceColor.needsUpdate = true; }
+    });
+  }
+  // damnStep runs first: the geysers and the demon both read the ladder it writes
+  const steps = [damnStep, scHel_build.step, demonStep, lavaStep, ambientStep, ...steps0];
   const resetGeysers = scHel_build.reset;
   const resetAllRound3 = () => {
     resetGeysers();
-    D.st = 'off'; D.meter = 0; D.done.clear(); D.T = null; rage.clear(); D.cd = 0; D.crush = 0; D.carry = null; D.leaveT = 0; D.bar = -1; demon.visible = false; crushBy.clear();
+    D.st = 'off'; D.meter = 0; D.T = null; D.cd = 0; D.crush = 0; D.leaveT = 0; D.bar = -1; D.damBar = -1;
+    D.dragT = 0; D.dragMax = 0; D.dragTotal = 0; D.liftLatch = false; stats.dragTime = 0; stats.dragsBy = {}; stats.damnedDrags = 0;
+    D.liftBar = -1; D.liftWarn = 0; D.two = false; D.switchT = 0; D.gap = 99; D.gap2 = 99; D.idx = -1; D.noGrab = 3;
+    demon.g.visible = false; demon2.g.visible = false; crushBy.clear();
+    dam.clear(); tierC.clear(); liftT.clear(); airM.clear(); nitroPrev.clear(); shieldM.clear();
+    DAMN.car = null; DAMN.tier = 0; DAMN.meter = 0; DAMN.hunted = false; DAMN.msgT = 0;
     stats.hunts = stats.rivalCrushes = 0; stats.grabsBy = {}; stats.crushBy = {}; stats.target = null;
+    stats.tier = 0; stats.tierName = SCHEL_DAMN.names[0]; stats.damn = 0; stats.lift = 0; stats.lifts = 0; stats.warns = 0; stats.damnedCrushes = 0;
     for (const car of sink.keys()) if (car.held) car.held = null;
     sink.clear(); sparkP.clear(); smokeP.clear(); calm.clear();
-    if (squash && squash.car.mesh) squash.car.mesh.scale.y = squash.base; squash = null;
-    stats.grabs = stats.crushes = stats.lavaFalls = 0; stats.demon = 'off'; stats.meter = 0; amb.scream = 6; amb.arch = -1;
+    if (squat && squat.car.mesh) squat.car.mesh.scale.y = squat.base; squat = null;
+    stats.grabs = stats.crushes = stats.lavaFalls = 0; stats.demon = 'off'; stats.meter = 0; amb.scream = 4; amb.arch = -1; amb.echo = 0;
     for (const f of resets0) f();
   };
   return {
@@ -14527,7 +15005,10 @@ function scHel_build(root, api) {
     update(dt, time, focus) { for (const u of upd) u(dt, time, focus); },
     step(dt, cars, fx) { for (const f of steps) f(dt, cars, fx); },
     reset: resetAllRound3,
-    geysers, stats, demon: D, props, crash, tune: SCHEL_DT // exposed for tests
+    // exposed for tests
+    geysers, stats, demon: D, props, crash, tune: SCHEL_DT, tiers: SCHEL_TIERS, lift: SCHEL_LIFT, failAt: SCHEL_CRUSH_FAIL,
+    damnOf: (c) => damOf(c), tierOf: (c) => tierOf(c), liftOf: (c) => liftT.get(c) || 0, leaderOf: (cars) => leaderOf(cars),
+    setFailAt: (n) => { SCHEL_CRUSH_FAIL = Math.max(0, n | 0); return SCHEL_CRUSH_FAIL; }   // 0 = the demon can never end a race
   };
 }
 
@@ -16799,6 +17280,9 @@ function updateCar(car, input, dt, obstacles) {
   dt = Math.min(Math.max(dt, 0), 0.05);
   if (dt <= 0) return;
   car._t += dt;
+  // [orchestrator v6.15] what the DRIVER is asking for this step, recorded for every car alike (player keys, classic
+  // AI, RL agent) so a scene can tell "coasting" from "slow". Read it through fx.throttle(car), never from here.
+  car._thr = !!(input && input.up); car._brk = !!(input && input.down);
   // [orchestrator v6.4] held by a scene creature (e.g. a Hell demon carrying the car): the scene sets car.held = {x, y, z, angle?}
   // every step and the car simply sits there (no driving physics). fx.release() clears it; the car then falls normally.
   if (car.held) {
@@ -21387,6 +21871,32 @@ function aud_helCue(m, name, t, bus) {
     aud_helChina(m, bus, t, 0.3);
     return true;
   }
+  if (name === 'hel_gore') { // round 7: the wet half of the demon's bite - bone snapping, meat tearing, blood hitting the road
+    aud_noise(m, bus, { t, dur: 0.1, type: 'lowpass', f: 1500, f2: 260, q: 2.8, vol: 0.5, a: 0.002 });               // the body gives
+    for (let k = 0; k < 5; k++) aud_tone(m, bus, { type: 'square', f: 420 + Math.random() * 700, t: t + 0.01 + k * 0.022, dur: 0.012, vol: 0.1, a: 0.001, r: 0.045, cut: 2600 }); // bones
+    aud_noise(m, bus, { t: t + 0.05, dur: 0.34, type: 'lowpass', f: 900, f2: 180, q: 3.2, vol: 0.34, a: 0.004 });     // the tear
+    aud_tone(m, bus, { type: 'sine', f: 150, f2: 52, t: t + 0.04, dur: 0.18, vol: 0.3, a: 0.002, r: 0.2 });
+    for (let k = 0; k < 7; k++) aud_noise(m, bus, { t: t + 0.18 + k * 0.045 + Math.random() * 0.03, dur: 0.03, type: 'bandpass', f: 500 + Math.random() * 900, q: 4, vol: 0.09 }); // spatter
+    return true;
+  }
+  if (name === 'hel_doom') { // the damnation ladder steps up: a cast-iron toll under a rising choir and a far-off chorus of screams
+    aud_helBell(m, bus, t, 46, 0.2);
+    aud_helBell(m, bus, t + 0.06, 52, 0.11);
+    for (const n of [40, 46, 53]) aud_helChoir(m, bus, t + 0.1, n, 2.4, 0.055, 'o');
+    aud_tone(m, bus, { type: 'sine', f: aud_mtof(28), t, dur: 1.8, vol: 0.22, a: 0.02, r: 1.2 });
+    for (let k = 0; k < 3; k++) {
+      const f0 = 480 + Math.random() * 260;
+      aud_tone(m, bus, { type: 'sawtooth', f: f0, f2: f0 * 1.5, fd: 0.4, t: t + 0.2 + k * 0.22, dur: 1.0, vol: 0.028, a: 0.12, r: 0.5, vib: 45, vf: 6.5, ft: 'bandpass', cut: 1300, q: 4.5 });
+    }
+    return true;
+  }
+  if (name === 'hel_wail') { // round 7: a nearer scream than hel_scream - someone being worked on just off the road
+    const f0 = 380 + Math.random() * 160;
+    aud_tone(m, bus, { type: 'sawtooth', f: f0, f2: f0 * 2.1, fd: 0.25, t, dur: 1.5, vol: 0.055, a: 0.06, r: 0.7, vib: 55, vf: 5.2, ft: 'bandpass', cut: 900, q: 3.5 });
+    aud_tone(m, bus, { type: 'sawtooth', f: f0 * 1.49, t: t + 0.18, dur: 1.1, vol: 0.03, a: 0.08, r: 0.6, vib: 70, vf: 7.5, ft: 'bandpass', cut: 1700, q: 5 });
+    aud_noise(m, bus, { t: t + 0.05, dur: 0.6, type: 'bandpass', f: 2200, q: 2.5, vol: 0.03, a: 0.1 });
+    return true;
+  }
   if (name === 'hel_chain') { // chains clanking overhead
     for (let k = 0; k < 5; k++) {
       const tt = t + k * 0.09 + Math.random() * 0.04, f = 1700 + Math.random() * 900;
@@ -23896,6 +24406,11 @@ const main_sceneFx = {
     return true;
   },
   toast(car, text, color) { if (car && car.isPlayer) hudToast(hud, text, color || '#ffffff'); },
+  // v6.15: is this car's driver on the accelerator right now? True for a held key, an AI's throttle or an RL action
+  // alike, so a scene can punish COASTING rather than guessing from speed. throttle() is intent, not motion: a car
+  // pinned against a wall with the key held reads true, and one freewheeling at 80 m/s reads false.
+  throttle(car) { return !!(car && car._thr); },
+  braking(car) { return !!(car && car._brk); },
   // v6.1: points for the player (e.g. crushing a crab); shows a score popup. Ignored for rivals.
   score(car, pts, label, color) { if (car && car.isPlayer && race.state === 'RACING') main_addScore(pts | 0, 'scene', label || 'BONUS', color); },
   cue(name) { musicCue(music, name); },

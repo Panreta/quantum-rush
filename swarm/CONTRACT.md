@@ -794,3 +794,13 @@ Everything that made the gates safe is unchanged and was re-verified: no gate wi
 arches in 8 races, exits still clear of zones, jumps, obstacles, blind crests and other cars, no gate appearing within
 110 m in front of the player, `fx.teleport` keeping the bookkeeping right (the player finished **exactly 3.00 laps in
 every one of 6 full races** with 7–14 jumps each), 0 off-track resets and 0 errors.
+
+## v6.15 (2026-12-28): fx.throttle(car) — reading the driver's intent
+- **`fx.throttle(car)`** → true while that car's driver is on the accelerator this step, and **`fx.braking(car)`** for the
+  brake. `updateCar` records both on every car from whatever input drove it, so the player's keys, a classic AI's
+  throttle and an RL agent's action all read the same way.
+- It is **intent, not motion**. A car pinned against a wall with the key held reads `true`; a car freewheeling at
+  80 m/s reads `false`. That distinction is the whole point: it lets a scene punish a driver who has stopped trying
+  without punishing a driver who is merely slow, which guessing from `car.speed` cannot do.
+- Written for Hell's three-second rule, which was otherwise reading `window.__game.input` for the player and inferring
+  the classic AI's throttle from physics. A scene must never reach into `window.__game` for input.

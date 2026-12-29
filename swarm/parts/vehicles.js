@@ -236,6 +236,9 @@ function updateCar(car, input, dt, obstacles) {
   dt = Math.min(Math.max(dt, 0), 0.05);
   if (dt <= 0) return;
   car._t += dt;
+  // [orchestrator v6.15] what the DRIVER is asking for this step, recorded for every car alike (player keys, classic
+  // AI, RL agent) so a scene can tell "coasting" from "slow". Read it through fx.throttle(car), never from here.
+  car._thr = !!(input && input.up); car._brk = !!(input && input.down);
   // [orchestrator v6.4] held by a scene creature (e.g. a Hell demon carrying the car): the scene sets car.held = {x, y, z, angle?}
   // every step and the car simply sits there (no driving physics). fx.release() clears it; the car then falls normally.
   if (car.held) {

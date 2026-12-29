@@ -209,6 +209,11 @@ const main_sceneFx = {
     return true;
   },
   toast(car, text, color) { if (car && car.isPlayer) hudToast(hud, text, color || '#ffffff'); },
+  // v6.15: is this car's driver on the accelerator right now? True for a held key, an AI's throttle or an RL action
+  // alike, so a scene can punish COASTING rather than guessing from speed. throttle() is intent, not motion: a car
+  // pinned against a wall with the key held reads true, and one freewheeling at 80 m/s reads false.
+  throttle(car) { return !!(car && car._thr); },
+  braking(car) { return !!(car && car._brk); },
   // v6.1: points for the player (e.g. crushing a crab); shows a score popup. Ignored for rivals.
   score(car, pts, label, color) { if (car && car.isPlayer && race.state === 'RACING') main_addScore(pts | 0, 'scene', label || 'BONUS', color); },
   cue(name) { musicCue(music, name); },

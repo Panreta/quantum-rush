@@ -1116,3 +1116,77 @@ Five pairs instead of three (lime and violet join cyan, magenta and amber), and 
   at it, and it caught that the old range was too narrow to produce variety at all.
 - **Check the safety rules still bite after you loosen the fun ones.** The 45 m separation between gates was written for
   six gates; with ten it had to be re-verified, and 8 races with 0 overlaps is what made the change shippable.
+
+## Follow-up 17 (2026-12-28): the demon stops throwing cars and starts dragging them
+
+**User, over three messages:** "The leading punishment in hell is totally a bug. I didn't accelerate for almost five
+seconds but got no punishment. Make it so that once you are the first one, you are always caught by the demon, and if
+you don't accelerate in three seconds, you are immediately thrown." … then "Make the demon just drag the first car, make
+it slower. Don't even throw it, delete all the throw the car into the air."
+
+### 1. The complaint was a real bug, and reproducing it first found two causes (SWARM rule 28)
+Ten scripted lift-offs on the shipped build, throttle released for 5 s while leading, at ten places round the lap:
+**grabbed in 0 of 10.** The demon sat **1 metre** behind a car that had stopped dead, for five seconds, and could not
+touch it.
+
+1. **An inverted fairness guard.** `fair = ... && T.speed > 8` meant a car below 8 m/s could not be grabbed. Written to
+   protect a car that is genuinely stuck, it made *slowing down the perfect defence against the thing that punishes
+   you*. Deleted; only the guards that protect a car which cannot react survive (held, stunned, ghosting, airborne).
+2. **The demon only existed in a third of the lap.** The three hunting grounds covered 34.5% of the track; in the other
+   65% nothing hunted anybody. Three of the ten lift-offs had no demon on the map at all.
+
+### 2. Two direction changes mid-round (SWARM rules 8 and 10)
+The round was briefed, re-briefed and re-briefed again without ever restarting the builder — messaged in flight each
+time, which kept 600+ lines of gore work that was never in question:
+- brief 1: a four-tier ladder on top of the existing three-stretch hunt;
+- brief 2 (after the bug report): permanent chase on the leader, three seconds off the throttle = taken;
+- brief 3 (the next message): **delete the throw entirely**, replace it with a drag.
+
+Everything about lifting a car is gone from the code rather than flagged off: `carry`, `drop`, `SCHEL_D_LIFT`,
+`SCHEL_D_CARRY`, `crush()`, the squash, and both `fx.hold`/`fx.release` calls in the demon. The lava sink is now the
+only user of the carry API in Hell.
+
+### 3. What it does now
+Permanent pursuit of whoever is 1st, anywhere on the track. Three seconds off the throttle while leading and it takes
+you on the spot. It latches to the back of the car and hauls: **38–52% of road top speed depending on tier, 3.0–5.5 s**,
+with full steering, braking and throttle kept the whole time — never a freeze, never a hold, never airborne. Nitro tears
+it off in the same physics step, and the latch rips out a charge as it bites. A DAMNATION meter fills while leading and
+drives four tiers: HUNTED, MARKED (geysers time themselves to your arrival), ENRAGED (closer, faster, a fourth killing
+ground), DAMNED (a second demon, and the car left burning afterwards).
+
+### 4. Two findings from the builder worth keeping
+- **Nitro *pads* were granting free immunity.** The "nitro holds it off" clamp keyed on `car.nitroT`, which a roadside
+  pad sets exactly like a spent charge — so a leader got ~18 free escapes a race from pads alone. Keying it to a charge
+  actually being spent roughly doubled the demon's bite on its own: 1.09 → 1.86–2.25 latches a race.
+- **Why the lead still never changes, with the number that proves it.** A competent leader runs **696 m** ahead of the
+  classic-AI field on a **1,580 m** lap, and is **1,210–1,538 m** ahead at the moment the demon bites. The drag costs
+  the leader about **280 m of track per race**; it will flip a lead whenever 2nd is within ~280 m, and here 2nd is 700 m
+  back. Forcing it would mean ~37 s of dragging per race — a quarter of the race at half speed. The builder refused to
+  crank Hell to fake it and said so, which was the right call: the lever is rival pace, which lives outside Hell.
+
+### 5. Tests
+
+| Check | Result |
+|---|---|
+| Lift-offs while leading (orchestrator's own run) | **14/14 latched**; builder's across three builds **34/34** |
+| Cars airborne from the demon / held by it | **0 frames / 0 frames** |
+| Nitro breaks the latch | 24/24, every one in the same physics step (latency 0) |
+| Dragged speed | median 28.4–30.3 m/s against a 50 m/s road top speed |
+| Lap with no demon on the leader | 0% by geography (was 65.9%), ~5% by time from the re-target hysteresis |
+| Highest tier reached, 22 + 12 + 12 races | tier 4 in every race (after `crushDrop` 0.55 → 0.18) |
+| All 11 maps / 40 s race on each | 0 errors, 0 off-track resets, 6/6 cars finish |
+| Frame cost | +5 instanced meshes, +5 draw calls, frame time inside the noise floor |
+
+### 6. Gore
+46 severed arms, 34 legs, 24 ribcages, 16 roadside dead, ~240 blood pools and rock rivulets, 10 road smears, 6 gibbets
+over the verge, and a 10-slot splat pool with talon drag marks fading over 20 s — **3× density inside the killing
+floors**, so those stretches read as slaughter before anything happens there. Nothing carries a collider, nothing is on
+the racing line, and the road blood is a decal: grip is untouched.
+
+### 7. Lessons
+- **A guard that protects the weak can protect the cheat.** `speed > 8` was written for a stuck car and ended up making
+  "stop driving" the safest thing a leader could do. Any immunity rule needs the question: who ELSE does this protect?
+- **Reproduce before re-briefing, every time.** Ten scripted lift-offs took twenty minutes and turned "it feels wrong"
+  into two named lines of code — and the second cause (65% of the lap had no demon) would never have come from reading.
+- **A builder that refuses a target and shows the arithmetic is doing its job.** "0 lead changes" was not a tuning
+  failure; it was a 700 m pace gap that no amount of demon could close. The useful output was the break-even distance.

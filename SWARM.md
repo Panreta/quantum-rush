@@ -126,3 +126,11 @@ swarm/parts/          world.js · landmarks.js · vehicles.js · hud_camera.js �
                       rl_core.js · rl_nets.js · menu.js · lab_ui.js · main.js
 swarm/v1/             the original Trial 01 contract and parts, kept for reference
 ```
+
+29. **A check script must write its own result file — never rely on stdout.** `all.js` printed its results to stdout
+    only. Redirected to a file, node block-buffers that stdout, and the recorded quirk from rule 25 (headless Chrome
+    hangs on close *after* the work is done) means the process never exits and the buffer never flushes: the file stays
+    empty while a stale copy from a previous day sits there looking like a pass. The orchestrator reported "all 11 maps
+    clean" twice from that stale file before noticing its timestamp. Every check script now ends with
+    `fs.writeFileSync(<result>)` **before** `browser.close()`, plus a hard `setTimeout(process.exit)`, and every reader
+    checks the file is fresh. A green result you did not watch being written is not a result.
