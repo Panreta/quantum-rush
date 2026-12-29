@@ -764,3 +764,33 @@ per map, player leading 80–92% of the time:
 
 **Rule for scenes:** never design a punishment that needs nitro to escape without checking what the director is doing
 to that car's supply first.
+
+## v6.14 (2026-12-28): more portal gates on Alien Pass, and more random
+User: "Set the portal in alien map more random and set more."
+
+The v6.11 trial shipped three pairs with narrow settings, and measurement showed how thin that was: across 8 races only
+**1.88 pairs were open at any moment** (of three), a race averaged **3.0 jumps**, and one race in eight had **no jump at
+all**. Every jump was 100–140 m, which is 13 distinct lengths — the gates were effectively interchangeable.
+
+| setting | was | is |
+|---|---|---|
+| pairs (colours) | 3 — cyan, magenta, amber | **5** — plus lime and violet |
+| `gain` (metres jumped) | 100–140 | **70–210** |
+| `life` (seconds open) | 20–30 | **10–34** |
+| `gap` (seconds closed) | 2–5 | **1–7** |
+| start of each pair's clock | a fixed 3 s ladder | a random 0–9 s per pair |
+
+Measured over 8 races each, same seeds of behaviour:
+
+| | 3 pairs | 5 pairs |
+|---|---|---|
+| gates opened | 32 | 72 |
+| open at once (avg / max) | 1.88 / 2 | 4.07 / 5 |
+| jump lengths seen | 100–210 m, 13 distinct | 70–210 m, **39 distinct** |
+| jumps per race | 3.0 (one race had 0) | **10.5** (lowest race 7) |
+| draw calls on the map | 199 | 221 |
+
+Everything that made the gates safe is unchanged and was re-verified: no gate within 45 m of another, no overlapping
+arches in 8 races, exits still clear of zones, jumps, obstacles, blind crests and other cars, no gate appearing within
+110 m in front of the player, `fx.teleport` keeping the bookkeeping right (the player finished **exactly 3.00 laps in
+every one of 6 full races** with 7–14 jumps each), 0 off-track resets and 0 errors.

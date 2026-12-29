@@ -1042,3 +1042,77 @@ eyes in the dark — never from something thrown at the camera.
   one shared function let two scenes opt out without nine other scenes silently changing behaviour.
 - **Count how many times one mistake is charged.** Sink animation, lost speed, frozen seconds, score, ghost: five
   penalties for one fall. The user felt the one that took the controls away.
+
+## Follow-up 15 (2026-12-28): the game was starving whoever was winning
+
+**User:** "When I'm the first one in every map, the nitrogen is not enough to always do acceleration. That's not right."
+
+### 1. Measure first (SWARM rule 21)
+Before touching anything, three races a map with the player leading 80–92% of the time:
+
+| map | boosting while 1st | longest dry spell | canisters/min |
+|---|---|---|---|
+| Hell | 45% | 8.6 s | 6.8 |
+| Deep Sea | 59% | 9.0 s | 12.2 |
+| Mars | 68% | 3.0 s | 14.6 |
+| Alien Pass | 78% | 4.1 s | 17.3 |
+
+Hell, the map whose entire design is "the leader is hunted and nitro is the only escape", had the worst nitro supply in
+the game — a leading player could go **8.6 seconds with nothing at all**.
+
+### 2. Three rules, and the third was the real one
+The v6.5 nitro director paid for its catch-up help by starving the leader. Two rules were obvious in the code
+(`NIT_LEAD_RESPAWN = 10 s`, `NIT_LEAD_CLEAR = 400 m`). The third was not: on every canister respawn the director picks a
+car to place it in FRONT of, and while the player led, that car was always a *chaser* — by definition behind the player.
+Every respawned canister was being posted backwards down the road. Loosening the two visible constants alone moved Hell
+from 6.4 to 7.3 canisters a minute; adding a leader's share of placements took it to 12.6.
+
+### 3. Tests
+
+| Check | Result |
+|---|---|
+| Canisters/min while leading, 3 races a map | Hell 6.8→12.6, Japan 13.5→14.6, Alien 17.3→20.2, Deep Sea 12.2→15.0, Mars 14.6→16.8 |
+| Boosting while leading | 45→59%, 56→61%, 78→83%, 59→66%, 68→74% |
+| Longest dry spell while leading | Hell 8.6→5.0 s, Deep Sea 9.0→6.6 s, Mars 3.0→1.9 s |
+| All 11 maps / 40 s race on each | 0 errors, memory still falls 229→86 geometries |
+| Catch-up help when behind | unchanged; gold canisters still never given to a leader |
+
+### 4. Lessons
+- **A difficulty rule in one file can cancel a feature in another.** Hell's demon and the nitro director were written
+  months apart by different builders, and together they made a punishment with no escape. Added to the contract: never
+  design a punishment that needs nitro without checking what the director does to that car's supply.
+- **The visible constants were the decoys.** Two named constants said "the leader waits longer"; the rule that actually
+  starved the leader had no constant at all, just a `tgt` chosen inside a loop.
+
+## Follow-up 16 (2026-12-28): more portal gates, and more random
+
+**User:** "Set the portal in alien map more random and set more."
+
+### 1. How thin the trial actually was
+Measured on the shipped build across 8 races: of three pairs, only **1.88 were open at any moment**, a race averaged
+**3.0 jumps**, and **one race in eight had no jump at all**. Every jump was 100–140 m — 13 distinct lengths across the
+whole sample, so the gates were interchangeable.
+
+### 2. The change (orchestrator alone, one config block)
+Five pairs instead of three (lime and violet join cyan, magenta and amber), and every narrow range widened: jump
+70–210 m (was 100–140), life 10–34 s (was 20–30), gap 1–7 s (was 2–5), and each pair now starts on its own random
+0–9 s clock instead of a fixed 3-second ladder.
+
+### 3. Tests
+
+| Check | 3 pairs | 5 pairs |
+|---|---|---|
+| gates opened over 8 races | 32 | 72 |
+| open at once (avg / max) | 1.88 / 2 | 4.07 / 5 |
+| distinct jump lengths | 13 | 39 |
+| jumps per race | 3.0 (one race: 0) | 10.5 (lowest: 7) |
+| overlapping arches | 0 | 0 |
+| player's laps over 6 full races | 3.00 every time | 3.00 every time |
+| off-track resets / page errors | 0 / 0 | 0 / 0 |
+| draw calls on the map | 199 | 221 |
+
+### 4. Lessons
+- **"More random" is a measurable claim.** Counting distinct jump lengths (13 → 39) says more than any amount of looking
+  at it, and it caught that the old range was too narrow to produce variety at all.
+- **Check the safety rules still bite after you loosen the fun ones.** The 45 m separation between gates was written for
+  six gates; with ten it had to be re-verified, and 8 races with 0 overlaps is what made the change shippable.

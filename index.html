@@ -15211,10 +15211,13 @@ worldExtendScene('alien', { build: scAln_build });
 // colour 100–140 m further along the track, with the same speed and the same heading relative to the road. Gates fade in
 // (rising out of the road), live 20–30 s, fade out, and re-appear elsewhere. Every car can use them.
 const SCALN_PORTAL = {
-  colors: [0x3af6ff, 0xff3ad8, 0xffb21a], names: ['CYAN', 'MAGENTA', 'AMBER'], css: ['#3af6ff', '#ff3ad8', '#ffb21a'],
-  gain: [100, 140],      // metres of track gained by one jump (about 2.5 s at racing speed)
-  life: [20, 30],        // seconds a pair stays open
-  gap: [2, 5],           // seconds before a closed pair re-opens elsewhere
+  // [orchestrator v6.14, user: "set the portal in alien map more random and set more"] five pairs instead of three,
+  // and every number that was narrow is now wide: the jump length, how long a pair lives and how long it waits.
+  colors: [0x3af6ff, 0xff3ad8, 0xffb21a, 0x7bff2a, 0xa05cff], names: ['CYAN', 'MAGENTA', 'AMBER', 'LIME', 'VIOLET'],
+  css: ['#3af6ff', '#ff3ad8', '#ffb21a', '#7bff2a', '#a05cff'],
+  gain: [70, 210],       // metres of track gained by one jump (1.5-4 s at racing speed; was a flat 100-140)
+  life: [10, 34],        // seconds a pair stays open (was 20-30)
+  gap: [1, 7],           // seconds before a closed pair re-opens elsewhere (was 2-5)
   fade: 1.5,             // fade in / fade out (s)
   R: 4.2, CY: 2.6,       // arch ring radius and centre height (the ring is partly sunk into the road)
   open: 3.0,             // half-width of the drivable opening at car height (the trigger)
@@ -15343,7 +15346,7 @@ function scAln_portals(root, api, ctx) {
   };
   const reset = () => {
     rnd = scAln_rng((Math.random() * 4e9) >>> 0);
-    pairs.forEach((p, k) => { p.state = 'off'; p.timer = k * 3; p.fade = 0; p.en = p.ex = null; });
+    pairs.forEach((p) => { p.state = 'off'; p.timer = rnd() * 9; p.fade = 0; p.en = p.ex = null; }); // v6.14: a random start for each pair, not a fixed ladder
     cd.clear(); prevA.clear(); aim.clear(); syncTs(); humT = 0; stats.n = 0; stats.log.length = 0; for (const k in stats.miss) stats.miss[k] = 0; stats.aim.seen = stats.aim.go = stats.aim.hit = 0;
   };
   // ---- per-car crossing detection + teleport ----
