@@ -122,8 +122,9 @@ function rl_styleInput(car, obs, info, arm) {
       const ox = o.x - car.x, oz = o.z - car.z;
       const ahead = ox * fx + oz * fz;
       if (ahead < 0 || ahead >= best) continue;
-      let ol = rl_obsLat.get(o);
-      if (ol === undefined) { ol = trackQuery(o.x, o.z).lateral; rl_obsLat.set(o, ol); }
+      let oc = rl_obsLat.get(o);   // [orchestrator v6.16] keyed to the obstacle's current place: obstacles can move
+      if (!oc || oc.x !== o.x || oc.z !== o.z) { oc = { x: o.x, z: o.z, lat: trackQuery(o.x, o.z).lateral }; rl_obsLat.set(o, oc); }
+      const ol = oc.lat;
       const d = ol - lat;
       if (Math.abs(d) < o.radius + 3.0) {
         let t = ol - (d >= 0 ? 1 : -1) * (o.radius + 3.4);

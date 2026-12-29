@@ -11250,27 +11250,131 @@ function scDeep_build(root, api) {
   const obBodyMat = scDeep_hook(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x0a140e }), 'obBody', '', 1.8);
   const obGlowMat = scDeep_hook(new THREE.MeshBasicMaterial({ vertexColors: true }), 'obGlow', '', 2.6);
   const obMemMat = new THREE.MeshBasicMaterial({ map: bandTex, color: 0x7dffb0, transparent: true, opacity: 0.6, depthWrite: false, fog: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
-  const obs = (api.obstacles || []).map((o, i) => ({ o, i, kind: (scDeep_LAYOUT.obst[i] || [0, 0, 0])[2], t: (scDeep_LAYOUT.obst[i] || [0])[0], rt: 0 }));
+  // ---- the RANDOM FIELD. The 14 world obstacles are a pool. Every race (build + reset) rolls how many are in play (9-14),
+  //      where, what kind and which lateral; while the race runs one unseen obstacle at a time sinks into the seabed and
+  //      heaves up elsewhere (also unseen). Rules: never a wall (>= 7 m clear road everywhere), never on another feature,
+  //      never solid within 120 m ahead of any car. ----
+  const OB_R = [1.3, 2.0, 2.4];
+  const OB_N = Math.max(1, (api.obstacles || []).length);
+  const obs = (api.obstacles || []).map((o, i) => ({ o, i, kind: 0, t: 0, lat: 0, yaw: 0, slot: 0, sk: -1, st: 'solid', rt: 0, ph: 0, ns: 0 }));
   const obIM = [0, 1, 2].map((k) => {
-    const list = obs.filter((q) => q.kind === k), n = Math.max(1, list.length);
-    const b = mkIM(obGeo[k].body, obBodyMat, n), g2 = mkIM(obGeo[k].glow, obGlowMat, n), m2 = obGeo[k].mem ? mkIM(obGeo[k].mem, obMemMat, n) : null;
-    list.forEach((q, j) => { q.slot = j; q.yaw = F(q.t, 0).a; });
-    b.count = g2.count = list.length; if (m2) m2.count = list.length;
+    const b = mkIM(obGeo[k].body, obBodyMat, OB_N), g2 = mkIM(obGeo[k].glow, obGlowMat, OB_N), m2 = obGeo[k].mem ? mkIM(obGeo[k].mem, obMemMat, OB_N) : null;
+    b.count = g2.count = 0; if (m2) m2.count = 0; // capacity OB_N (14) per kind, so any roll fits; .count follows what is standing
     return { b, g: g2, m: m2 };
   });
-  const obSet = (q, show) => {
-    const im = obIM[q.kind]; if (show) { scDeep_Q.setFromAxisAngle(scDeep_V.set(0, 1, 0), q.yaw); scDeep_M4.compose(scDeep_P3.set(q.o.x, q.o.y, q.o.z), scDeep_Q, scDeep_S3.set(1, 1, 1)); } else scDeep_M4.makeScale(0, 0, 0);
+  const obOwn = [[], [], []]; // obOwn[kind][slot] = the obstacle drawn there; each kind draws only as many instances as it holds
+  const obCount = (k) => { let n = obOwn[k].length; while (n > 0 && !obOwn[k][n - 1]) n--; obOwn[k].length = n; const im = obIM[k]; im.b.count = im.g.count = n; if (im.m) im.m.count = n; };
+  const obFree = (q) => {
+    if (q.sk < 0) return; const k = q.sk, im = obIM[k]; scDeep_M4.makeScale(0, 0, 0);
+    im.b.setMatrixAt(q.slot, scDeep_M4); im.g.setMatrixAt(q.slot, scDeep_M4); if (im.m) im.m.setMatrixAt(q.slot, scDeep_M4);
+    im.b.instanceMatrix.needsUpdate = im.g.instanceMatrix.needsUpdate = true; if (im.m) im.m.instanceMatrix.needsUpdate = true;
+    obOwn[k][q.slot] = null; q.sk = -1; obCount(k);
+  };
+  const obDraw = (q, sc, dy) => { // sc 0 hides the obstacle; dy is how far it is sunk into the seabed
+    if (sc <= 0) { obFree(q); return; }
+    if (q.sk !== q.kind) { obFree(q); const own = obOwn[q.kind]; let j = 0; while (own[j]) j++; own[j] = q; q.slot = j; q.sk = q.kind; obCount(q.kind); }
+    const im = obIM[q.kind];
+    scDeep_Q.setFromAxisAngle(scDeep_V.set(0, 1, 0), q.yaw); scDeep_M4.compose(scDeep_P3.set(q.o.x, q.o.y + dy, q.o.z), scDeep_Q, scDeep_S3.set(sc, sc, sc));
     im.b.setMatrixAt(q.slot, scDeep_M4); im.g.setMatrixAt(q.slot, scDeep_M4); if (im.m) im.m.setMatrixAt(q.slot, scDeep_M4);
     im.b.instanceMatrix.needsUpdate = im.g.instanceMatrix.needsUpdate = true; if (im.m) im.m.instanceMatrix.needsUpdate = true;
   };
   const OB_NAME = ['THE WATCHER', 'THE RELIQUARY', 'THE BONE FENCE'];
+  // where an obstacle may NOT stand (lap metres, 1 m bins): the start grid, nitro pads, flesh wall, pillars, strike sites,
+  // portals, tunnels, and the small fixtures listed in skipCol
+  const obForb = (() => {
+    const n = Math.ceil(L) + 2, f = new Uint8Array(n), ban = (a, b) => { for (let m = Math.floor(a); m <= Math.ceil(b); m++) f[((m % Math.floor(L)) + Math.floor(L)) % Math.floor(L)] = 1; };
+    ban(-30, 25);
+    for (const z of scDeep_LAYOUT.zones) if (z.type === 'nitro') ban(z.t0 * L - 3, z.t1 * L + 3); // stand clear of the painted pad itself
+    for (const w of scDeep_FWALLS) ban(w * L - 13, w * L + 13);
+    for (const p of scDeep_PILLARS) ban(p[0] * L - 8, p[0] * L + 8);
+    for (const s0 of scDeep_SITES) ban(s0 * L - 8, s0 * L + 40);
+    for (const p of PORT_T) ban(p * L - 5, p * L + 5); // the portal towers stand outside the road (collider at HW+8)
+    for (const u of scDeep_TUNNELS) { ban(u[0] * L - 6, u[0] * L + 4); ban(u[1] * L - 4, u[1] * L + 6); } // inside the tunnels is open road (roofs are 8 m / 21 m up, the walls are outside the road): only the two mouths stay clear
+    for (const t of [0.11, 0.255, 0.47, 0.585, 0.70, 0.83]) ban(t * L - 6, t * L + 6);
+    return f;
+  })();
+  const obMod = (v) => ((v % L) + L) % L;
+  const obCarS = []; // each car's lap position in metres
+  const obAhead = (s, sc) => obMod(s - sc); // metres from a car up the road to s
+  const obSeen = (s, ahead) => { for (const sc of obCarS) { const a = obAhead(s, sc); if (a < ahead || a > L - 60) return true; } return false; } // true = inside some car's view (ahead..., or 60 m behind)
+  const obGapOK = (s, lat, r, skip) => { // would >= 7.5 m of road stay clear at every metre this obstacle covers?
+    const near = obs.filter((q) => q !== skip && (q.st === 'solid' || q.st === 'rise') && Math.abs(((q.t * L - s + L * 1.5) % L) - L / 2) < 8);
+    for (let d = -r; d <= r + 1e-6; d += 0.5) {
+      const iv = [[lat - Math.sqrt(Math.max(0, r * r - d * d)), lat + Math.sqrt(Math.max(0, r * r - d * d))]];
+      for (const q of near) { const dd = ((q.t * L - s + L * 1.5) % L) - L / 2 + d, rr = OB_R[q.kind]; if (Math.abs(dd) < rr) { const h = Math.sqrt(rr * rr - dd * dd); iv.push([q.lat - h, q.lat + h]); } }
+      iv.sort((a, b) => a[0] - b[0]);
+      let cur = -HW, best = 0; for (const v of iv) { best = Math.max(best, v[0] - cur); cur = Math.max(cur, v[1]); } best = Math.max(best, HW - cur);
+      if (best < 7.5) return false;
+    }
+    return true;
+  };
+  let obAvoid = [], obStart = [];
+  const obSpot = (q, minAhead) => { // a random legal place for q (null if none found); minAhead = how far ahead of every car it must be (0 = no cars yet)
+    for (let tr = 0; tr < 120; tr++) {
+      const s = Math.random() * L; if (obForb[Math.floor(s) % Math.floor(L)]) continue;   // [orchestrator] wrap the bin: the lap is 1537.x m, and bin 1537 was in no exclusion zone at all (an obstacle could land on the start line)
+      if (minAhead > 0 && obSeen(s, minAhead)) continue;
+      if (tr < 90 && obAvoid.length && obAvoid.some((v) => Math.abs(obMod(v - s + L / 2) - L / 2) < 13)) continue; // a new race does not reuse last race's spots (soft: gives up after 90 tries)
+      const kind = Math.floor(Math.random() * 3), r = OB_R[kind], lim = HW - r - 1, lat = (Math.random() * 2 - 1) * lim;
+      let ok = true; for (const o2 of obs) if (o2 !== q && (o2.st === 'solid' || o2.st === 'rise')) { const d = Math.abs(obMod(o2.t * L - s + L / 2) - L / 2); if (d < 18) { ok = false; break; } }
+      // [orchestrator] the same rule the world applies the other way round (nitClean): a canister and an obstacle never share a spot
+      if (ok && api.nitros) { const fp = F(s / L, lat); for (const nz of api.nitros) if (nz.active && Math.hypot(nz.x - fp.x, nz.z - fp.z) < r + 5) { ok = false; break; } }
+      if (ok && obGapOK(s, lat, r, q)) return { s, kind, lat };
+    }
+    return null;
+  };
+  const obPlace = (q, p) => { // put q at spot p (not solid yet)
+    q.kind = p.kind; q.lat = p.lat; q.t = p.s / L; const f = F(q.t, p.lat); q.yaw = F(q.t, 0).a;
+    q.o.x = f.x; q.o.z = f.z; q.o.y = f.y; q.o.radius = OB_R[p.kind]; q.o.mesh.position.set(f.x, f.y, f.z);
+  };
+  const obLog = [];                                    // (tests) every time an obstacle turned solid: { i, t, minAhead }
+  const obSolid = (q) => { q.st = 'solid'; q.o.off = false; obDraw(q, 1, 0); let m = 1e9; for (const sc of obCarS) m = Math.min(m, obAhead(q.t * L, sc)); obLog.push({ i: q.i, t: q.t, minAhead: m }); if (obLog.length > 400) obLog.shift(); };
+  const obHide = (q) => { q.o.off = true; obDraw(q, 0, 0); };
+  let obNext = 6, obSwaps = 0, obRolls = 0;
+  const obRoll = () => { // a whole new field: how many, where, which kind. Nothing is within 135 m of the start grid.
+    obRolls++;
+    const order = obs.map((q) => q).sort(() => Math.random() - 0.5), want = Math.min(order.length, 9 + Math.floor(Math.random() * 6)), save = obForb.slice(0);
+    const g0 = Math.floor(L) - 30; for (let m = 0; m <= 135; m++) obForb[(g0 + 30 + m) % Math.floor(L)] = 1; for (let m = 0; m < 30; m++) obForb[g0 + m] = 1; // grid cars sit 8-26 m behind the line: 120 m ahead of them is 135 m of road
+    for (const q of order) { q.st = 'park'; obHide(q); }
+    obAvoid = obStart; const fresh = [];
+    let n = 0; for (const q of order) { if (n >= want) break; const p = obSpot(q, 0); if (!p) continue; obPlace(q, p); obSolid(q); fresh.push(p.s); n++; }
+    obAvoid = []; obStart = fresh;
+    obForb.set(save); obCarS.length = 0;
+    obNext = 4 + Math.random() * 5;
+  };
   for (const q of obs) {
-    q.o.mesh.visible = false; q.o.off = false;
+    q.o.mesh.visible = false;
     q.o.smash = (car) => { if (q.o.off) return true; q.o.off = true; smashQ.push({ kind: 'ob', q, car, nitro: smashHit(car), x: q.o.x, y: q.o.y, z: q.o.z, what: OB_NAME[q.kind] }); return true; };
-    obSet(q, true);
   }
-  const obReset = () => { for (const q of obs) { q.o.off = false; q.o.mesh.visible = false; q.rt = 0; obSet(q, true); } };
+  const obReset = () => { obRoll(); };
+  obRoll();
   upd.push((dt, time) => { obGlowMat.color.setRGB(0.85 + 0.15 * Math.sin(time * 3.1), 0.85 + 0.15 * Math.sin(time * 3.1), 0.85 + 0.15 * Math.sin(time * 3.1)); obMemMat.opacity = 0.45 + 0.2 * Math.sin(time * 2.3); });
+  const OB_SINK = 0.7, OB_RISE = 1.0, OB_DEPTH = 6.5, OB_MARGIN = 130;
+  const obStep = (dt, cars, fx) => {
+    obCarS.length = 0; for (const c of cars) obCarS.push(tq(c.x, c.z).t * L);
+    const running = fx.raceTime > 0;
+    for (const q of obs) {
+      if (q.st === 'sink') {
+        q.ph += dt / OB_SINK; const u = Math.min(1, q.ph); obDraw(q, 1, -OB_DEPTH * u * u);
+        if (u >= 1) { obDraw(q, 0, 0); q.st = 'wait'; q.rt = 0; }
+      } else if (q.st === 'rise') {
+        q.ph += dt / OB_RISE; const u = Math.min(1, q.ph); obDraw(q, 0.4 + 0.6 * u, -OB_DEPTH * (1 - u) * (1 - u));
+        if (u >= 1) {
+          let ok = true; for (const sc of obCarS) if (obAhead(q.t * L, sc) < 120 + 8) { ok = false; break; } // the 120 m rule, with a little margin, at the instant it turns solid
+          if (ok) { obSolid(q); obSwaps++; puff(q.o.x, q.o.y + 0.5, q.o.z); emit(q.o.x, q.o.y, q.o.z, 8, 3); } else { obHide(q); q.st = 'wait'; q.rt = 0; }
+        }
+      } else if (q.st === 'wait') {
+        q.rt -= dt;
+        if (q.rt <= 0) { q.rt = 0.4; const p = obSpot(q, OB_MARGIN + 110); if (p) { obPlace(q, p); q.st = 'rise'; q.ph = 0; q.o.off = true; obDraw(q, 0.4, -OB_DEPTH); puff(q.o.x, q.o.y + 0.3, q.o.z); emit(q.o.x, q.o.y, q.o.z, 10, 2.5); } }
+      }
+    }
+    if (!running) return;
+    obNext -= dt;
+    if (obNext <= 0) { // drift: one obstacle nobody can see sinks away
+      const pool = obs.filter((q) => q.st === 'solid' && !obSeen(q.t * L, 120)).sort(() => Math.random() - 0.5);
+      const moving = obs.filter((q) => q.st === 'sink' || q.st === 'rise' || q.st === 'wait').length;
+      if (pool.length && moving < 3) { const q = pool[0]; q.st = 'sink'; q.ph = 0; q.o.off = true; puff(q.o.x, q.o.y + 0.3, q.o.z); emit(q.o.x, q.o.y, q.o.z, 8, 2); obNext = 4 + Math.random() * 5; } else obNext = 0.8;
+    }
+  };
 
   // ---- breakable temple pillars (standing, falling or lying): weirder too (vertebral, tentacle-strangled, carved eyes) ----
   for (const p of pillars) {
@@ -11287,15 +11391,15 @@ function scDeep_build(root, api) {
     for (let k = 0; k < 10; k++) { const q = F(p.t + (Math.random() - 0.5) * 2 / L, p.sd * (HW + 3.5) * Math.random()); spawnChunk(q.x, q.y + 1.2, q.z, (Math.random() - 0.5) * 6, 2 + Math.random() * 5, (Math.random() - 0.5) * 6, 0.5 + Math.random() * 0.9, OB_STONE[k % 4], 2.4, null); }
   };
   // process the queued smashes (step only), and bring the pieces back out of sight
-  const smashStep = (dt, fx) => {
+  const smashStep = (dt, fx, cars) => {
     const P = fx.player;
     while (smashQ.length) {
       const q = smashQ.shift(), car = q.car, sp = Math.hypot(car.vx || 0, car.vz || 0) || 1, dx = (car.vx || 0) / sp, dz = (car.vz || 0) / sp;
-      if (q.kind === 'ob') { obSet(q.q, false); q.q.rt = 12; grossBurst(q.x, q.y, q.z, dx, dz, q.q.kind === 0 ? 1.2 : 1.8, OB_STONE); }
+      if (q.kind === 'ob') { obDraw(q.q, 0, 0); q.q.st = 'wait'; q.q.rt = 5 + Math.random() * 6; grossBurst(q.x, q.y, q.z, dx, dz, q.q.kind === 0 ? 1.2 : 1.8, OB_STONE); }
       else { pilBreak(q.p); grossBurst(q.x, q.y, q.z, dx, dz, 2.2, OB_STONE); }
       payOut(q, fx);
     }
-    for (const q of obs) if (q.o.off) { q.rt -= dt; if (q.rt <= 0 && (!P || Math.hypot(P.x - q.o.x, P.z - q.o.z) > 120)) { q.o.off = false; obSet(q, true); } }
+    obStep(dt, cars, fx);
   };
 
   // ---- the Cthulhu FLESH WALL: the body heaves up across the WHOLE road; burst through it with nitro ----
@@ -11643,11 +11747,11 @@ function scDeep_build(root, api) {
       critStep(dt, cars, fx);
       lurStep(dt, cars, fx);
       dagonStep(dt, fx);
-      relicStep(fx); fwStep(dt, cars, fx); pilStep(dt, cars, fx); smashStep(dt, fx); chaseStep(dt, cars, fx);
+      relicStep(fx); fwStep(dt, cars, fx); pilStep(dt, cars, fx); smashStep(dt, fx, cars); chaseStep(dt, cars, fx);
     },
     dispose() { for (const t of ownTex) t.dispose(); },
     reset() { resetSites(); dropReset(); critReset(); lurReset(); dagonReset(); fwReset(); pilReset(); obReset(); smashQ.length = 0; for (const c of crw) c.life = 0; chaseReset(); relicSaid = false; for (const c of chk) c.life = 0; blk.clear(); slam.clear(); for (let i = 0; i < BN; i++) { bLife[i] = 0; bPos[i * 3 + 1] = -9999; } },
-    _sites: sites, _drop: drop, _crit: crit, _lur: lur, _lurkers: lurkers, _dagon: dagon, _dropBegin: dropBegin, _fwalls: fwalls, _pillars: pillars, _chase: chase, _chunks: chk, _obs: obs, _crawlers: crw, // (for tests)
+    _sites: sites, _drop: drop, _crit: crit, _lur: lur, _lurkers: lurkers, _dagon: dagon, _dropBegin: dropBegin, _fwalls: fwalls, _pillars: pillars, _chase: chase, _chunks: chk, _obs: obs, _obLog: obLog, _obRoll: obRoll, _obForb: obForb, _obStats: () => ({ swaps: obSwaps, rolls: obRolls }), _obR: OB_R, _crawlers: crw, // (for tests)
     buildInfo: { ms: performance.now() - T0 }
   };
 }
@@ -17589,8 +17693,11 @@ function updateAIInput(car, cars, obstacles, player) {
       const ox = o.x - car.x, oz = o.z - car.z;
       const ahead = ox * fx + oz * fz;
       if (ahead < 0 || ahead >= bestAhead) continue;
-      let lat = veh_obsLat.get(o);
-      if (lat === undefined) { lat = trackQuery(o.x, o.z).lateral; veh_obsLat.set(o, lat); }
+      // [orchestrator v6.16] the cached lateral is keyed to WHERE the obstacle is: a scene may move an obstacle
+      // (Deep Sea re-rolls its field every race and swaps one out mid-race), and a stale lane would dodge thin air.
+      let oc = veh_obsLat.get(o);
+      if (!oc || oc.x !== o.x || oc.z !== o.z) { oc = { x: o.x, z: o.z, lat: trackQuery(o.x, o.z).lateral }; veh_obsLat.set(o, oc); }
+      const lat = oc.lat;
       const dLane = lat - ai.laneCur;
       if (Math.abs(dLane) < o.radius + 3.0) {
         let t = lat - (dLane >= 0 ? 1 : -1) * (o.radius + 3.4);
@@ -22358,8 +22465,9 @@ function rl_styleInput(car, obs, info, arm) {
       const ox = o.x - car.x, oz = o.z - car.z;
       const ahead = ox * fx + oz * fz;
       if (ahead < 0 || ahead >= best) continue;
-      let ol = rl_obsLat.get(o);
-      if (ol === undefined) { ol = trackQuery(o.x, o.z).lateral; rl_obsLat.set(o, ol); }
+      let oc = rl_obsLat.get(o);   // [orchestrator v6.16] keyed to the obstacle's current place: obstacles can move
+      if (!oc || oc.x !== o.x || oc.z !== o.z) { oc = { x: o.x, z: o.z, lat: trackQuery(o.x, o.z).lateral }; rl_obsLat.set(o, oc); }
+      const ol = oc.lat;
       const d = ol - lat;
       if (Math.abs(d) < o.radius + 3.0) {
         let t = ol - (d >= 0 ? 1 : -1) * (o.radius + 3.4);

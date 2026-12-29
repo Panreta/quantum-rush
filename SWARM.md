@@ -134,3 +134,10 @@ swarm/v1/             the original Trial 01 contract and parts, kept for referen
     clean" twice from that stale file before noticing its timestamp. Every check script now ends with
     `fs.writeFileSync(<result>)` **before** `browser.close()`, plus a hard `setTimeout(process.exit)`, and every reader
     checks the file is fresh. A green result you did not watch being written is not a result.
+
+30. **Randomness is bounded by the room you give it.** The first Deep Sea field still put two obstacles in five within
+    10 m of where one stood the race before. The roll was not at fault: the exclusion map left only 438 m of the 1537 m
+    lap legal, and 31 of the ~44 ten-metre slots that fit were already in use. The fix was more ground, not a better
+    dice: the builder checked the tunnel roofs (8 m and 21 m, against a 5.2 m obstacle), opened the tunnel interiors
+    and trimmed two margins, which took the legal road to 841 m and the repeat rate to zero. When a generator looks
+    repetitive, measure the space it is drawing from before touching the generator (Trial 09, follow-up 18).

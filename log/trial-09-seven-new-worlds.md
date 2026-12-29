@@ -1190,3 +1190,110 @@ the racing line, and the road blood is a decal: grip is untouched.
   into two named lines of code — and the second cause (65% of the lap had no demon) would never have come from reading.
 - **A builder that refuses a target and shows the arithmetic is doing its job.** "0 lead changes" was not a tuning
   failure; it was a 700 m pace gap that no amount of demon could close. The useful output was the break-even distance.
+
+---
+
+## Follow-up 18 (2026-12-29): the Deep Sea obstacles stop standing still
+
+> *"For the deep sea, I actually want the obstacles to exist quite randomly. Make the PPO hard to learn."*
+
+**Swarm shape:** orchestrator (contract v6.16, the two shared caches, the measurement, two fixes in the builder's file)
+→ 1 builder on `scene_undersea.js` → re-brief on a measured weakness → verify → ship. **2 agents.**
+
+### 1. Measure first, and the measurement made the case (SWARM rule 21)
+
+Six races on the shipped build, three laps each, autopilot player, every rival PPO:
+
+| | shipped |
+|---|---|
+| Obstacle field vs the previous race (same spot = within 10 m) | **1.00, 1.00, 1.00, 1.00, 1.00** |
+| Distinct spots used across six races | **14** |
+| Obstacles that moved during a race | **0** |
+| Obstacles the player smashed | the same four, every lap: **t 0.32, 0.482, 0.64, 0.93** |
+
+Fourteen obstacles from a fixed table, four of them parked in the racing line, in the same places forever. Nothing
+about the map could be learned *around*, because nothing about it ever changed.
+
+### 2. What the request means for a learned driver
+
+Worth stating plainly, because it is easy to assume the opposite: **PPO has no obstacle sensor and trains on an empty
+track** (`rl_newEnv` gives the training environment `obstacles: []`), and its race-time obstacle reflex is off by
+default. So random obstacles do not change what PPO *learns*. What they remove is the thing it could ride for free: a
+field that never moved. The learned line is fixed; the road under it no longer is.
+
+### 3. The new power, added once by the orchestrator (SWARM rule 22)
+
+**Contract v6.16 — obstacles may move.** A scene may set `o.x/o.y/o.z` and `o.radius` on any world obstacle at any
+time; `o.off` takes it out of play. One game-wide fairness rule comes with it: **nothing may become solid within 120 m
+ahead of any car.**
+
+The reason this needed the orchestrator rather than the scene builder: two caches in files the Deep Sea builder does
+not own computed an obstacle's lane **once per page load** — `veh_obsLat` for the classic AI and `rl_obsLat` for the
+bandit's pure-pursuit. A moved obstacle would have been dodged where it used to be and hit where it now is. Both are
+keyed to the obstacle's current position now.
+
+### 4. What Deep Sea does with it
+
+- **Every race start rolls a whole new field:** how many (9–14 of the 14-obstacle pool), where, which of the three
+  designs, and which lane. The unused ones are parked out of play.
+- **The field keeps moving while you race.** Every 4–9 s one obstacle that *nobody can see* sinks into the seabed over
+  0.7 s and heaves up somewhere else over 1 s, with silt and bubbles at both ends. "Nobody can see" means 120 m to
+  L−60 m from every car along the lap, and it only turns solid if every car is still at least 128 m behind it —
+  otherwise it stays hidden and tries again. At most three are in transit at once.
+- **A smashed obstacle comes back somewhere new** after 5–11 s, instead of rebuilding itself in the same spot.
+- Same three designs, same names, same smash-with-nitro rules, same instanced meshes: **no new draw calls.**
+
+### 5. The second pass: randomness is bounded by the room you give it (new SWARM rule 30)
+
+The first build measured **0.40** overlap with the previous race — two obstacles in five within 10 m of where one
+stood last time. The roll was not the problem. The exclusion map (start grid, nitro pads, flesh wall, pillars,
+tentacle strike sites, portals, tunnels, Deep One lurkers) left only **438 m of the 1537 m lap** legal, and 31 of the
+~44 ten-metre slots that fit were already in use: the generator had nearly saturated its own space.
+
+So the re-brief asked for ground, not for a better dice, and named where to look. The builder measured the tunnel
+roofs — **8 m (arcade) and 21 m (bones)** against a 5.2 m watcher, walls at lateral 13.5 outside a 12.5 m half-road —
+and opened the tunnel interiors, keeping only the mouths clear where the maw teeth and bone tusks stand. Nitro pad
+margins went 8 m → 3 m, portal margins 10 m → 5 m. It left the strike sites, flesh wall, pillars and grid alone, and
+correctly refused the six "fixtures": they are the Deep One lurkers, which lunge onto the road.
+
+**Legal road 438 m → 841 m.** It also added a thing nobody asked for and should have: the roll remembers last race's
+spots and avoids landing within 13 m of them, giving up after 90 tries. Uniform randomness repeats often enough to
+look broken; this does not.
+
+### 6. Two fixes the orchestrator made in the builder's file (SWARM rule 7)
+
+- `obSpot` tested `obForb[Math.floor(s)]` with `s` up to L = 1537.x m, while the exclusion map is written modulo 1537.
+  **Bin 1537 was therefore in no exclusion zone at all** — including the start-grid ban, so a rare roll could stand an
+  obstacle on the start line, in front of the grid. Now `Math.floor(s) % Math.floor(L)`.
+- The world keeps nitro canisters `radius + 5` away from obstacles (`nitClean`). The roll happens *after* the world has
+  laid the canisters out, so the same rule now applies in reverse: an obstacle will not take a spot within `radius + 5`
+  of an active canister.
+
+### 7. Tests
+
+| Check | shipped | first pass | final |
+|---|---|---|---|
+| Field overlap with the previous race | 1.00 every race | 0.40 avg | **0.00 every race** |
+| Distinct spots over six races | 14 | 31 | **51** |
+| Obstacles live per race | 14 always | 9–14 | **10–12** |
+| Obstacles that moved mid-race | 0 | 18–24 | **19–23** |
+| Lap-1 spots gone by the end of the race | 0 | 3–5 | **4–7** |
+| Legal road for a placement | 438 m | 438 m | **841 m of 1537 m** |
+| Solid within 120 m ahead of a car | — | 0 | **0** (closest 208 m, over 28–42 rises a race) |
+| Clear road, 200 rolls + 6 races | — | ≥10.1 m | **≥10.1 m** (rule: 7 m) |
+| Player laps / off-track resets | 3.00 / 0 | 3.00 / 0 | **3.00 / 0**, 6/6 cars finish |
+| Draw calls | 212–214 | — | **207** |
+| All 11 maps load + memory recycle | — | — | **0 errors**, 242→88 geometries, 32→15 textures |
+| 40 s race on each of 11 maps | 0 errors | — | **0 errors** |
+
+Great Wall showed one off-track reset in the 11-map run. Sampled properly it is pre-existing autopilot noise on that
+map: **3 resets in 8 races on the new build, 4 in 8 on the shipped build.**
+
+### 8. Lessons
+- **Measure the space before you blame the generator.** "Still looks repetitive" was a room problem, not a dice
+  problem, and the number that proved it (31 of ~44 slots used) took one script.
+- **A cache is a promise that something will not move.** Two WeakMaps written for a static world were the only reason
+  this change could not live entirely inside one scene file. Finding them before the builder started is why nothing
+  had to be fixed twice.
+- **A builder that refuses part of a relaxation is doing its job.** The six "fixtures" looked like scenery in the
+  exclusion list; they are creatures that come onto the road.

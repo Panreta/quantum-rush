@@ -545,8 +545,11 @@ function updateAIInput(car, cars, obstacles, player) {
       const ox = o.x - car.x, oz = o.z - car.z;
       const ahead = ox * fx + oz * fz;
       if (ahead < 0 || ahead >= bestAhead) continue;
-      let lat = veh_obsLat.get(o);
-      if (lat === undefined) { lat = trackQuery(o.x, o.z).lateral; veh_obsLat.set(o, lat); }
+      // [orchestrator v6.16] the cached lateral is keyed to WHERE the obstacle is: a scene may move an obstacle
+      // (Deep Sea re-rolls its field every race and swaps one out mid-race), and a stale lane would dodge thin air.
+      let oc = veh_obsLat.get(o);
+      if (!oc || oc.x !== o.x || oc.z !== o.z) { oc = { x: o.x, z: o.z, lat: trackQuery(o.x, o.z).lateral }; veh_obsLat.set(o, oc); }
+      const lat = oc.lat;
       const dLane = lat - ai.laneCur;
       if (Math.abs(dLane) < o.radius + 3.0) {
         let t = lat - (dLane >= 0 ? 1 : -1) * (o.radius + 3.4);

@@ -804,3 +804,18 @@ every one of 6 full races** with 7–14 jumps each), 0 off-track resets and 0 er
   without punishing a driver who is merely slow, which guessing from `car.speed` cannot do.
 - Written for Hell's three-second rule, which was otherwise reading `window.__game.input` for the player and inferring
   the classic AI's throttle from physics. A scene must never reach into `window.__game` for input.
+
+## v6.16 (2026-12-29): obstacles may move
+- A scene **may move any entry of `world.obstacles` at any time**: set `o.x`, `o.y`, `o.z` (keep `o.mesh.position`
+  in sync if the mesh is visible) and `o.radius` if the new obstacle is a different size. `o.off = true` takes it
+  out of play entirely (v6.7 already did this for a smashed obstacle): collisions and every dodge skip it.
+- **Both obstacle-dodge caches are now keyed to the obstacle's current place.** `veh_obsLat` (the classic AI, in
+  `vehicles.js`) and `rl_obsLat` (the bandit's pure-pursuit, in `rl_core.js`) used to compute an obstacle's lateral
+  once and keep it for the lifetime of the page. A moved obstacle would have been dodged where it used to be and
+  hit where it now is. They store `{x, z, lat}` and recompute when the position changes.
+- **The fairness rule for a moving obstacle: it must never become solid within 120 m ahead of any car.** Nothing
+  materialises in front of a driver. A scene that moves obstacles places them out of sight — well ahead of the
+  nearest car approaching that spot, or behind everyone — and only clears `o.off` once that still holds.
+- Written for Deep Sea (user: *"for the deep sea, I actually want the obstacles to exist quite randomly"*), whose
+  field is re-rolled at every race start and keeps shifting while the race runs. Every other map keeps its fixed
+  layout: this is a power a scene opts into, not a change to `world.js`.
